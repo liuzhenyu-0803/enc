@@ -1,0 +1,11 @@
+@echo off
+@rem 启动海图浏览器并仅为本进程配置 Qt 与 GDAL。
+setlocal
+set "PATH=@native_qt_bin@;@native_gdal_bin@;%PATH%"
+set "OSGEO4W_ROOT=@native_gdal_root@"
+set "GDAL_DATA=@native_gdal_data@"
+set "S57_CSV=%GDAL_DATA%"
+set "PROJ_DATA=@native_proj_data@"
+set "PROJ_LIB=%PROJ_DATA%"
+"%~dp0EncDemo.exe" %*
+exit /b %errorlevel%

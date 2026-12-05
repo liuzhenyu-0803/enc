@@ -1,0 +1,67 @@
+# 配置可复用的海图 SDK、Qt 桌面程序和视口验收用例。
+cmake_minimum_required(VERSION 3.22)
+project(EncDemo LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(MSVC)
+    add_compile_options(/utf-8 /W4)
+endif()
+
+# OSGeo4W 导出的目标以环境变量拼接导入库和 DLL 路径，让显式选择的安装目录优先。
+if(WIN32 AND GDAL_DIR)
+    get_filename_component(candidate_osgeo_root "${GDAL_DIR}/../../.." ABSOLUTE)
+    if(EXISTS "${candidate_osgeo_root}/etc/ini/gdal.bat")
+        set(ENV{OSGEO4W_ROOT} "${candidate_osgeo_root}")
+    endif()
+endif()
+find_package(GDAL CONFIG REQUIRED)
+find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Concurrent)
+add_library(enc_sdk STATIC sdk/src/catalog.cpp)
+target_include_directories(enc_sdk PUBLIC sdk/include)
+target_link_libraries(enc_sdk PRIVATE GDAL::GDAL)
+
+# 可复用的 Qt 视口适配层与无 Qt 依赖的目录读取分别提供。
+add_library(enc_qt STATIC sdk/qt/map_view.cpp sdk/include/enc/qt/map_view.h)
+set_target_properties(enc_qt PROPERTIES AUTOMOC ON)
+target_link_libraries(enc_qt PUBLIC enc_sdk Qt5::Widgets)
+
+add_library(enc_ui STATIC demo/main_window.cpp)
+target_include_directories(enc_ui PUBLIC demo)
+target_link_libraries(enc_ui PUBLIC enc_qt PRIVATE Qt5::Concurrent)
+
+add_executable(EncDemo WIN32 demo/main.cpp)
+target_link_libraries(EncDemo PRIVATE enc_ui)
+
+# Windows 启动器只调整当前进程的环境，避免旧 OSGeo4W 或 Qt 安装影响运行。
+if(WIN32)
+    get_filename_component(gdal_root "${GDAL_DIR}/../../.." ABSOLUTE)
+    get_target_property(qmake Qt5::qmake IMPORTED_LOCATION)
+    get_filename_component(qt_bin "${qmake}" DIRECTORY)
+    find_path(enc_gdal_data s57objectclasses.csv
+        PATHS "${gdal_root}/apps/gdal/share/gdal" "${gdal_root}/share/gdal" NO_DEFAULT_PATH REQUIRED)
+    find_path(enc_proj_data proj.db PATHS "${gdal_root}/share/proj" NO_DEFAULT_PATH REQUIRED)
+    file(TO_NATIVE_PATH "${qt_bin}" native_qt_bin)
+    file(TO_NATIVE_PATH "${gdal_root}/bin" native_gdal_bin)
+    file(TO_NATIVE_PATH "${enc_gdal_data}" native_gdal_data)
+    file(TO_NATIVE_PATH "${enc_proj_data}" native_proj_data)
+    file(TO_NATIVE_PATH "${gdal_root}" native_gdal_root)
+    configure_file(demo/run-demo.cmd.in "${CMAKE_CURRENT_BINARY_DIR}/run-demo.configured" @ONLY)
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/run-demo.cmd"
+        INPUT "${CMAKE_CURRENT_BINARY_DIR}/run-demo.configured" NEWLINE_STYLE CRLF)
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+    find_package(Qt5 5.15 REQUIRED COMPONENTS Test)
+    add_executable(coverage_test tests/coverage_test.cpp)
+    set_target_properties(coverage_test PROPERTIES AUTOMOC ON)
+    target_link_libraries(coverage_test PRIVATE enc_ui Qt5::Test)
+    add_test(NAME coverage COMMAND coverage_test -o -,txt)
+    set_tests_properties(coverage PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
+    if(WIN32)
+        set_tests_properties(coverage PROPERTIES ENVIRONMENT_MODIFICATION
+            "QT_QPA_FONTDIR=set:$ENV{SystemRoot}/Fonts;PATH=path_list_prepend:${gdal_root}/bin;PATH=path_list_prepend:${qt_bin};OSGEO4W_ROOT=set:${gdal_root};GDAL_DATA=set:${enc_gdal_data};S57_CSV=set:${enc_gdal_data};PROJ_DATA=set:${enc_proj_data};PROJ_LIB=set:${enc_proj_data}")
+    endif()
+endif()

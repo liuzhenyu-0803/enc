@@ -1,19 +1,11 @@
 # 海图 SDK 与 Qt Demo 任务清单
 
-从上到下为实施优先级。首版范围见[需求文档](../requirements/pc-sdk-demo.md)，职责划分见[总体设计](../design/sdk-overview.md)，性能场景见[视口加载与绘制](../design/viewport-rendering.md)。
+从上到下为实施优先级。已完成的任务见[归档](archive.md)。首版范围见[需求文档](../requirements/pc-sdk-demo.md)，职责划分见[总体设计](../design/sdk-overview.md)，性能场景见[视口加载与绘制](../design/viewport-rendering.md)。
 
 ## 在 Qt 中打开并浏览真实海图
 
 - 类型：方向
-- 状态：待确认
-
-### 01 打开目录，在视口中查看海图单元覆盖边界
-
-- 类型：任务
-- 状态：待确认
-- 交付：Qt Demo 通过 SDK 和 GDAL 打开本地目录，显示多个单元的实际有效覆盖边界，支持平移、缩放和点选单元。
-- 验收：在本机样本目录 `C:\ProgramData\opencpn\SENC` 核对单元清单，点选查看标识、编图比例尺和实际更新号。用带无数据区的样本检查边界。固定视口加入远处单元，对比冷启动的首次出图时间及建索引后驻留的详细单元数。
-- 下一步：用现有 Qt、CMake、MSVC 验证 GDAL 的链接和 S-57 驱动读取，再用同一调用路径把真实边界显示到窗口。
+- 状态：进行中
 
 ### 02 用日间配色绘制第一组岸线、陆地和水深区
 

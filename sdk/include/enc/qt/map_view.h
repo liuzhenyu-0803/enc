@@ -1,0 +1,70 @@
+// Qt 海图视口，根据单元的有效覆盖多边形绘制并处理鼠标交互。
+#pragma once
+
+#include <QPainterPath>
+#include <QWidget>
+
+#include <vector>
+
+namespace enc {
+struct Catalog;
+}
+
+namespace enc::qt {
+
+// 显示 S-57 单元覆盖范围，绘制和点击查询共用同一份有效几何。
+class MapView final : public QWidget {
+    Q_OBJECT
+public:
+    // 创建地图视口。
+    explicit MapView(QWidget* parent = nullptr);
+    // 从目录建立绘图路径，调用返回后不保留目录指针。
+    void setCatalog(const enc::Catalog* catalog);
+    // 定位并高亮侧栏中选择的单元。
+    void focusCell(int index);
+    // 调整中心和缩放以展示目录的整体范围。
+    void fitAll();
+
+signals:
+    // 返回点选单元的目录下标，空白区域返回 -1。
+    void cellPicked(int index);
+    // 目录设置后，首个带覆盖几何的绘制事件完成。
+    void coverageFramePainted();
+
+protected:
+    // 根据当前视野裁剪并绘制覆盖边界。
+    void paintEvent(QPaintEvent* event) override;
+    // 保持自适应视图或用户已选择的缩放与中心。
+    void resizeEvent(QResizeEvent* event) override;
+    // 记录按下位置以区分拖动与点击。
+    void mousePressEvent(QMouseEvent* event) override;
+    // 拖动时移动视图中心。
+    void mouseMoveEvent(QMouseEvent* event) override;
+    // 点击时查询可见覆盖多边形。
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    // 围绕鼠标位置缩放。
+    void wheelEvent(QWheelEvent* event) override;
+
+private:
+    // 将指定的地理范围居中并留出屏幕边距。
+    void fitBounds(const QRectF& bounds);
+    // 当前视口中心及缩放确定的地理到屏幕变换。
+    QTransform mapTransform() const;
+    // 以屏幕坐标寻找处于当前绘制次序最上方的命中单元。
+    int pickCell(const QPointF& screen) const;
+
+    std::vector<QPainterPath> paths_;
+    std::vector<int> drawOrder_;
+    QRectF catalogBounds_;
+    QPointF center_;
+    double pixelsPerDegree_ = 1.0;
+    int selected_ = -1;
+    bool autoFit_ = true;
+    int fitIndex_ = -1;
+    bool awaitingFirstFrame_ = false;
+    bool dragging_ = false;
+    QPointF pressPosition_;
+    QPointF pressCenter_;
+};
+
+} // namespace enc::qt
