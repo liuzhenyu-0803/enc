@@ -14,6 +14,7 @@ using namespace enc::qt;
 // 清空当前帧，并取消仍在排队的视口或邻近单元预读。
 void MainWindow::clearDayChart()
 {
+    clearFeaturePick();
     if (dayCancellation_)
         dayCancellation_->store(true);
     dayCancellation_.reset();

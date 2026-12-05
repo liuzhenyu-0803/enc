@@ -2,6 +2,8 @@
 #pragma once
 
 #include <enc/depth_display.h>
+#include <enc/qt/feature_hit.h>
+#include "nav_symbols.h"
 #include <QPainterPath>
 #include <limits>
 #include <optional>
@@ -23,6 +25,10 @@ public:
     // 返回实际提交的候选图元数，含伸入视口的线宽、图案与日期线副本。
     std::size_t paint(QPainter& painter, const QPainterPath& coverage, const QRectF& viewport,
                       const DepthDisplaySettings& settings = {}, double displayScale = 0) const;
+    // 逻辑屏幕坐标命中，掩膜及视口为世界坐标。按自上而下的绘制次序返回原始对象。
+    std::vector<FeatureHit> hitTest(const QPointF& screen, const QTransform& projection,
+                                    const QPainterPath& coverage, const QRectF& viewport,
+                                    const DepthDisplaySettings& settings, double displayScale, double dpi) const;
     // 编译得到的独立面、线和点的数量。
     std::size_t itemCount() const { return items_.size(); }
     // 估算常驻绘图路径和索引占用，用于单元缓存的字节预算。
@@ -31,7 +37,7 @@ public:
 private:
     // 独立几何片段的样式；缺测水深区有底色、图案和边线三部分。
     enum class Style { Water, Unsurveyed, Land, Coast, DashedCoast, RadarCoast, LowAccuracyCoast,
-                       Contour, DashedContour, Sounding };
+                       Contour, DashedContour, Sounding, Navigation };
 
     // 单段线或一个含内环的面。索引保留原始绘制顺序的下标。
     struct Item {
@@ -43,6 +49,8 @@ private:
         int scaleMinimum = 0;
         bool swept = false, unreliable = false;
         bool depthAreaLine = false;
+        int objectIndex = -1;
+        int symbolIndex = -1;
     };
 
     // 内部节点引用左右子树，叶节点持有次序表中的一段连续图元。
@@ -57,11 +65,25 @@ private:
     // 同时纳入两轴相交的片段，水平线、垂直线与边界接触均算命中。
     void queryNode(std::size_t index, const QRectF& area, int copy, double displayScale,
                    std::vector<std::pair<std::size_t, int>>& result) const;
+    // 绘制与点选共用空间索引、日期线副本、比例尺筛选和优先级。
+    using Candidate = std::pair<std::size_t, int>;
+    std::vector<Candidate> visibleItems(const QRectF& target, const QTransform& projection,
+                                        const DepthDisplaySettings& settings, double displayScale, double dpi) const;
+    // 等深线是否达到危险物绘制优先级。
+    static bool isSafety(const Item& item, double requested, std::optional<double> selected);
+    // 使用同一绘图命令处理视口和点选窗口；投影已包含本次日期线副本的位移。
+    void drawItem(QPainter& painter, const Item& item, const QTransform& transform, const QRectF& screen,
+                  const DepthDisplaySettings& settings, std::optional<double> selected, double dpi) const;
+    // 编译可见航标及同位灯光、顶标的符号，再按显示优先级排列。
+    void addNavigation(const DayChart& chart, double longitude);
     std::vector<Item> items_;
     std::vector<std::size_t> order_;
     std::vector<Node> nodes_;
-    std::optional<std::size_t> geometryRoot_, soundingsRoot_;
+    std::optional<std::size_t> geometryRoot_, soundingsRoot_, navigationRoot_;
     std::vector<double> contourLevels_;
+    std::vector<FeatureInfo> objects_;
+    std::vector<NavSymbol> navSymbols_;
+    double navReach96_ = 0;
 };
 
 } // namespace enc::qt

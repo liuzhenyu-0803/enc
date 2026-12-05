@@ -246,7 +246,8 @@ private slots:
         QCOMPARE(catalog.cells.size(), std::size_t{1});
         auto chart = enc::readDayChart(catalog.cells.front().sourcePath);
         QVERIFY2(chart.error.empty(), chart.error.c_str());
-        // 原有参考图仅包含岸线、陆地和水深面；等深线叠加单独在水深套件中核对。
+        // 原有参考图仅包含岸线、陆地和水深面；水深标注和航标叠加分别有独立验收。
+        chart.navPoints.clear();
         chart.features.erase(std::remove_if(chart.features.begin(), chart.features.end(), [](const auto& feature) {
             return feature.object == enc::DayObject::DepthContour;
         }), chart.features.end());

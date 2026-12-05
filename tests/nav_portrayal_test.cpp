@@ -1,0 +1,206 @@
+// 检查航标、测深、线面在同一视口中的绘制次序、屏幕命中、掩膜及日期线副本。
+#include "../sdk/qt/day_portrayal.h"
+#include <enc/day_chart.h>
+
+#include <QImage>
+#include <QPainter>
+#include <QtTest>
+
+namespace {
+using enc::qt::DayPortrayal;
+using enc::qt::FeatureHit;
+
+// 各测试所用视口均以每度一百逻辑像素显示。
+const QRectF world(0, 0, 3.2, 1.8);
+const auto projection = QTransform::fromScale(100, 100);
+
+// 把固定屏幕坐标换成海图的经度和纬度。
+enc::GeoPoint geoPoint(double x, double y) { return {x / 100, -y / 100}; }
+
+// 按真实单元属性键给测试对象建立源记录，并返回可挂在若干几何上的索引。
+int addRecord(enc::DayChart& chart, std::string kind, int id, const std::string& name = {})
+{
+    chart.objects.push_back({std::move(kind), name, id, {}});
+    return static_cast<int>(chart.objects.size() - 1);
+}
+
+// 获取给定范围的实际可绘覆盖，用于比较相同视口的绘制与查询。
+QPainterPath coverage(QRectF bounds = world)
+{
+    QPainterPath mask;
+    mask.addRect(bounds);
+    return mask;
+}
+
+// 将命中次序缩为源记录号，方便检查多片几何的去重。
+QVector<int> recordIds(const std::vector<FeatureHit>& hits)
+{
+    QVector<int> out;
+    for (const auto& hit : hits)
+        out.append(hit.feature.recordId);
+    return out;
+}
+}
+
+// 真实属性与 Qt 矢量轮廓均使用正式 SDK 入口。
+class NavPortrayalTest final : public QObject {
+    Q_OBJECT
+private slots:
+    // 同一位置涉及灯、浮标、测深、岸线及水深面，去重和优先顺序与可见性同步。
+    void coincidentObjectsAndDisplayRules()
+    {
+        enc::DayChart chart;
+        const auto areaIndex = addRecord(chart, "DEPARE", 1);
+        enc::DayFeature area;
+        area.objectIndex = areaIndex;
+        area.depthMin = 3;
+        area.depthMax = 7;
+        area.areas.push_back({{geoPoint(0, 0), geoPoint(320, 0), geoPoint(320, 180), geoPoint(0, 180)},
+                             {{geoPoint(160, 20), geoPoint(210, 20), geoPoint(210, 70), geoPoint(160, 70)}}});
+        chart.features.push_back(area);
+        enc::DayFeature line;
+        line.objectIndex = addRecord(chart, "COALNE", 2);
+        line.object = enc::DayObject::Coastline;
+        line.scaleMinimum = 12000;
+        line.lines.push_back({geoPoint(40, 80), geoPoint(80, 80)});
+        line.lines.push_back({geoPoint(80, 80), geoPoint(150, 80)});
+        chart.features.push_back(line);
+        enc::SoundingGroup group;
+        group.objectIndex = addRecord(chart, "SOUNDG", 3);
+        group.scaleMinimum = 12000;
+        group.points.push_back({geoPoint(80, 80), 3.4});
+        chart.soundings.push_back(group);
+        const auto buoy = addRecord(chart, "BOYLAT", 4, "West");
+        chart.objects[buoy].attributes = {{"BOYSHP", "2"}, {"COLOUR", "3"}, {"CATLAM", "2"}};
+        const auto light = addRecord(chart, "LIGHTS", 5);
+        chart.objects[light].attributes = {{"LITCHR", "2"}, {"COLOUR", "3"}, {"SIGPER", "4"}};
+        chart.navPoints = {{geoPoint(80, 80), light, 12000}, {geoPoint(80, 80), buoy, 12000}};
+        DayPortrayal portrayal(chart, 0);
+        auto mask = coverage();
+        mask.addRect(QRectF(2.50, 1.20, 0.20, 0.20));
+        const auto query = [&](QPointF screen, const enc::DepthDisplaySettings& settings = {}, double scale = 12000) {
+            return portrayal.hitTest(screen, projection, mask, world, settings, scale, 96);
+        };
+        const auto all = query({80, 80});
+        QCOMPARE(recordIds(all), QVector<int>({5, 4, 2, 3, 1}));
+        QVERIFY(all[3].soundingDepth && *all[3].soundingDepth == 3.4);
+        enc::DepthDisplaySettings hidden;
+        hidden.showSoundings = false;
+        QCOMPARE(recordIds(query({80, 80}, hidden)), QVector<int>({5, 4, 2, 1}));
+        QCOMPARE(recordIds(query({80, 80}, {}, 12001)), QVector<int>({1}));
+        QVERIFY(query({175, 40}).empty());   // 水深面内环。
+        QVERIFY(query({260, 130}).empty());  // 单元显式孔洞。
+        QVERIFY(query({-0.2, 80}).empty());
+        QCOMPARE(recordIds(query({55, 81})), QVector<int>({2, 1}));
+    }
+
+    // 安全线高于昼标，灯光和浮标高于昼标；等深线失去强调后降回普通线层。
+    void safetyAndDaymarkPriority()
+    {
+        enc::DayChart chart;
+        enc::DayFeature contour;
+        contour.object = enc::DayObject::DepthContour;
+        contour.objectIndex = addRecord(chart, "DEPCNT", 20);
+        contour.contourDepth = 20;
+        contour.lines.push_back({geoPoint(10, 90), geoPoint(200, 90)});
+        chart.features.push_back(contour);
+        const auto daymark = addRecord(chart, "DAYMAR", 7);
+        chart.objects[daymark].attributes = {{"TOPSHP", "19"}, {"COLOUR", "4"}};
+        const auto buoy = addRecord(chart, "BOYLAT", 8);
+        chart.objects[buoy].attributes = {{"CATLAM", "1"}, {"COLOUR", "4"}};
+        const auto top = addRecord(chart, "TOPMAR", 9);
+        chart.objects[top].attributes = {{"TOPSHP", "3"}};
+        chart.navPoints = {{geoPoint(100, 90), daymark, 0}, {geoPoint(100, 90), buoy, 0},
+                           {geoPoint(100, 90), top, 0}};
+        DayPortrayal portrayal(chart, 0);
+        enc::DepthDisplaySettings settings;
+        settings.safetyContour = 10;
+        const auto query = [&] {
+            return recordIds(portrayal.hitTest({100, 90}, projection, coverage(), world, settings, 0, 96));
+        };
+        QCOMPARE(query(), QVector<int>({8, 20, 7}));
+        settings.safetyContour = 30;
+        QCOMPARE(query(), QVector<int>({8, 7, 20}));
+    }
+
+    // 浮标与立标的名称从右侧伸入，灯质文字从左侧伸入。
+    void labelEntersViewport_data()
+    {
+        QTest::addColumn<QString>("kind");
+        QTest::newRow("buoy-name-left-of-anchor") << QStringLiteral("BOYLAT");
+        QTest::newRow("beacon-name-left-of-anchor") << QStringLiteral("BCNLAT");
+        QTest::newRow("light-characteristic-right-of-anchor") << QStringLiteral("LIGHTS");
+    }
+
+    // 锚点及航标图形均在屏外，检查进入视口的真实文字笔迹和点选使用同一掩膜。
+    void labelEntersViewport()
+    {
+        QFETCH(QString, kind);
+        const bool atLeft = kind == QStringLiteral("LIGHTS");
+        enc::DayChart chart;
+        const auto object = addRecord(chart, kind.toStdString(), 71,
+                                      atLeft ? "" : "Baltimore Test Harbor Eastern Approach");
+        if (atLeft)
+            chart.objects[object].attributes = {{"LITCHR", "2"}, {"SIGGRP", "(2)"}, {"COLOUR", "3"},
+                                                {"SIGPER", "12"}, {"HEIGHT", "18"}, {"VALNMR", "5"}};
+        else
+            chart.objects[object].attributes = {{"CATLAM", "1"}, {"COLOUR", "4"}};
+        const auto symbol = enc::qt::compileNavSymbol(chart.objects[object]);
+        QVERIFY(!symbol.label.isEmpty());
+        for (double dpi : {96., 144.}) {
+            // 按各类标注约定的方向摆放，若左右对齐方向反转，锚点位置断言即失败。
+            const double unit = dpi / 96;
+            const double x = atLeft ? 40 - unit * symbol.bounds.right() : 280 - unit * symbol.bounds.left();
+            QVERIFY(atLeft ? x < -25 * unit : x > 320 + 25 * unit);
+            chart.navPoints = {{geoPoint(x, 80), object, 0}};
+            DayPortrayal portrayal(chart, 0);
+            auto mask = coverage();
+            QImage frame(320, 180, QImage::Format_ARGB32_Premultiplied);
+            frame.setDotsPerMeterX(qRound(dpi / 0.0254));
+            frame.setDotsPerMeterY(qRound(dpi / 0.0254));
+            frame.fill(Qt::transparent);
+            QPainter painter(&frame);
+            painter.setTransform(projection);
+            QCOMPARE(portrayal.paint(painter, mask, world), std::size_t{1});
+            painter.end();
+            QPoint ink(-1, -1);
+            for (int py = 0; py < frame.height() && ink.x() < 0; ++py) {
+                for (int px = atLeft ? 1 : 281; px < (atLeft ? 39 : 319); ++px) {
+                    if (frame.pixelColor(px, py) != QColor(163, 180, 183)) {
+                        ink = {px, py};
+                        break;
+                    }
+                }
+            }
+            QVERIFY(ink.x() >= 0);
+            const QPointF pixel = QPointF(ink) + QPointF(.5, .5);
+            QCOMPARE(recordIds(portrayal.hitTest(pixel, projection, mask, world, {}, 0, dpi)), QVector<int>({71}));
+            mask.addRect(projection.inverted().mapRect(QRectF(pixel - QPointF(4, 4), QSizeF(8, 8))));
+            QVERIFY(portrayal.hitTest(pixel, projection, mask, world, {}, 0, dpi).empty());
+        }
+    }
+
+    // 从负经度副本点选跨越日期线的岸线，并在可见掩膜外停止查询。
+    void datelineAndClippedLine()
+    {
+        enc::DayChart chart;
+        enc::DayFeature line;
+        line.objectIndex = addRecord(chart, "COALNE", 8);
+        line.object = enc::DayObject::Coastline;
+        line.lines.push_back({{179.5, -.5}, {-179.5, -.5}});
+        chart.features.push_back(line);
+        DayPortrayal portrayal(chart, 180);
+        QTransform local;
+        local.translate(18050, 0);
+        local.scale(100, 100);
+        const QRectF dateView(-180.5, 0, 1, 1);
+        const auto clip = coverage(dateView);
+        QCOMPARE(recordIds(portrayal.hitTest({49, 50}, local, clip, dateView, {}, 0, 96)), QVector<int>({8}));
+        const auto partial = coverage(QRectF(-180.5, 0.52, 1, 0.48));
+        // 点击点位于有效覆盖内，余量碰到一条已被裁去的线。
+        QVERIFY(portrayal.hitTest({49, 52.5}, local, partial, dateView, {}, 0, 96).empty());
+    }
+};
+
+QTEST_MAIN(NavPortrayalTest)
+#include "nav_portrayal_test.moc"

@@ -15,6 +15,7 @@
 #include <QTreeWidget>
 #include <QWheelEvent>
 #include <QtTest>
+#include <algorithm>
 #include <cmath>
 
 using enc::qt::MapView;
@@ -120,11 +121,30 @@ private slots:
             QTest::mouseClick(map, Qt::LeftButton, Qt::NoModifier, at);
             QVERIFY(list->currentItem());
             QCOMPARE(list->currentItem()->text(0), expected);
+            const auto hits = map->featuresAt(at);
+            QVERIFY(!hits.empty());
+            for (const auto& hit : hits)
+                QCOMPARE(QString::fromStdString(hit.cellId), expected);
         };
         pick(-76.576, 39.222, west);
         pick(-76.574, 39.222, east);
         pick(-76.575, 39.227, coast);
-        QCOMPARE(map->grab().toImage().pixelColor(pixelAt(*map, -76.575348, 39.223290)), QColor("#BAD5E1"));
+        // 更新后的 1876 号水深面在此处接近灯光标注。分别核对面记录和附近仍可见的填充像素。
+        const auto waterPoint = pixelAt(*map, -76.575348, 39.223290);
+        const auto features = map->featuresAt(waterPoint);
+        QVERIFY(std::any_of(features.begin(), features.end(), [](const auto& hit) {
+            return hit.cellId == "US5BALBA" && hit.feature.objectClass == "DEPARE" && hit.feature.recordId == 1876;
+        }));
+        const auto image = map->grab().toImage();
+        int waterPixels = 0;
+        for (int dy = -2; dy <= 2; ++dy)
+            for (int dx = -2; dx <= 2; ++dx) {
+                const QPoint at = waterPoint + QPoint(dx, dy);
+                if (image.pixelColor(qRound(at.x() * image.devicePixelRatio()),
+                                     qRound(at.y() * image.devicePixelRatio())) == QColor("#BAD5E1"))
+                    ++waterPixels;
+            }
+        QVERIFY(waterPixels >= 5);
         const int decoded = decodes(*stats);
         QVERIFY(decoded >= 3);
         panTo(*map, -76.55, 39.20);

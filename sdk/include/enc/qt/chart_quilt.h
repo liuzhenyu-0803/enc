@@ -48,6 +48,8 @@ public:
                    const std::function<bool()>& cancelled = {}) const;
     // 获取单元覆盖的参考经度，日间图使用此经度对齐原始要素。
     double referenceLongitude(int index) const;
+    // 返回与覆盖索引对应的源单元名称，供点选结果标识出处。
+    const std::string& cellId(int index) const { return entries_.at(index).id; }
     // 覆盖概览与定位共用选图器缓存的投影路径和顺序。
     const std::vector<QPainterPath>& paths() const { return paths_; }
     const std::vector<int>& overviewOrder() const { return overviewOrder_; }

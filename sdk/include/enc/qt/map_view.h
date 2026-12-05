@@ -2,6 +2,7 @@
 #pragma once
 
 #include <enc/qt/chart_quilt.h>
+#include <enc/qt/feature_hit.h>
 #include <enc/depth_display.h>
 #include <QWidget>
 
@@ -45,6 +46,8 @@ public:
     const DepthDisplaySettings& depthDisplaySettings() const { return depthSettings_; }
     // 给出当前帧中各单元的实际安全等深线；空值表示该单元没有足够深的线。
     std::vector<std::pair<int, std::optional<double>>> frameSafetyContours() const;
+    // 以控件逻辑像素查询实际画面；同处多要素按图上从上到下的顺序返回。
+    std::vector<FeatureHit> featuresAt(const QPointF& screen) const;
     // 定位并高亮所选单元；刷新时可原位恢复高亮，传入负数只清除选择。
     void focusCell(int index, bool keepManualView = false);
     // 调整中心和缩放以展示目录的整体范围。
@@ -53,6 +56,8 @@ public:
 signals:
     // 返回点选单元的目录下标，空白区域返回 -1。
     void cellPicked(int index);
+    // 用户点击了地图；宿主可将此屏幕位置传给 featuresAt，拖动不会触发。
+    void mapClicked(QPointF screen);
     // 目录设置后，首个带覆盖几何的绘制事件完成。
     void coverageFramePainted();
     // 视野中心、缩放或控件大小变化后请求一帧新规划。

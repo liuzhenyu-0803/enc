@@ -1,5 +1,6 @@
 // 目录扫描在工作线程串行执行；用户点选与绘图只接触已发布的覆盖摘要。
 #include "main_window.h"
+#include "feature_inspector.h"
 #include <enc/qt/chart_cache.h>
 #include <enc/qt/chart_quilt.h>
 #include <enc/qt/map_view.h>
@@ -19,6 +20,7 @@
 #include <QStatusBar>
 #include <QStandardPaths>
 #include <QStyle>
+#include <QTabWidget>
 #include <QToolBar>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -55,13 +57,14 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     dayAction_->setObjectName("dayChartAction");
     dayAction_->setCheckable(true);
     dayAction_->setChecked(true);
-    dayAction_->setToolTip(tr("随视口和比例尺自动选图，显示岸线、陆地和水深要素"));
+    dayAction_->setToolTip(tr("随视口和比例尺自动选图，显示日间海图并支持要素点选"));
     errorsAction_ = bar->addAction(tr("查看读取问题"));
     errorsAction_->setObjectName("catalogErrorsAction");
     errorsAction_->setEnabled(false);
 
     auto* splitter = new QSplitter(this);
-    auto* side = new QWidget(splitter);
+    sidebar_ = new QTabWidget(splitter);
+    auto* side = new QWidget(sidebar_);
     auto* panel = new QVBoxLayout(side);
     panel->setContentsMargins(10, 10, 10, 10);
     list_ = new QTreeWidget(side);
@@ -87,9 +90,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     viewportStats_->setObjectName("viewportStats");
     viewportStats_->setWordWrap(true);
     panel->addWidget(viewportStats_);
-    splitter->addWidget(side);
+    sidebar_->addTab(side, tr("海图单元"));
+    inspector_ = new FeatureInspector(sidebar_);
+    sidebar_->addTab(inspector_, tr("要素属性"));
+    splitter->addWidget(sidebar_);
     splitter->addWidget(map_);
-    splitter->setSizes({240, 860});
+    splitter->setSizes({285, 815});
     splitter->setStretchFactor(1, 1);
     setCentralWidget(splitter);
 
@@ -124,8 +130,28 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     connect(list_, &QTreeWidget::itemClicked, this, locate);
     connect(list_, &QTreeWidget::itemActivated, this, locate);
     connect(map_, &MapView::cellPicked, this, [this](int index) { selectCell(index, false); });
+    connect(map_, &MapView::mapClicked, this, [this](QPointF screen) {
+        if (!dayAction_->isChecked()) {
+            sidebar_->setCurrentIndex(0);
+            return;
+        }
+        pickedPosition_ = screen;
+        inspector_->showHits(map_->featuresAt(screen), false);
+        sidebar_->setCurrentWidget(inspector_);
+    });
+    connect(map_, &MapView::depthDisplayChanged, this, [this] {
+        if (pickedPosition_)
+            inspector_->showHits(map_->featuresAt(*pickedPosition_), true);
+    });
     connect(map_, &MapView::coverageFramePainted, this, &MainWindow::recordFirstFrame);
+    connect(map_, &MapView::viewportChanged, this, &MainWindow::clearFeaturePick);
     connect(map_, &MapView::viewportChanged, this, &MainWindow::requestViewport);
+}
+
+void MainWindow::clearFeaturePick()
+{
+    pickedPosition_.reset();
+    inspector_->clear();
 }
 
 // 关闭时让扫描尽快退出，等待工作线程释放 GDAL 资源。
@@ -141,6 +167,8 @@ MainWindow::~MainWindow()
 // 同目录刷新按单元标识恢复选择。扫描期间移除旧版图层、摘要和错误。
 void MainWindow::openDirectory(const QString& path)
 {
+    clearFeaturePick();
+    sidebar_->setCurrentIndex(0);
     const QDir requested(path);
     const bool sameDirectory = !currentDirectory_.isEmpty() && requested == QDir(currentDirectory_);
     if (!sameDirectory)

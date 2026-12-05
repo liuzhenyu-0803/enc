@@ -1,5 +1,6 @@
 // 从一个已选单元读取日间海图要素。GDAL 句柄只在读取期间驻留。
 #include "enc/day_chart.h"
+#include "feature_reader.h"
 #include "s57_reader.h"
 
 #include <cmath>
@@ -64,6 +65,7 @@ void appendArea(const OGRFeature& feature, DayObject object, DayChart& result)
         area.depthMax = depthField(feature, "DRVAL2");
     }
     s57::appendPolygons(geometry, area.areas);
+    area.objectIndex = s57::appendFeatureInfo(feature, result);
     result.features.push_back(std::move(area));
 }
 
@@ -78,6 +80,7 @@ struct Edge {
 // 源要素保留可见空间边的引用与方向，待节点、边读取完毕后组装。
 struct LinkedLine {
     DayObject object;
+    int objectIndex = -1;
     std::optional<double> contourDepth, depthMin, depthMax;
     int scaleMinimum = 0;
     int category = 0;
@@ -91,7 +94,8 @@ struct LinkedLine {
 };
 
 // 提取线要素的属性和边引用，岸线与等深线共享同一次空间记录遍历。
-LinkedLine readLinkedLine(const OGRFeature& feature, DayObject object, std::unordered_map<int, Edge>& edges)
+LinkedLine readLinkedLine(const OGRFeature& feature, DayObject object,
+                          std::unordered_map<int, Edge>& edges, DayChart& result)
 {
     LinkedLine line{};
     line.object = object;
@@ -120,6 +124,8 @@ LinkedLine readLinkedLine(const OGRFeature& feature, DayObject object, std::unor
         line.links.push_back({ids[i], orientations[i] == 2});
         edges.try_emplace(ids[i]);
     }
+    if (!line.links.empty())
+        line.objectIndex = s57::appendFeatureInfo(feature, result);
     return line;
 }
 
@@ -176,6 +182,7 @@ void appendLinkedLine(const LinkedLine& source, const std::unordered_map<int, Ed
         if (!part || part->positionQuality != edge.quality) {
             part = &result.features.emplace_back();
             part->object = source.object;
+            part->objectIndex = source.objectIndex;
             part->coastCategory = source.category;
             part->radarConspicuous = source.radar;
             part->contourDepth = source.contourDepth;
@@ -203,7 +210,7 @@ void readAreasAndLines(GDALDataset& dataset, DayChart& result, const CancelCheck
     std::vector<LinkedLine> lines;
     visitLayer(dataset, "DEPARE", cancelled, [&](const OGRFeature& feature) {
         if (feature.GetFieldAsInteger("PRIM") == 2)
-            lines.push_back(readLinkedLine(feature, DayObject::DepthContour, edges));
+            lines.push_back(readLinkedLine(feature, DayObject::DepthContour, edges, result));
         else
             appendArea(feature, DayObject::DepthArea, result);
     });
@@ -211,10 +218,10 @@ void readAreasAndLines(GDALDataset& dataset, DayChart& result, const CancelCheck
         appendArea(feature, DayObject::LandArea, result);
     });
     visitLayer(dataset, "COALNE", cancelled, [&](const OGRFeature& feature) {
-        lines.push_back(readLinkedLine(feature, DayObject::Coastline, edges));
+        lines.push_back(readLinkedLine(feature, DayObject::Coastline, edges, result));
     });
     visitLayer(dataset, "DEPCNT", cancelled, [&](const OGRFeature& feature) {
-        lines.push_back(readLinkedLine(feature, DayObject::DepthContour, edges));
+        lines.push_back(readLinkedLine(feature, DayObject::DepthContour, edges, result));
     });
     if (edges.empty())
         return;
@@ -267,13 +274,17 @@ void readSoundings(GDALDataset& dataset, DayChart& result, const CancelCheck& ca
         const int* masks = feature.GetFieldAsIntegerList("MASK", &maskCount);
         if (!ids || !kinds || !masks || count == 0 || kindCount != count || maskCount != count)
             throw std::runtime_error("SOUNDG 的空间节点引用缺失或长度不一致");
+        int objectIndex = -1;
         for (int i = 0; i < count; ++i) {
             if (masks[i] == 1)
                 continue;
             if (kinds[i] != 110)
                 throw std::runtime_error("SOUNDG 没有引用孤立节点");
+            if (objectIndex < 0)
+                objectIndex = s57::appendFeatureInfo(feature, result);
             groupsByNode[ids[i]].push_back(result.soundings.size());
             auto& group = result.soundings.emplace_back();
+            group.objectIndex = objectIndex;
             group.quality = attributeCodes(feature, "QUASOU");
             group.technique = attributeCodes(feature, "TECSOU");
             group.status = attributeCodes(feature, "STATUS");
@@ -334,6 +345,14 @@ DayChart readChart(const std::filesystem::path& file, const Cell* indexed, const
         DayChart result;
         readAreasAndLines(*dataset, result, cancelled);
         readSoundings(*dataset, result, cancelled);
+        // 浮标、立标及其附属灯光、顶标分别登记，可在一个位置核对多个不同要素。
+        for (const char* layer : {"BOYCAR", "BOYINB", "BOYISD", "BOYLAT", "BOYSAW", "BOYSPP",
+                                  "BCNCAR", "BCNISD", "BCNLAT", "BCNSAW", "BCNSPP",
+                                  "LIGHTS", "TOPMAR", "DAYMAR"}) {
+            visitLayer(*dataset, layer, cancelled, [&](const OGRFeature& feature) {
+                s57::appendNavPoint(feature, result);
+            });
+        }
         return result;
     } catch (const Cancelled&) {
         return {};

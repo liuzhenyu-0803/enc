@@ -102,7 +102,7 @@ void drawLowAccuracy(QPainter& painter, const QPainterPath& shape, QRectF screen
 
 } // namespace
 
-DayPortrayal::DayPortrayal(const DayChart& chart, double longitude)
+DayPortrayal::DayPortrayal(const DayChart& chart, double longitude) : objects_(chart.objects)
 {
     const auto unknown = std::numeric_limits<double>::quiet_NaN();
     for (const auto type : {DayObject::DepthArea, DayObject::LandArea, DayObject::DepthContour,
@@ -142,7 +142,7 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude)
                 path = geo::alignTo(std::move(path), longitude);
                 const QRectF bounds = path.boundingRect();
                 items_.push_back({std::move(path), bounds, style, depth, upper,
-                                  feature.scaleMinimum, false, false, areaLine});
+                                  feature.scaleMinimum, false, false, areaLine, feature.objectIndex});
             };
             const auto first = items_.size();
             for (const auto& area : feature.areas)
@@ -172,15 +172,19 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude)
                 continue;
             const double x = longitude + std::remainder(point.position.lon - longitude, geo::period);
             items_.push_back({{}, {x, -point.position.lat, 0, 0}, Style::Sounding, point.depth, unknown,
-                              group.scaleMinimum, swept, unreliable});
+                              group.scaleMinimum, swept, unreliable, false, group.objectIndex});
         }
     }
+    const auto firstNavigation = items_.size();
+    addNavigation(chart, longitude);
     order_.resize(items_.size());
     std::iota(order_.begin(), order_.end(), std::size_t{0});
     if (firstSounding)
         geometryRoot_ = buildNode(0, firstSounding);
-    if (firstSounding < items_.size())
-        soundingsRoot_ = buildNode(firstSounding, items_.size() - firstSounding);
+    if (firstSounding < firstNavigation)
+        soundingsRoot_ = buildNode(firstSounding, firstNavigation - firstSounding);
+    if (firstNavigation < items_.size())
+        navigationRoot_ = buildNode(firstNavigation, items_.size() - firstNavigation);
 }
 
 std::optional<double> DayPortrayal::effectiveSafetyContour(double requested) const
@@ -254,12 +258,21 @@ std::size_t DayPortrayal::estimatedBytes() const
 {
     auto bytes = sizeof(*this) + items_.capacity() * sizeof(Item) +
                  nodes_.capacity() * sizeof(Node) + order_.capacity() * sizeof(std::size_t)
-                 + contourLevels_.capacity() * sizeof(double);
+                 + contourLevels_.capacity() * sizeof(double) + objects_.capacity() * sizeof(FeatureInfo)
+                 + navSymbols_.capacity() * sizeof(NavSymbol);
     for (const auto& item : items_) {
         // 计入 Qt 隐式共享路径的分配容量以及私有对象的包围盒和管理开销估算。
-        if (item.style != Style::Sounding)
+        if (item.style != Style::Sounding && item.style != Style::Navigation)
             bytes += std::size_t(item.path.capacity()) * sizeof(QPainterPath::Element) + 128;
     }
+    for (const auto& object : objects_) {
+        bytes += object.objectClass.capacity() + object.name.capacity();
+        bytes += object.attributes.capacity() * sizeof(object.attributes.front());
+        for (const auto& field : object.attributes)
+            bytes += field.first.capacity() + field.second.capacity();
+    }
+    for (const auto& symbol : navSymbols_)
+        bytes += navSymbolBytes(symbol);
     return bytes;
 }
 
@@ -275,56 +288,39 @@ std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
     painter.setClipPath(coverage, Qt::IntersectClip);
     painter.fillPath(coverage, noData);
     const QTransform projection = painter.worldTransform();
-    const double mm = painter.device()->logicalDpiX() / 25.4;
+    const double dpi = painter.device()->logicalDpiX();
     const QRectF screen = projection.mapRect(target);
-    std::vector<std::pair<std::size_t, int>> candidates;
-    const auto query = [&](std::optional<std::size_t> root, double marginMm, double queryScale) {
-        if (!root)
-            return;
-        const double margin = marginMm * mm / projection.m11();
-        const auto visible = target.adjusted(-margin, -margin, margin, margin);
-        const auto& bounds = nodes_[*root].bounds;
-        const int firstCopy = static_cast<int>(std::ceil((visible.left() - bounds.right()) / geo::period));
-        const int lastCopy = static_cast<int>(std::floor((visible.right() - bounds.left()) / geo::period));
-        for (int copy = firstCopy; copy <= lastCopy; ++copy)
-            queryNode(*root, visible.translated(-copy * geo::period, 0), copy, queryScale, candidates);
-    };
-    // 安全线可越过 SCAMIN，因此面线树保留候选，在逐项选线后判断比例尺。
-    query(geometryRoot_, 4.0, 0);
-    if (settings.showSoundings)
-        query(soundingsRoot_, soundingMarginMm, displayScale);
+    const auto candidates = visibleItems(target, projection, settings, displayScale, dpi);
     const auto selected = effectiveSafetyContour(settings.safetyContour);
-    const auto isSafety = [&](const Item& item) {
-        if (item.style != Style::Contour && item.style != Style::DashedContour)
-            return false;
-        return (selected && item.depth == *selected)
-            || (item.depthAreaLine && item.depth <= settings.safetyContour && item.upper >= settings.safetyContour);
-    };
-    std::sort(candidates.begin(), candidates.end());
-    // 安全等深线升至危险物优先级，即使普通等深线或测深文字相交也保持可见。
-    std::stable_partition(candidates.begin(), candidates.end(),
-        [&](const auto& entry) { return !isSafety(items_[entry.first]); });
-    // 投影到 Qt 的逻辑像素后绘制，保证线宽、虚线和图案尺寸随屏幕分辨率取值。
     painter.resetTransform();
-    std::size_t drawn = 0;
     for (const auto& candidate : candidates) {
-        const auto& item = items_[candidate.first];
-        const bool safety = isSafety(item);
-        if (item.scaleMinimum > 0 && displayScale > item.scaleMinimum && !safety)
-            continue;
         QTransform transform = projection;
         transform.translate(candidate.second * geo::period, 0);
-        ++drawn;
-        if (item.style == Style::Sounding) {
-            painter.setRenderHint(QPainter::Antialiasing);
-            drawSounding(painter, transform.map(item.bounds.topLeft()), item.depth,
-                         settings.safetyDepth, item.swept, item.unreliable, mm);
-            continue;
-        }
-        const auto path = transform.map(item.path);
-        const bool isArea = item.style <= Style::Land;
-        painter.setRenderHint(QPainter::Antialiasing, !isArea);
-        switch (item.style) {
+        drawItem(painter, items_[candidate.first], transform, screen, settings, selected, dpi);
+    }
+    painter.restore();
+    return candidates.size();
+}
+
+void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransform& transform,
+                            const QRectF& screen, const DepthDisplaySettings& settings,
+                            std::optional<double> selected, double dpi) const
+{
+    const double mm = dpi / 25.4;
+    const bool isArea = item.style <= Style::Land;
+    painter.setRenderHint(QPainter::Antialiasing, !isArea);
+    if (item.style == Style::Navigation) {
+        drawNavSymbol(painter, navSymbols_[item.symbolIndex], transform.map(item.bounds.topLeft()), dpi);
+        return;
+    }
+    if (item.style == Style::Sounding) {
+        drawSounding(painter, transform.map(item.bounds.topLeft()), item.depth,
+                     settings.safetyDepth, item.swept, item.unreliable, mm);
+        return;
+    }
+    const auto path = transform.map(item.path);
+    const bool safety = isSafety(item, settings.safetyContour, selected);
+    switch (item.style) {
         case Style::Water:
             painter.fillPath(path, waterColor(item.depth, item.upper, settings.safetyContour));
             break;
@@ -353,11 +349,9 @@ std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
                                item.style == Style::Contour ? Qt::SolidLine : Qt::DashLine, Qt::FlatCap));
             break;
         case Style::Sounding:
+        case Style::Navigation:
             break;
-        }
     }
-    painter.restore();
-    return drawn;
 }
 
 } // namespace enc::qt

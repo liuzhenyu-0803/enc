@@ -217,9 +217,9 @@ int MapView::pickCell(const QPointF& screen) const
         return -1;
     if (quiltFrame_) {
         // 拼图中的无数据孔洞可以归属下方沿岸图；命中实际绘制的同一片掩膜。
-        for (const auto& layer : layers_) {
-            if (layer.portrayal && layer.patch.mask.contains(world))
-                return layer.patch.index;
+        for (auto it = layers_.rbegin(); it != layers_.rend(); ++it) {
+            if (it->portrayal && it->patch.mask.contains(world))
+                return it->patch.index;
         }
         return -1;
     }
@@ -242,6 +242,45 @@ int MapView::pickCell(const QPointF& screen) const
             return *it;
     }
     return -1;
+}
+
+// 仅查询当前画面负责点击位置的图幅，沿用画图时的变换、掩膜和世界副本。
+std::vector<FeatureHit> MapView::featuresAt(const QPointF& screen) const
+{
+    if (!quilt_ || !QRectF(rect()).contains(screen))
+        return {};
+    auto transform = mapTransform();
+    const auto inverse = transform.inverted();
+    const auto world = inverse.map(screen);
+    // 控件边缘以外的笔迹会被设备裁掉，即便它处于鼠标的选取余量内也不可命中。
+    const auto area = inverse.mapRect(QRectF(rect()));
+    const auto query = [&](int index, const DayPortrayal& portrayal, const QPainterPath& mask,
+                           const QRectF& visible) {
+        auto hits = portrayal.hitTest(screen, transform, mask, visible, depthSettings_, viewport().scale, logicalDpiX());
+        for (auto& hit : hits)
+            hit.cellId = quilt_->cellId(index);
+        return hits;
+    };
+    if (quiltFrame_) {
+        for (auto it = layers_.rbegin(); it != layers_.rend(); ++it) {
+            const auto& patch = it->patch;
+            if (it->portrayal && patch.mask.contains(world))
+                return query(patch.index, *it->portrayal, patch.mask, patch.mask.boundingRect().intersected(area));
+        }
+    } else if (dayChart_) {
+        const auto& mask = quilt_->paths()[dayIndex_];
+        const auto box = mask.boundingRect();
+        const int first = static_cast<int>(std::ceil((world.x() - box.right()) / period));
+        const int last = static_cast<int>(std::floor((world.x() - box.left()) / period));
+        for (int copy = first; copy <= last; ++copy) {
+            const double shift = copy * period;
+            if (mask.contains(QPointF(world.x() - shift, world.y()))) {
+                transform.translate(shift, 0);
+                return query(dayIndex_, *dayChart_, mask, area.translated(-shift, 0));
+            }
+        }
+    }
+    return {};
 }
 
 void MapView::paintEvent(QPaintEvent*)
@@ -361,9 +400,11 @@ void MapView::mouseReleaseEvent(QMouseEvent* event)
     }
     setCursor(Qt::OpenHandCursor);
     if (!dragging_) {
-        selected_ = pickCell(mousePosition(event));
+        const auto screen = mousePosition(event);
+        selected_ = pickCell(screen);
         update();
         emit cellPicked(selected_);
+        emit mapClicked(screen);
     }
     dragging_ = false;
 }

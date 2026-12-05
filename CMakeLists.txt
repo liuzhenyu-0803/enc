@@ -18,7 +18,7 @@ if(WIN32 AND GDAL_DIR)
 endif()
 find_package(GDAL 3.10 CONFIG REQUIRED)
 find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Concurrent)
-add_library(enc_sdk STATIC sdk/src/catalog.cpp sdk/src/catalog_index.cpp sdk/src/day_chart.cpp
+add_library(enc_sdk STATIC sdk/src/catalog.cpp sdk/src/catalog_index.cpp sdk/src/day_chart.cpp sdk/src/feature_info.cpp
     sdk/src/update_chain.cpp sdk/src/update_records.cpp)
 target_include_directories(enc_sdk PUBLIC sdk/include)
 target_link_libraries(enc_sdk PRIVATE GDAL::GDAL)
@@ -26,11 +26,12 @@ target_link_libraries(enc_sdk PRIVATE GDAL::GDAL)
 # 可复用的 Qt 视口适配层与无 Qt 依赖的目录读取分别提供。
 add_library(enc_qt STATIC sdk/qt/map_view.cpp sdk/qt/geo_path.cpp sdk/qt/chart_quilt.cpp
     sdk/qt/chart_cache.cpp sdk/qt/viewport_charts.cpp
-    sdk/qt/day_portrayal.cpp sdk/qt/depth_symbols.cpp sdk/include/enc/qt/map_view.h)
+    sdk/qt/day_portrayal.cpp sdk/qt/depth_symbols.cpp sdk/qt/nav_symbols.cpp sdk/qt/nav_lights.cpp sdk/qt/nav_text.cpp
+    sdk/qt/feature_query.cpp sdk/include/enc/qt/map_view.h)
 set_target_properties(enc_qt PROPERTIES AUTOMOC ON)
 target_link_libraries(enc_qt PUBLIC enc_sdk Qt5::Widgets)
 
-add_library(enc_ui STATIC demo/main_window.cpp demo/viewport_charts.cpp demo/depth_controls.cpp)
+add_library(enc_ui STATIC demo/main_window.cpp demo/viewport_charts.cpp demo/depth_controls.cpp demo/feature_inspector.cpp)
 target_include_directories(enc_ui PUBLIC demo)
 target_link_libraries(enc_ui PUBLIC enc_qt PRIVATE Qt5::Concurrent)
 
@@ -69,18 +70,18 @@ if(BUILD_TESTING)
         file(ARCHIVE_EXTRACT INPUT "${quilt_archive}" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/fixtures/${cell}")
     endforeach()
     set(enc_test_suites coverage day_chart update_chain update_ui catalog_index chart_cache chart_quilt viewport_ui
-        depth_reader depth_portrayal depth_ui)
+        depth_reader depth_portrayal depth_ui nav_reader nav_portrayal nav_symbols nav_ui)
     foreach(suite IN LISTS enc_test_suites)
         add_executable(${suite}_test tests/${suite}_test.cpp)
         set_target_properties(${suite}_test PROPERTIES AUTOMOC ON)
         target_link_libraries(${suite}_test PRIVATE enc_ui Qt5::Test)
         add_test(NAME ${suite} COMMAND ${suite}_test -o -,txt)
     endforeach()
-    foreach(suite IN ITEMS update_chain update_ui catalog_index chart_cache depth_reader depth_ui)
+    foreach(suite IN ITEMS update_chain update_ui catalog_index chart_cache depth_reader depth_ui nav_reader nav_ui)
         target_compile_definitions(${suite}_test PRIVATE
             ENC_UPDATE_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures/ENC_ROOT/US5BALBA")
     endforeach()
-    foreach(suite IN ITEMS viewport_ui depth_reader)
+    foreach(suite IN ITEMS viewport_ui depth_reader nav_reader)
         target_compile_definitions(${suite}_test PRIVATE ENC_QUILT_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures")
     endforeach()
     set_tests_properties(${enc_test_suites} PROPERTIES ENVIRONMENT

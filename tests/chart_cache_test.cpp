@@ -204,5 +204,5 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(ChartCacheTest)
+QTEST_MAIN(ChartCacheTest)
 #include "chart_cache_test.moc"
