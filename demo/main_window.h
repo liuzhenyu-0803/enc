@@ -24,6 +24,8 @@ public:
 private:
     void showCatalog(std::shared_ptr<enc::Catalog> catalog);
     void selectCell(int index, bool locate);
+    void requestDayChart(int index);
+    void clearDayChart();
     void showErrors();
     void recordFirstFrame();
 
@@ -33,9 +35,14 @@ private:
     QLabel* summary_;
     QLabel* directory_;
     QAction* errorsAction_;
+    QAction* dayAction_;
+    QLabel* dayStatus_;
     std::shared_ptr<enc::Catalog> catalog_;
     std::shared_ptr<std::atomic_bool> cancellation_;
+    std::shared_ptr<std::atomic_bool> dayCancellation_;
+    int dayIndex_ = -1;
     QThreadPool workers_;
     QElapsedTimer elapsed_;
     bool awaitingFrame_ = false;
+    std::size_t residentAfterScan_ = 0;
 };

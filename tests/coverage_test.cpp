@@ -4,6 +4,7 @@
 #include <enc/catalog.h>
 
 #include <QApplication>
+#include <QAction>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
@@ -285,6 +286,49 @@ private slots:
                     << "fresh scan to first visible paint (ms):" << firstPaintMs
                     << "resident detail datasets:" << enc::residentDatasetCount();
         }
+    }
+
+    // 用真实窗体切换单元及日间开关，检查异步结果只属于最后一次选择。
+    void dayModeInMainWindow()
+    {
+        const QDir samples(qEnvironmentVariable("ENC_TEST_CELL_DIRECTORY"));
+        const QString west = QStringLiteral("US3WA03M");
+        const QString pacific = QStringLiteral("US2FAS04");
+        if (qEnvironmentVariableIsEmpty("ENC_TEST_CELL_DIRECTORY") ||
+            !samples.exists(west + ".000") || !samples.exists(pacific + ".000"))
+            QSKIP("This integration test uses two optional reference cells.");
+        QTemporaryDir scratch;
+        QVERIFY(scratch.isValid());
+        for (const auto& id : {west, pacific})
+            QVERIFY(QFile::copy(samples.filePath(id + ".000"), QDir(scratch.path()).filePath(id + ".000")));
+
+        MainWindow window;
+        window.show();
+        window.openDirectory(scratch.path());
+        auto* list = window.findChild<QTreeWidget*>();
+        auto* map = window.findChild<MapView*>();
+        auto* toggle = window.findChild<QAction*>("dayChartAction");
+        auto* status = window.findChild<QLabel*>("dayChartStatus");
+        QVERIFY(list && map && toggle && status);
+        QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 2, 15000);
+        // 按名字命中真实行，使用与用户单击列表相同的路径。
+        const auto choose = [list](const QString& id) {
+            const auto found = list->findItems(id, Qt::MatchExactly);
+            QCOMPARE(found.size(), 1);
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier,
+                              list->visualItemRect(found.front()).center());
+        };
+        choose(west);
+        choose(pacific);
+        choose(west);
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US3WA03M 的日间海图。"), 15000);
+        const QImage day = map->grab().toImage();
+        toggle->trigger();
+        QVERIFY(status->text().isEmpty());
+        QVERIFY(map->grab().toImage() != day);
+        toggle->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US3WA03M 的日间海图。"), 15000);
+        QCOMPARE(map->grab().toImage(), day);
     }
 
     // 在旧目录完成但结果仍在 GUI 消息队列时切换，核对最终列表和点选详情。

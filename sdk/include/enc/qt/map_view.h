@@ -4,13 +4,17 @@
 #include <QPainterPath>
 #include <QWidget>
 
+#include <memory>
 #include <vector>
 
 namespace enc {
 struct Catalog;
+struct DayChart;
 }
 
 namespace enc::qt {
+
+class DayPortrayal;
 
 // 显示 S-57 单元覆盖范围，绘制和点击查询共用同一份有效几何。
 class MapView final : public QWidget {
@@ -18,9 +22,13 @@ class MapView final : public QWidget {
 public:
     // 创建地图视口。
     explicit MapView(QWidget* parent = nullptr);
+    // 释放日间绘图缓存。
+    ~MapView() override;
+    // 展示一个单元的日间详图；传入空指针可返回覆盖概览。控件不保留外部指针。
+    void setDayChart(int cellIndex, const enc::DayChart* chart);
     // 从目录建立绘图路径，调用返回后不保留目录指针。
     void setCatalog(const enc::Catalog* catalog);
-    // 定位并高亮侧栏中选择的单元。
+    // 定位并高亮侧栏中选择的单元；传入负数清除选择并保留当前视野。
     void focusCell(int index);
     // 调整中心和缩放以展示目录的整体范围。
     void fitAll();
@@ -53,6 +61,8 @@ private:
     // 以屏幕坐标寻找处于当前绘制次序最上方的命中单元。
     int pickCell(const QPointF& screen) const;
 
+    std::unique_ptr<DayPortrayal> dayChart_;
+    int dayIndex_ = -1;
     std::vector<QPainterPath> paths_;
     std::vector<int> drawOrder_;
     QRectF catalogBounds_;

@@ -31,6 +31,8 @@ struct Cell {
     int update = 0;
     std::vector<Polygon> coverage;
     std::vector<Polygon> exclusions;
+    // 被选中时从同一基础文件读取详细要素。
+    std::filesystem::path sourcePath;
 };
 
 // 成功读取的单元与带文件路径的错误说明均按 UTF-8 传递。

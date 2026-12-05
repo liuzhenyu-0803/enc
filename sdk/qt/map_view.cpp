@@ -1,6 +1,8 @@
 // 海图单元覆盖多边形的投影、显示和选取。
 #include <enc/qt/map_view.h>
 #include <enc/catalog.h>
+#include "day_portrayal.h"
+#include "geo_path.h"
 
 #include <QApplication>
 #include <QMouseEvent>
@@ -13,45 +15,10 @@
 #include <utility>
 
 namespace {
-constexpr double period = 360.0;
+using enc::qt::geo::alignTo;
+using enc::qt::geo::projectPolygon;
+using enc::qt::geo::period;
 constexpr double maxZoom = 10000000.0;
-
-// 将跨越日期变更线的边沿最短经度方向展开；世界矩形保留整圈宽度。
-QPainterPath projectRing(const enc::Ring& ring)
-{
-    QPainterPath path;
-    if (ring.size() < 3)
-        return path;
-    const bool worldSeam = std::all_of(ring.begin(), ring.end(), [](const auto& point) {
-        return std::abs(std::abs(point.lon) - 180.0) < 1e-9;
-    });
-    double x = ring.front().lon;
-    path.moveTo(x, -ring.front().lat);
-    for (std::size_t i = 1; i < ring.size(); ++i) {
-        x = worldSeam ? ring[i].lon : x + std::remainder(ring[i].lon - x, period);
-        path.lineTo(x, -ring[i].lat);
-    }
-    path.closeSubpath();
-    return path;
-}
-
-// 选择离参考经度最近的世界副本，使外环、内环和排除区相互对齐。
-QPainterPath alignTo(QPainterPath path, double longitude)
-{
-    const double turns = std::round((longitude - path.boundingRect().center().x()) / period);
-    path.translate(turns * period, 0);
-    return path;
-}
-
-// 奇偶填充可以同时处理任意方向的外环和内环。
-QPainterPath projectPolygon(const enc::Polygon& polygon)
-{
-    QPainterPath path = projectRing(polygon.outer);
-    const double reference = path.boundingRect().center().x();
-    for (const auto& hole : polygon.holes)
-        path.addPath(alignTo(projectRing(hole), reference));
-    return path;
-}
 
 // 合并有效覆盖多边形，再扣除与之相交的无数据区及其跨日界线副本。
 QPainterPath coveragePath(const enc::Cell& cell)
@@ -166,8 +133,26 @@ MapView::MapView(QWidget* parent) : QWidget(parent)
     setAttribute(Qt::WA_OpaquePaintEvent);
 }
 
+// 绘制缓存独立于解码结果，目录变化或清除时立刻释放。
+MapView::~MapView() = default;
+
+void MapView::setDayChart(int cellIndex, const enc::DayChart* chart)
+{
+    dayChart_.reset();
+    dayIndex_ = -1;
+    if (chart && cellIndex >= 0 && static_cast<std::size_t>(cellIndex) < paths_.size()
+        && !paths_[cellIndex].isEmpty()) {
+        const double longitude = paths_[cellIndex].boundingRect().center().x();
+        dayChart_ = std::make_unique<DayPortrayal>(*chart, longitude);
+        dayIndex_ = cellIndex;
+    }
+    update();
+}
+
 void MapView::setCatalog(const enc::Catalog* catalog)
 {
+    dayChart_.reset();
+    dayIndex_ = -1;
     paths_.clear();
     drawOrder_.clear();
     selected_ = -1;
@@ -189,7 +174,12 @@ void MapView::setCatalog(const enc::Catalog* catalog)
 
 void MapView::focusCell(int index)
 {
-    if (index < 0 || static_cast<std::size_t>(index) >= paths_.size())
+    if (index < 0) {
+        selected_ = -1;
+        update();
+        return;
+    }
+    if (static_cast<std::size_t>(index) >= paths_.size())
         return;
     selected_ = index;
     fitIndex_ = index;
@@ -225,16 +215,23 @@ QTransform MapView::mapTransform() const
 int MapView::pickCell(const QPointF& screen) const
 {
     const QPointF world = mapTransform().inverted().map(screen);
-    for (auto it = drawOrder_.rbegin(); it != drawOrder_.rend(); ++it) {
-        const QPainterPath& path = paths_[*it];
+    const auto contains = [&world](const QPainterPath& path) {
         const QRectF box = path.boundingRect();
         const int first = static_cast<int>(std::ceil((world.x() - box.right()) / period));
         const int last = static_cast<int>(std::floor((world.x() - box.left()) / period));
         for (int copy = first; copy <= last; ++copy) {
             const QPointF point(world.x() - copy * period, world.y());
             if (box.contains(point) && path.contains(point))
-                return *it;
+                return true;
         }
+        return false;
+    };
+    // 当前日间单元置于概览之上，查询时保持相同的可见优先级。
+    if (dayIndex_ >= 0 && contains(paths_[dayIndex_]))
+        return dayIndex_;
+    for (auto it = drawOrder_.rbegin(); it != drawOrder_.rend(); ++it) {
+        if (contains(paths_[*it]))
+            return *it;
     }
     return -1;
 }
@@ -250,6 +247,8 @@ void MapView::paintEvent(QPaintEvent*)
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setTransform(transform);
     for (int index : drawOrder_) {
+        if (index == dayIndex_)
+            continue;
         const auto& path = paths_[index];
         const QRectF box = path.boundingRect();
         if (box.isEmpty() || area.top() > box.bottom() || area.bottom() < box.top())
@@ -268,6 +267,23 @@ void MapView::paintEvent(QPaintEvent*)
             painter.drawPath(path);
             painter.restore();
             drewCoverage = true;
+        }
+    }
+    // 日间单元最后绘制，用其真实有效覆盖裁剪，概览描边不会压在海图颜色之上。
+    if (dayChart_) {
+        const auto& coverage = paths_[dayIndex_];
+        const QRectF box = coverage.boundingRect();
+        if (area.bottom() >= box.top() && area.top() <= box.bottom()) {
+            const int first = static_cast<int>(std::ceil((area.left() - box.right()) / period));
+            const int last = static_cast<int>(std::floor((area.right() - box.left()) / period));
+            for (int copy = first; copy <= last; ++copy) {
+                const double shift = copy * period;
+                painter.save();
+                painter.translate(shift, 0);
+                dayChart_->paint(painter, coverage, area.translated(-shift, 0));
+                painter.restore();
+                drewCoverage = true;
+            }
         }
     }
     painter.end();

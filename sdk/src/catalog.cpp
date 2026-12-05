@@ -1,5 +1,5 @@
 // 从未加密 S-57 基础文件提取目录元数据和覆盖边界。每次仅打开一个单元。
-#include "enc/catalog.h"
+#include "s57_reader.h"
 
 #include <algorithm>
 #include <atomic>
@@ -13,25 +13,42 @@
 #include <string_view>
 #include <utility>
 
-#include <gdal_priv.h>
-#include <ogrsf_frmts.h>
-
 namespace enc {
-namespace {
-
 namespace fs = std::filesystem;
 using CancelCheck = std::function<bool()>;
-std::atomic<std::size_t> openDatasets{0};
 
-// 在 GDAL 释放完整数据集后更新供 UI 和验收读取的驻留计数。
-struct DatasetCloser {
-    // unique_ptr 同时负责正常返回、异常和取消时的资源回收。
-    void operator()(GDALDataset* dataset) const noexcept
-    {
-        GDALClose(dataset);
-        openDatasets.fetch_sub(1, std::memory_order_relaxed);
-    }
-};
+namespace {
+std::atomic<std::size_t> openDatasets{0};
+}
+
+namespace s57 {
+
+// 在 GDAL 释放完整数据集后更新驻留计数。
+void DatasetCloser::operator()(GDALDataset* dataset) const noexcept
+{
+    GDALClose(dataset);
+    openDatasets.fetch_sub(1, std::memory_order_relaxed);
+}
+
+// 目录和详细读取均从同一 GDAL 配置打开数据，包括同版配套更新。
+Dataset openDataset(const fs::path& file, bool topology)
+{
+    static std::once_flag driversRegistered;
+    std::call_once(driversRegistered, GDALAllRegister);
+    const char* drivers[] = {"S57", nullptr};
+    const char* options[] = {"UPDATES=APPLY", "PRESERVE_EMPTY_NUMBERS=OFF",
+                             topology ? "RETURN_PRIMITIVES=ON" : "RETURN_PRIMITIVES=OFF",
+                             topology ? "RETURN_LINKAGES=ON" : "RETURN_LINKAGES=OFF", nullptr};
+    CPLErrorReset();
+    Dataset dataset(static_cast<GDALDataset*>(
+        GDALOpenEx(file.u8string().c_str(), GDAL_OF_VECTOR | GDAL_OF_VERBOSE_ERROR,
+                   drivers, options, nullptr)));
+    if (dataset)
+        openDatasets.fetch_add(1, std::memory_order_relaxed);
+    if (!dataset || CPLGetLastErrorType() >= CE_Failure)
+        throw readError("无法打开 S-57 单元");
+    return dataset;
+}
 
 // 将 GDAL 的线程局部错误附在本次操作的说明之后。
 std::runtime_error readError(const std::string& operation)
@@ -42,6 +59,58 @@ std::runtime_error readError(const std::string& operation)
     }
     return std::runtime_error(operation);
 }
+
+// 经纬度异常应让当前单元报错，避免非有限值进入投影和裁剪。
+GeoPoint checkedPoint(double lon, double lat)
+{
+    if (!std::isfinite(lon) || !std::isfinite(lat) || std::abs(lat) > 90.0)
+        throw std::runtime_error("海图边界包含无效坐标");
+    return {lon, lat};
+}
+
+// 按读取顺序保留顶点；不改变跨越日期变更线的经度。
+static Ring readRing(const OGRLinearRing* source)
+{
+    if (!source || source->getNumPoints() < 4 || !source->get_IsClosed()) {
+        throw std::runtime_error("面边界环缺失或未闭合");
+    }
+    Ring ring;
+    ring.reserve(source->getNumPoints());
+    for (int vertex = 0; vertex < source->getNumPoints(); ++vertex) {
+        ring.push_back(checkedPoint(source->getX(vertex), source->getY(vertex)));
+    }
+    return ring;
+}
+
+// 读取单面或多面，并将各内环保留在所属面中。
+void appendPolygons(const OGRGeometry* geometry, std::vector<Polygon>& polygons)
+{
+    if (!geometry || geometry->IsEmpty()) {
+        throw std::runtime_error("面要素缺少有效几何");
+    }
+    const auto type = wkbFlatten(geometry->getGeometryType());
+    if (type == wkbMultiPolygon) {
+        const auto* multi = geometry->toMultiPolygon();
+        for (int index = 0; index < multi->getNumGeometries(); ++index) {
+            appendPolygons(multi->getGeometryRef(index), polygons);
+        }
+        return;
+    }
+    if (type != wkbPolygon) {
+        throw std::runtime_error("要素几何不是面");
+    }
+    const auto* source = geometry->toPolygon();
+    Polygon polygon;
+    polygon.outer = readRing(source->getExteriorRing());
+    for (int index = 0; index < source->getNumInteriorRings(); ++index) {
+        polygon.holes.push_back(readRing(source->getInteriorRing(index)));
+    }
+    polygons.push_back(std::move(polygon));
+}
+
+} // namespace s57
+
+namespace {
 
 // 字段必须有明确值，避免把缺失的更新号解释为零。
 std::string_view requiredField(const OGRFeature& feature, const char* name)
@@ -70,66 +139,10 @@ int numericField(const OGRFeature& feature, const char* name)
     return number;
 }
 
-// 按读取顺序保留顶点；不改变跨越日期变更线的经度。
-Ring readRing(const OGRLinearRing* source)
-{
-    if (!source || source->getNumPoints() < 4 || !source->get_IsClosed()) {
-        throw std::runtime_error("M_COVR 边界环缺失或未闭合");
-    }
-    Ring ring;
-    ring.reserve(source->getNumPoints());
-    for (int vertex = 0; vertex < source->getNumPoints(); ++vertex) {
-        const GeoPoint point{source->getX(vertex), source->getY(vertex)};
-        if (!std::isfinite(point.lon) || !std::isfinite(point.lat) ||
-            std::abs(point.lat) > 90.0) {
-            throw std::runtime_error("M_COVR 边界包含无效坐标");
-        }
-        ring.push_back(point);
-    }
-    return ring;
-}
-
-// 读取单面或多面，并将各内环保留在所属面中。
-void appendPolygons(const OGRGeometry* geometry, std::vector<Polygon>& polygons)
-{
-    if (!geometry || geometry->IsEmpty()) {
-        throw std::runtime_error("M_COVR 缺少有效几何");
-    }
-    const auto type = wkbFlatten(geometry->getGeometryType());
-    if (type == wkbMultiPolygon) {
-        const auto* multi = geometry->toMultiPolygon();
-        for (int index = 0; index < multi->getNumGeometries(); ++index) {
-            appendPolygons(multi->getGeometryRef(index), polygons);
-        }
-        return;
-    }
-    if (type != wkbPolygon) {
-        throw std::runtime_error("M_COVR 几何不是面");
-    }
-    const auto* source = geometry->toPolygon();
-    Polygon polygon;
-    polygon.outer = readRing(source->getExteriorRing());
-    for (int index = 0; index < source->getNumInteriorRings(); ++index) {
-        polygon.holes.push_back(readRing(source->getInteriorRing(index)));
-    }
-    polygons.push_back(std::move(polygon));
-}
-
 // 完整读取一个基础单元的摘要后才发布。离开函数时即释放整个 GDAL 数据集。
 std::optional<Cell> readCell(const fs::path& file, const CancelCheck& cancelled)
 {
-    const char* drivers[] = {"S57", nullptr};
-    const char* options[] = {"UPDATES=APPLY", nullptr};
-    CPLErrorReset();
-    std::unique_ptr<GDALDataset, DatasetCloser> dataset(static_cast<GDALDataset*>(
-        GDALOpenEx(file.u8string().c_str(), GDAL_OF_VECTOR | GDAL_OF_VERBOSE_ERROR,
-                   drivers, options, nullptr)));
-    if (dataset) {
-        openDatasets.fetch_add(1, std::memory_order_relaxed);
-    }
-    if (!dataset || CPLGetLastErrorType() >= CE_Failure) {
-        throw readError("无法打开 S-57 单元");
-    }
+    auto dataset = s57::openDataset(file);
     OGRLayer* metadata = dataset->GetLayerByName("DSID");
     OGRLayer* coverageLayer = dataset->GetLayerByName("M_COVR");
     if (!metadata || !coverageLayer) {
@@ -137,10 +150,11 @@ std::optional<Cell> readCell(const fs::path& file, const CancelCheck& cancelled)
     }
     OGRFeatureUniquePtr header(metadata->GetNextFeature());
     if (!header) {
-        throw readError("无法读取 DSID 元数据");
+        throw s57::readError("无法读取 DSID 元数据");
     }
 
     Cell cell;
+    cell.sourcePath = fs::absolute(file);
     const std::string datasetName(requiredField(*header, "DSID_DSNM"));
     cell.id = fs::u8path(datasetName).stem().u8string();
     cell.scale = numericField(*header, "DSPM_CSCL");
@@ -157,7 +171,7 @@ std::optional<Cell> readCell(const fs::path& file, const CancelCheck& cancelled)
         CPLErrorReset();
         OGRFeatureUniquePtr feature(coverageLayer->GetNextFeature());
         if (CPLGetLastErrorType() >= CE_Failure) {
-            throw readError("无法读取 M_COVR 要素");
+            throw s57::readError("无法读取 M_COVR 要素");
         }
         if (!feature) {
             break;
@@ -167,7 +181,7 @@ std::optional<Cell> readCell(const fs::path& file, const CancelCheck& cancelled)
             throw std::runtime_error("M_COVR 包含无法识别的 CATCOV");
         }
         auto& polygons = category == 1 ? cell.coverage : cell.exclusions;
-        appendPolygons(feature->GetGeometryRef(), polygons);
+        s57::appendPolygons(feature->GetGeometryRef(), polygons);
     }
     if (cell.coverage.empty()) {
         throw std::runtime_error("海图没有 CATCOV=1 的有效覆盖区域");
@@ -186,9 +200,6 @@ std::size_t residentDatasetCount() noexcept
 // 按文件路径稳定扫描目录，局部读取错误不影响其他单元。
 Catalog readCatalog(const fs::path& directory, const CancelCheck& cancelled)
 {
-    static std::once_flag driversRegistered;
-    std::call_once(driversRegistered, GDALAllRegister);
-
     Catalog catalog;
     std::vector<fs::path> files;
     std::vector<fs::path> directories{directory};
