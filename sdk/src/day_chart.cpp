@@ -1,8 +1,9 @@
-// 从一个已选单元读取日间陆地、水深区和岸线。GDAL 句柄只在读取期间驻留。
+// 从一个已选单元读取日间海图要素。GDAL 句柄只在读取期间驻留。
 #include "enc/day_chart.h"
 #include "s57_reader.h"
 
 #include <cmath>
+#include <charconv>
 #include <unordered_map>
 #include <utility>
 
@@ -47,26 +48,23 @@ std::optional<double> depthField(const OGRFeature& feature, const char* name)
     return value;
 }
 
-// 首组日间规则处理面状陆地与水深区，其余合法几何交给相应的后续规则。
-void readAreas(GDALDataset& dataset, const char* layer, DayObject object,
-               DayChart& result, const CancelCheck& cancelled)
+// 读取面状陆地和水深区，保留原始边界及内环。
+void appendArea(const OGRFeature& feature, DayObject object, DayChart& result)
 {
-    visitLayer(dataset, layer, cancelled, [&](const OGRFeature& feature) {
-        const auto* geometry = feature.GetGeometryRef();
-        if (!geometry || geometry->IsEmpty())
-            throw std::runtime_error(std::string("要素缺少几何 ") + layer);
-        const auto type = wkbFlatten(geometry->getGeometryType());
-        if (type != wkbPolygon && type != wkbMultiPolygon)
-            return;
-        DayFeature area;
-        area.object = object;
-        if (object == DayObject::DepthArea) {
-            area.depthMin = depthField(feature, "DRVAL1");
-            area.depthMax = depthField(feature, "DRVAL2");
-        }
-        s57::appendPolygons(geometry, area.areas);
-        result.features.push_back(std::move(area));
-    });
+    const auto* geometry = feature.GetGeometryRef();
+    if (!geometry || geometry->IsEmpty())
+        throw std::runtime_error("面要素缺少几何");
+    const auto type = wkbFlatten(geometry->getGeometryType());
+    if (type != wkbPolygon && type != wkbMultiPolygon)
+        return;
+    DayFeature area;
+    area.object = object;
+    if (object == DayObject::DepthArea) {
+        area.depthMin = depthField(feature, "DRVAL1");
+        area.depthMax = depthField(feature, "DRVAL2");
+    }
+    s57::appendPolygons(geometry, area.areas);
+    result.features.push_back(std::move(area));
 }
 
 // 空间边记录的中间顶点不含两端连接节点，需要在组装时补入。
@@ -78,10 +76,13 @@ struct Edge {
 };
 
 // 源要素保留可见空间边的引用与方向，待节点、边读取完毕后组装。
-struct Shoreline {
+struct LinkedLine {
+    DayObject object;
+    std::optional<double> contourDepth, depthMin, depthMax;
+    int scaleMinimum = 0;
     int category = 0;
     int radar = 0;
-    // 一个可绘制的空间边引用，保留其在源岸线中的方向。
+    // 一个可绘制的空间边引用，保留其在源要素中的方向。
     struct Link {
         int id;
         bool reversed;
@@ -89,12 +90,20 @@ struct Shoreline {
     std::vector<Link> links;
 };
 
-// 读取 COALNE 引用的边和方向，掩蔽的边不进入绘制几何。
-Shoreline readShoreline(const OGRFeature& feature, std::unordered_map<int, Edge>& edges)
+// 提取线要素的属性和边引用，岸线与等深线共享同一次空间记录遍历。
+LinkedLine readLinkedLine(const OGRFeature& feature, DayObject object, std::unordered_map<int, Edge>& edges)
 {
-    Shoreline shore;
-    shore.category = feature.GetFieldAsInteger("CATCOA");
-    shore.radar = feature.GetFieldAsInteger("CONRAD");
+    LinkedLine line{};
+    line.object = object;
+    if (object == DayObject::Coastline) {
+        line.category = feature.GetFieldAsInteger("CATCOA");
+        line.radar = feature.GetFieldAsInteger("CONRAD");
+    } else {
+        line.contourDepth = depthField(feature, "VALDCO");
+        line.depthMin = depthField(feature, "DRVAL1");
+        line.depthMax = depthField(feature, "DRVAL2");
+        line.scaleMinimum = feature.GetFieldAsInteger("SCAMIN");
+    }
     int count = 0, kindCount = 0, maskCount = 0, orientationCount = 0;
     const int* ids = feature.GetFieldAsIntegerList("NAME_RCID", &count);
     const int* kinds = feature.GetFieldAsIntegerList("NAME_RCNM", &kindCount);
@@ -102,20 +111,20 @@ Shoreline readShoreline(const OGRFeature& feature, std::unordered_map<int, Edge>
     const int* masks = feature.GetFieldAsIntegerList("MASK", &maskCount);
     if (!ids || !kinds || !orientations || !masks || count == 0 ||
         kindCount != count || maskCount != count || orientationCount != count)
-        throw std::runtime_error("COALNE 的空间边引用缺失或长度不一致");
+        throw std::runtime_error("线要素的空间边引用缺失或长度不一致");
     for (int i = 0; i < count; ++i) {
         if (masks[i] == 1)
             continue;
         if (kinds[i] != 130 || (orientations[i] != 1 && orientations[i] != 2))
-            throw std::runtime_error("COALNE 空间边类型或方向无效");
-        shore.links.push_back({ids[i], orientations[i] == 2});
+            throw std::runtime_error("线要素的空间边类型或方向无效");
+        line.links.push_back({ids[i], orientations[i] == 2});
         edges.try_emplace(ids[i]);
     }
-    return shore;
+    return line;
 }
 
-// 仅缓存岸线实际引用的空间边和节点。数据集的拓扑属性 QUAPOS 逐边读取。
-void readCoastTopology(GDALDataset& dataset, std::unordered_map<int, Edge>& edges,
+// 仅缓存实际引用的空间边和节点。数据集的拓扑属性 QUAPOS 逐边读取。
+void readLineTopology(GDALDataset& dataset, std::unordered_map<int, Edge>& edges,
                        std::unordered_map<int, std::optional<GeoPoint>>& nodes,
                        const CancelCheck& cancelled)
 {
@@ -133,7 +142,7 @@ void readCoastTopology(GDALDataset& dataset, std::unordered_map<int, Edge>& edge
         if (!geometry || geometry->IsEmpty())
             return; // 两节点间的直线可以没有中间顶点。
         if (wkbFlatten(geometry->getGeometryType()) != wkbLineString)
-            throw std::runtime_error("岸线空间边不是线几何");
+            throw std::runtime_error("空间边不是线几何");
         const auto* line = geometry->toLineString();
         edge.interior.reserve(line->getNumPoints());
         for (int i = 0; i < line->getNumPoints(); ++i)
@@ -145,30 +154,34 @@ void readCoastTopology(GDALDataset& dataset, std::unordered_map<int, Edge>& edge
             return;
         const auto* geometry = feature.GetGeometryRef();
         if (!geometry || geometry->IsEmpty() || wkbFlatten(geometry->getGeometryType()) != wkbPoint)
-            throw std::runtime_error("岸线连接节点缺少坐标");
+            throw std::runtime_error("连接节点缺少坐标");
         const auto* point = geometry->toPoint();
         it->second = s57::checkedPoint(point->getX(), point->getY());
     });
 }
 
-// 依照要素的边方向恢复坐标。同质量且共端点的相邻边连接成一条连续岸线。
-void appendShoreline(const Shoreline& shore, const std::unordered_map<int, Edge>& edges,
+// 依照要素的边方向恢复坐标。同质量且共端点的相邻边连接成一条线。
+void appendLinkedLine(const LinkedLine& source, const std::unordered_map<int, Edge>& edges,
                      const std::unordered_map<int, std::optional<GeoPoint>>& nodes,
                      DayChart& result)
 {
     DayFeature* part = nullptr;
     int previousNode = 0;
-    for (const auto& link : shore.links) {
+    for (const auto& link : source.links) {
         const auto& edge = edges.at(link.id);
         const int start = link.reversed ? edge.lastNode : edge.firstNode;
         const int end = link.reversed ? edge.firstNode : edge.lastNode;
         if (start == 0 || end == 0 || !nodes.at(start) || !nodes.at(end))
-            throw std::runtime_error("岸线引用的空间边或连接节点不存在");
+            throw std::runtime_error("线要素引用的空间边或连接节点不存在");
         if (!part || part->positionQuality != edge.quality) {
             part = &result.features.emplace_back();
-            part->object = DayObject::Coastline;
-            part->coastCategory = shore.category;
-            part->radarConspicuous = shore.radar;
+            part->object = source.object;
+            part->coastCategory = source.category;
+            part->radarConspicuous = source.radar;
+            part->contourDepth = source.contourDepth;
+            part->depthMin = source.depthMin;
+            part->depthMax = source.depthMax;
+            part->scaleMinimum = source.scaleMinimum;
             part->positionQuality = edge.quality;
         }
         if (part->lines.empty() || previousNode != start)
@@ -183,23 +196,125 @@ void appendShoreline(const Shoreline& shore, const std::unordered_map<int, Edge>
     }
 }
 
-// 从要素引用按需恢复空间边，保留同一条岸线上不同质量的分段。
-void readCoastlines(GDALDataset& dataset, DayChart& result, const CancelCheck& cancelled)
+// 每个要素图层只遍历一次。DEPARE 可按面或线编码，线状记录参与等深线绘制。
+void readAreasAndLines(GDALDataset& dataset, DayChart& result, const CancelCheck& cancelled)
 {
     std::unordered_map<int, Edge> edges;
-    std::vector<Shoreline> shores;
+    std::vector<LinkedLine> lines;
+    visitLayer(dataset, "DEPARE", cancelled, [&](const OGRFeature& feature) {
+        if (feature.GetFieldAsInteger("PRIM") == 2)
+            lines.push_back(readLinkedLine(feature, DayObject::DepthContour, edges));
+        else
+            appendArea(feature, DayObject::DepthArea, result);
+    });
+    visitLayer(dataset, "LNDARE", cancelled, [&](const OGRFeature& feature) {
+        appendArea(feature, DayObject::LandArea, result);
+    });
     visitLayer(dataset, "COALNE", cancelled, [&](const OGRFeature& feature) {
-        shores.push_back(readShoreline(feature, edges));
+        lines.push_back(readLinkedLine(feature, DayObject::Coastline, edges));
+    });
+    visitLayer(dataset, "DEPCNT", cancelled, [&](const OGRFeature& feature) {
+        lines.push_back(readLinkedLine(feature, DayObject::DepthContour, edges));
     });
     if (edges.empty())
         return;
     std::unordered_map<int, std::optional<GeoPoint>> nodes;
-    readCoastTopology(dataset, edges, nodes, cancelled);
-    for (const auto& shore : shores) {
+    readLineTopology(dataset, edges, nodes, cancelled);
+    for (const auto& line : lines) {
         if (cancelled && cancelled())
             throw Cancelled{};
-        appendShoreline(shore, edges, nodes, result);
+        appendLinkedLine(line, edges, nodes, result);
     }
+}
+
+// GDAL 默认将 S-57 列表属性作为 StringList 返回。保留全部枚举项供条件规则匹配。
+std::vector<int> attributeCodes(const OGRFeature& feature, const char* name)
+{
+    const int index = feature.GetFieldIndex(name);
+    std::vector<int> codes;
+    if (index < 0 || !feature.IsFieldSetAndNotNull(index))
+        return codes;
+    const auto* entries = feature.GetFieldAsStringList(index);
+    if (entries) {
+        for (int i = 0; entries[i]; ++i) {
+            const std::string_view entry(entries[i]);
+            int value = 0;
+            const auto parsed = std::from_chars(entry.data(), entry.data() + entry.size(), value);
+            if (parsed.ec != std::errc{} || parsed.ptr != entry.data() + entry.size())
+                throw std::runtime_error(std::string("SOUNDG 枚举属性无效 ") + name);
+            codes.push_back(value);
+        }
+    }
+    return codes;
+}
+
+// 直接从孤立节点读取 SG3D，逐点保留坐标与深度，不将二维几何当作零米。
+void appendSoundingPoint(const OGRPoint& point, SoundingGroup& group)
+{
+    if (point.IsEmpty() || !point.Is3D() || !std::isfinite(point.getZ()))
+        throw std::runtime_error("SOUNDG 空间节点缺少有效的三维测深值");
+    group.points.push_back({s57::checkedPoint(point.getX(), point.getY()), point.getZ()});
+}
+
+// 点质量附在空间记录上；测量方法、状态、最小显示比例尺附在 SOUNDG 要素上。
+void readSoundings(GDALDataset& dataset, DayChart& result, const CancelCheck& cancelled)
+{
+    std::unordered_map<int, std::vector<std::size_t>> groupsByNode;
+    visitLayer(dataset, "SOUNDG", cancelled, [&](const OGRFeature& feature) {
+        int count = 0, kindCount = 0, maskCount = 0;
+        const int* ids = feature.GetFieldAsIntegerList("NAME_RCID", &count);
+        const int* kinds = feature.GetFieldAsIntegerList("NAME_RCNM", &kindCount);
+        const int* masks = feature.GetFieldAsIntegerList("MASK", &maskCount);
+        if (!ids || !kinds || !masks || count == 0 || kindCount != count || maskCount != count)
+            throw std::runtime_error("SOUNDG 的空间节点引用缺失或长度不一致");
+        for (int i = 0; i < count; ++i) {
+            if (masks[i] == 1)
+                continue;
+            if (kinds[i] != 110)
+                throw std::runtime_error("SOUNDG 没有引用孤立节点");
+            groupsByNode[ids[i]].push_back(result.soundings.size());
+            auto& group = result.soundings.emplace_back();
+            group.quality = attributeCodes(feature, "QUASOU");
+            group.technique = attributeCodes(feature, "TECSOU");
+            group.status = attributeCodes(feature, "STATUS");
+            group.scaleMinimum = feature.GetFieldAsInteger("SCAMIN");
+        }
+    });
+    if (groupsByNode.empty())
+        return;
+    visitLayer(dataset, "IsolatedNode", cancelled, [&](const OGRFeature& feature) {
+        const auto found = groupsByNode.find(feature.GetFieldAsInteger("RCID"));
+        if (found == groupsByNode.end())
+            return;
+        const auto* geometry = feature.GetGeometryRef();
+        if (!geometry || geometry->IsEmpty())
+            throw std::runtime_error("SOUNDG 孤立节点缺少几何");
+        for (const auto index : found->second) {
+            auto& group = result.soundings[index];
+            group.positionQuality = feature.GetFieldAsInteger("QUAPOS");
+            switch (wkbFlatten(geometry->getGeometryType())) {
+            case wkbPoint:
+                appendSoundingPoint(*geometry->toPoint(), group);
+                break;
+            case wkbMultiPoint: {
+                const auto* points = geometry->toMultiPoint();
+                group.points.reserve(points->getNumGeometries());
+                for (const OGRPoint* point : *points) {
+                    // 一条测深记录可含大量点，平移取消不必等整组解码完毕。
+                    if (group.points.size() % 128 == 0 && cancelled && cancelled())
+                        throw Cancelled{};
+                    appendSoundingPoint(*point, group);
+                }
+                break;
+            }
+            default:
+                throw std::runtime_error("SOUNDG 孤立节点几何类型无效");
+            }
+        }
+        groupsByNode.erase(found);
+    });
+    if (!groupsByNode.empty())
+        throw std::runtime_error("SOUNDG 引用的孤立节点不存在");
 }
 
 // 仅当全部目标图层读取完成时才发布单元，避免半幅图和过期请求上屏。
@@ -217,9 +332,8 @@ DayChart readChart(const std::filesystem::path& file, const Cell* indexed, const
         if (!dataset->GetLayerByName("M_COVR"))
             throw std::runtime_error("缺少海图覆盖图层，请检查单元和 S-57 对象字典");
         DayChart result;
-        readAreas(*dataset, "DEPARE", DayObject::DepthArea, result, cancelled);
-        readAreas(*dataset, "LNDARE", DayObject::LandArea, result, cancelled);
-        readCoastlines(*dataset, result, cancelled);
+        readAreasAndLines(*dataset, result, cancelled);
+        readSoundings(*dataset, result, cancelled);
         return result;
     } catch (const Cancelled&) {
         return {};

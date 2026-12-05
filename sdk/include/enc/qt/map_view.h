@@ -2,9 +2,12 @@
 #pragma once
 
 #include <enc/qt/chart_quilt.h>
+#include <enc/depth_display.h>
 #include <QWidget>
 
 #include <memory>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace enc {
@@ -36,6 +39,12 @@ public:
     void setQuiltFrame(std::vector<QuiltLayer> layers);
     // 关闭自动日间绘制，回到可点选的静态覆盖概览。
     void clearQuiltFrame();
+    // 更新水深显示参数，复用各单元已解码的几何与测深点。
+    void setDepthDisplaySettings(const DepthDisplaySettings& settings);
+    // 返回当前用于绘制的深度设置。
+    const DepthDisplaySettings& depthDisplaySettings() const { return depthSettings_; }
+    // 给出当前帧中各单元的实际安全等深线；空值表示该单元没有足够深的线。
+    std::vector<std::pair<int, std::optional<double>>> frameSafetyContours() const;
     // 定位并高亮所选单元；刷新时可原位恢复高亮，传入负数只清除选择。
     void focusCell(int index, bool keepManualView = false);
     // 调整中心和缩放以展示目录的整体范围。
@@ -48,6 +57,8 @@ signals:
     void coverageFramePainted();
     // 视野中心、缩放或控件大小变化后请求一帧新规划。
     void viewportChanged();
+    // 已发布的单元或深度设置发生变化，宿主可重新读取各单元的选线结果。
+    void depthDisplayChanged();
 
 protected:
     // 根据当前视野裁剪并绘制覆盖边界。
@@ -76,6 +87,7 @@ private:
     std::shared_ptr<const ChartQuilt> quilt_;
     std::vector<QuiltLayer> layers_;
     bool quiltFrame_ = false;
+    DepthDisplaySettings depthSettings_;
     QPointF center_;
     double pixelsPerDegree_ = 1.0;
     int selected_ = -1;

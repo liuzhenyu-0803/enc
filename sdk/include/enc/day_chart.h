@@ -1,4 +1,4 @@
-// 单个 S-57 海图单元中用于首组 S-52 日间绘制的要素和属性。
+// 单个 S-57 海图单元中用于 S-52 日间绘制的要素和属性。
 #pragma once
 
 #include "enc/catalog.h"
@@ -7,10 +7,10 @@
 
 namespace enc {
 
-// 三类对象仅包含任务 02 支持的几何形式。
-enum class DayObject { DepthArea, LandArea, Coastline };
+// 等深线也包括由线状 DEPARE 编码的深度范围边界。
+enum class DayObject { DepthArea, LandArea, Coastline, DepthContour };
 
-// 岸线有不同空间质量时按连续同质量段分组，原始属性供显示规则解释。
+// 线几何按空间边的定位质量分组。缺失的水深字段与实际零米分别保存。
 struct DayFeature {
     DayObject object = DayObject::DepthArea;
     std::vector<Polygon> areas;
@@ -19,12 +19,29 @@ struct DayFeature {
     int coastCategory = 0;
     int radarConspicuous = 0;
     int positionQuality = 0;
+    std::optional<double> contourDepth; // DEPCNT 的 VALDCO，米；线状 DEPARE 使用 depthMin / depthMax。
+    int scaleMinimum = 0;               // SCAMIN，0 表示未设置。
+};
+
+// 一个 SG3D 实测坐标，深度以米为单位，干出高度保留负号。
+struct Sounding {
+    GeoPoint position;
+    double depth = 0;
+};
+
+// 同一 SOUNDG 要素及其孤立节点的点共享测量属性和定位质量。
+struct SoundingGroup {
+    std::vector<Sounding> points;
+    std::vector<int> quality, technique, status; // QUASOU、TECSOU、STATUS 的 S-57 枚举值。
+    int positionQuality = 0;                    // 空间节点上的 QUAPOS。
+    int scaleMinimum = 0;
 };
 
 // 完整的已解码单元。读取失败只返回错误，不发布部分数据。
 struct DayChart {
     std::vector<DayFeature> features;
     std::string error;
+    std::vector<SoundingGroup> soundings;
 };
 
 // 读取指定基础单元并应用相邻更新；取消时返回空结果，调用者可复用取消标记。

@@ -4,6 +4,7 @@
 
 #include <QAction>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QFile>
 #include <QFutureWatcher>
 #include <QImage>
@@ -60,6 +61,7 @@ private slots:
         QCOMPARE(refresh->shortcut(), QKeySequence(Qt::Key_F5));
         QVERIFY(!refresh->isEnabled());
         map->setFixedSize(800, 600);
+        window.findChild<QDoubleSpinBox*>("safetyContourInput")->setValue(10);
         window.show();
         window.openDirectory(working.path());
         const QString shown = QStringLiteral("正在显示 US5BALBA 的日间海图。");

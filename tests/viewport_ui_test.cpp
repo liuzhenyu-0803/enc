@@ -5,8 +5,10 @@
 
 #include <QAction>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QFile>
 #include <QLabel>
+#include <QListWidget>
 #include <QMouseEvent>
 #include <QRegularExpression>
 #include <QTemporaryDir>
@@ -75,7 +77,10 @@ private slots:
         auto* status = window.findChild<QLabel*>("dayChartStatus");
         auto* stats = window.findChild<QLabel*>("viewportStats");
         auto* refresh = window.findChild<QAction*>("refreshDirectoryAction");
-        QVERIFY(map && list && status && stats && refresh);
+        auto* contour = window.findChild<QDoubleSpinBox*>("safetyContourInput");
+        auto* actual = window.findChild<QListWidget*>("effectiveSafetyContours");
+        QVERIFY(map && list && status && stats && refresh && contour && actual);
+        contour->setValue(10);
         map->setFixedSize(800, 600);
         window.show();
         window.openDirectory(QStringLiteral(ENC_QUILT_FIXTURE_DIR));
@@ -96,6 +101,19 @@ private slots:
             return status->text().contains(coast) && status->text().contains(west) && status->text().contains(east);
         };
         QTRY_VERIFY_WITH_TIMEOUT(threeVisible(), 15000);
+        // 同一帧穿过两张港图及沿岸图，三幅图独立选择本单元中的下一条深线。
+        const int beforeSettings = decodes(*stats);
+        const auto hasValue = [&](const QString& id, const QString& depth) {
+            return !actual->findItems(id + QStringLiteral("  ") + depth, Qt::MatchStartsWith).isEmpty();
+        };
+        QCOMPARE(actual->count(), 3);
+        QVERIFY(hasValue(west, "15.2 米") && hasValue(east, "15.2 米") && hasValue(coast, "10.9 米"));
+        contour->setValue(9.1);
+        QVERIFY(hasValue(west, "9.1 米") && hasValue(east, "9.1 米") && hasValue(coast, "9.1 米"));
+        contour->setValue(30);
+        QVERIFY(hasValue(west, "无足够深的线") && hasValue(east, "无足够深的线") && hasValue(coast, "无足够深的线"));
+        contour->setValue(10);
+        QCOMPARE(decodes(*stats), beforeSettings);
         const auto pick = [&](double lon, double lat, const QString& expected) {
             const auto at = pixelAt(*map, lon, lat);
             QVERIFY(map->rect().contains(at));

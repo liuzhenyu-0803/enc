@@ -71,7 +71,7 @@ void MainWindow::startViewport()
         QString description = ids.isEmpty() ? tr("当前视口没有可显示的日间海图。")
             : tr("正在显示 %1 的日间海图。").arg(ids.join(QStringLiteral("、")));
         if (!ids.isEmpty() && !frame->hasDayFeatures)
-            description = tr("%1 未包含可绘制的岸线、陆地面或水深面。").arg(ids.join(QStringLiteral("、")));
+            description = tr("%1 未包含可绘制的日间要素。").arg(ids.join(QStringLiteral("、")));
         if (!errors.isEmpty())
             description += "\n" + errors.join("\n") + tr("\n可按 F5 刷新目录重试。");
         dayStatus_->setText(description);

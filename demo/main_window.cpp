@@ -55,7 +55,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     dayAction_->setObjectName("dayChartAction");
     dayAction_->setCheckable(true);
     dayAction_->setChecked(true);
-    dayAction_->setToolTip(tr("随视口和比例尺自动选图，拼接日间岸线、陆地和水深区"));
+    dayAction_->setToolTip(tr("随视口和比例尺自动选图，显示岸线、陆地和水深要素"));
     errorsAction_ = bar->addAction(tr("查看读取问题"));
     errorsAction_->setObjectName("catalogErrorsAction");
     errorsAction_->setEnabled(false);
@@ -69,13 +69,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     list_->setRootIsDecorated(false);
     list_->setUniformRowHeights(true);
     list_->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-    panel->addWidget(list_);
+    panel->addWidget(list_, 1);
     details_ = new QLabel(tr("点选覆盖区域或列表中的单元，查看属性。"), side);
     details_->setObjectName("cellDetails");
     details_->setTextFormat(Qt::PlainText);
     details_->setWordWrap(true);
     details_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     panel->addWidget(details_);
+    map_ = new MapView(splitter);
+    addDepthControls(panel);
     dayStatus_ = new QLabel(side);
     dayStatus_->setObjectName("dayChartStatus");
     dayStatus_->setTextFormat(Qt::PlainText);
@@ -85,7 +87,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     viewportStats_->setObjectName("viewportStats");
     viewportStats_->setWordWrap(true);
     panel->addWidget(viewportStats_);
-    map_ = new MapView(splitter);
     splitter->addWidget(side);
     splitter->addWidget(map_);
     splitter->setSizes({240, 860});

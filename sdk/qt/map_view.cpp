@@ -85,6 +85,7 @@ void MapView::setDayChart(int cellIndex, const enc::DayChart* chart)
         dayChart_ = std::make_unique<DayPortrayal>(*chart, longitude);
         dayIndex_ = cellIndex;
     }
+    emit depthDisplayChanged();
     update();
 }
 
@@ -114,6 +115,7 @@ void MapView::setQuiltFrame(std::vector<QuiltLayer> layers)
     dayIndex_ = -1;
     layers_ = std::move(layers);
     quiltFrame_ = true;
+    emit depthDisplayChanged();
     update();
 }
 
@@ -123,7 +125,36 @@ void MapView::clearQuiltFrame()
     dayIndex_ = -1;
     layers_.clear();
     quiltFrame_ = false;
+    emit depthDisplayChanged();
     update();
+}
+
+// 设置变化只触发本地重绘；后台发布新帧时同样使用控件的当前值。
+void MapView::setDepthDisplaySettings(const DepthDisplaySettings& settings)
+{
+    if (!std::isfinite(settings.safetyContour) || settings.safetyContour < 0 ||
+        !std::isfinite(settings.safetyDepth) || settings.safetyDepth < 0)
+        return;
+    if (settings.safetyContour == depthSettings_.safetyContour &&
+        settings.safetyDepth == depthSettings_.safetyDepth &&
+        settings.showSoundings == depthSettings_.showSoundings)
+        return;
+    depthSettings_ = settings;
+    emit depthDisplayChanged();
+    update();
+}
+
+// 与当前画面共享同一个选线入口，避免侧栏与地图采用不同水深。
+std::vector<std::pair<int, std::optional<double>>> MapView::frameSafetyContours() const
+{
+    std::vector<std::pair<int, std::optional<double>>> result;
+    if (dayChart_)
+        result.emplace_back(dayIndex_, dayChart_->effectiveSafetyContour(depthSettings_.safetyContour));
+    for (const auto& layer : layers_) {
+        if (layer.portrayal)
+            result.emplace_back(layer.patch.index, layer.portrayal->effectiveSafetyContour(depthSettings_.safetyContour));
+    }
+    return result;
 }
 
 QuiltViewport MapView::viewport() const
@@ -223,11 +254,12 @@ void MapView::paintEvent(QPaintEvent*)
     drawGraticule(painter, transform, rect());
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setTransform(transform);
+    const double displayScale = viewport().scale;
     if (quiltFrame_) {
         for (const auto& layer : layers_) {
             const auto visible = layer.patch.mask.boundingRect().intersected(area);
             if (layer.portrayal && !visible.isEmpty()) {
-                layer.portrayal->paint(painter, layer.patch.mask, visible);
+                layer.portrayal->paint(painter, layer.patch.mask, visible, depthSettings_, displayScale);
                 drewCoverage = true;
             }
         }
@@ -267,7 +299,7 @@ void MapView::paintEvent(QPaintEvent*)
                 const double shift = copy * period;
                 painter.save();
                 painter.translate(shift, 0);
-                dayChart_->paint(painter, coverage, area.translated(-shift, 0));
+                dayChart_->paint(painter, coverage, area.translated(-shift, 0), depthSettings_, displayScale);
                 painter.restore();
                 drewCoverage = true;
             }

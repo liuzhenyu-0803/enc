@@ -1,0 +1,121 @@
+// 在真实巴尔的摩港单元上，通过 Qt 窗口设置检查安全线、测深强调和缓存复用。
+#include "main_window.h"
+#include <enc/qt/map_view.h>
+
+#include <QAction>
+#include <QCheckBox>
+#include <QDoubleSpinBox>
+#include <QLabel>
+#include <QListWidget>
+#include <QWheelEvent>
+#include <QtTest>
+#include <cmath>
+
+namespace {
+// 从独立导出的原始几何选取同一区域的测深点和等深线顶点。
+const QPointF sounding10(-76.5756212, 39.2238216);
+const QPointF contour15(-76.5757471, 39.2224300);
+
+// 把源数据坐标投影到地图控件的逻辑像素。
+QPoint chartPoint(const enc::qt::MapView& map, QPointF position)
+{
+    const auto view = map.viewport();
+    return QPoint(qRound(map.width() / 2.0 + std::remainder(position.x() - view.bounds.center().x(), 360.0) * view.pixelsPerDegree),
+                  qRound(map.height() / 2.0 + (-position.y() - view.bounds.center().y()) * view.pixelsPerDegree));
+}
+
+// 按逻辑像素截取测深点附近；显式绘入固定尺寸图像，避免平台截图缩放差异。
+QImage referencePixels(enc::qt::MapView& map, QPointF position)
+{
+    QImage image(map.size(), QImage::Format_RGB32);
+    map.render(&image);
+    return image.copy(QRect(chartPoint(map, position) - QPoint(18, 15), QSize(37, 31)));
+}
+
+// 在等深线顶点周围检查安全线的实色内芯，保留边缘抗锯齿的自由度。
+int safetyInkNearVertex(const QImage& patch)
+{
+    int count = 0;
+    for (int y = 11; y <= 19; ++y)
+        for (int x = 14; x <= 22; ++x)
+            if (patch.pixelColor(x, y) == QColor(82, 90, 92))
+                ++count;
+    return count;
+}
+}
+
+// 覆盖真实用户可以操作的两个独立水深参数和测深开关。
+class DepthUiTest final : public QObject {
+    Q_OBJECT
+private slots:
+    // 原始更新后的 10.0 米点在阈值等于 10 时强调，低于 10 时恢复普通色。
+    void chartedSoundingAtThreshold()
+    {
+        MainWindow window;
+        auto* map = window.findChild<enc::qt::MapView*>();
+        auto* contour = window.findChild<QDoubleSpinBox*>("safetyContourInput");
+        auto* depth = window.findChild<QDoubleSpinBox*>("safetyDepthInput");
+        auto* soundings = window.findChild<QCheckBox*>("showSoundings");
+        auto* actual = window.findChild<QListWidget*>("effectiveSafetyContours");
+        auto* stats = window.findChild<QLabel*>("viewportStats");
+        auto* status = window.findChild<QLabel*>("dayChartStatus");
+        auto* day = window.findChild<QAction*>("dayChartAction");
+        QVERIFY(map && contour && depth && soundings && actual && stats && status && day);
+        QCOMPARE(contour->value(), 30.);
+        QCOMPARE(depth->value(), 30.);
+        QVERIFY(soundings->isChecked());
+        map->setFixedSize(800, 600);
+        window.show();
+        window.openDirectory(QStringLiteral(ENC_UPDATE_FIXTURE_DIR));
+        QTRY_COMPARE_WITH_TIMEOUT(actual->count(), 1, 15000);
+        QVERIFY(actual->item(0)->text().contains("无足够深的线"));
+        contour->setValue(10);
+        QCOMPARE(depth->value(), 30.);
+        QVERIFY(actual->item(0)->text().contains("15.2 米"));
+        const auto anchor = chartPoint(*map, sounding10);
+        QVERIFY(map->rect().contains(anchor));
+        QWheelEvent zoom(anchor, map->mapToGlobal(anchor), {}, QPoint(0, 9 * 120),
+                         Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(map, &zoom);
+        QTRY_VERIFY_WITH_TIMEOUT(status->text().startsWith("正在显示 US5BALBA"), 15000);
+        QVERIFY(map->viewport().scale <= 17999.);
+        const QString originalStats = stats->text();
+        QSignalSpy viewportRequests(map, &enc::qt::MapView::viewportChanged);
+        // 港图 RCID 572 的 15.2 米线在两种命中途径下都强调，无候选时恢复普通线。
+        QVERIFY(map->rect().contains(chartPoint(*map, contour15)));
+        soundings->setChecked(false);
+        const int chosenInk = safetyInkNearVertex(referencePixels(*map, contour15));
+        QVERIFY(chosenInk > 0);
+        contour->setValue(15.2);
+        QCOMPARE(safetyInkNearVertex(referencePixels(*map, contour15)), chosenInk);
+        contour->setValue(30);
+        QVERIFY(safetyInkNearVertex(referencePixels(*map, contour15)) < chosenInk);
+        contour->setValue(10);
+        soundings->setChecked(true);
+        depth->setValue(9.99);
+        const auto ordinary = referencePixels(*map, sounding10);
+        depth->setValue(10);
+        const auto emphasized = referencePixels(*map, sounding10);
+        QVERIFY(ordinary != emphasized);
+        // 只有锚点附近的数字由灰变深，水深分区与实际安全线应保持相同。
+        int darkened = 0;
+        for (int y = 0; y < ordinary.height(); ++y)
+            for (int x = 0; x < ordinary.width(); ++x)
+                if (qGray(ordinary.pixel(x, y)) - qGray(emphasized.pixel(x, y)) > 50)
+                    ++darkened;
+        QVERIFY(darkened > 4);
+        QVERIFY(actual->item(0)->text().contains("15.2 米"));
+        soundings->setChecked(false);
+        QVERIFY(referencePixels(*map, sounding10) != emphasized);
+        soundings->setChecked(true);
+        QCOMPARE(referencePixels(*map, sounding10), emphasized);
+        QCOMPARE(contour->value(), 10.);
+        QCOMPARE(stats->text(), originalStats);
+        QCOMPARE(viewportRequests.count(), 0);
+        day->setChecked(false);
+        QCOMPARE(actual->count(), 0);
+    }
+};
+
+QTEST_MAIN(DepthUiTest)
+#include "depth_ui_test.moc"

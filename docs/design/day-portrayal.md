@@ -2,6 +2,8 @@
 
 任务 02 在一个选定的 S-57 单元中显示水深面、陆地面和岸线。固定设置为 DAY_BRIGHT、四档水深配色，浅水、安全、深水分界依次为 2、10、30 米，干出水域另用 DEPIT。
 
+复验本页的历史颜色时将安全等深线设为 10 米。当前 Demo 的逐单元选线、默认参数及测深显示见[水深绘制对照](depth-portrayal.md)。
+
 ## 规范与比对资源
 
 - **规范目标。** 采用 IHO S-52 主文档 6.1(.1) 和 S-57 ENC 对应的 Annex A 显示库 4.0(.4)，后者含截至 2025 年 3 月的澄清。IHO 的 ECDIS Chart 1 随显示库发布，可供后续对照。本任务的证据限于下述对象、属性和桌面像素，正式显示库全量验证与 S-64 参考场景留给任务 08。[IHO 标准目录](https://iho.int/en/standards-and-specifications) · [IHO 显示库与 Chart 1 说明](https://iho.int/en/enc-portrayal-s-57)

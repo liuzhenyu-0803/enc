@@ -20,6 +20,11 @@ QImage renderDay(enc::qt::MapView& view, const enc::Catalog& catalog, const enc:
     view.resize(800, 600);
     view.setCatalog(&catalog);
     view.focusCell(0);
+    // 复现任务 02 的四档水色，独立于 Demo 当前的 30 米默认值。
+    auto settings = view.depthDisplaySettings();
+    settings.safetyContour = 10;
+    settings.showSoundings = false;
+    view.setDepthDisplaySettings(settings);
     view.setDayChart(0, &chart);
     QImage image(view.size(), QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
@@ -239,8 +244,12 @@ private slots:
         const auto catalog = enc::readCatalog(std::filesystem::u8path(scratch.path().toUtf8().toStdString()));
         QVERIFY(catalog.errors.empty());
         QCOMPARE(catalog.cells.size(), std::size_t{1});
-        const auto chart = enc::readDayChart(catalog.cells.front().sourcePath);
+        auto chart = enc::readDayChart(catalog.cells.front().sourcePath);
         QVERIFY2(chart.error.empty(), chart.error.c_str());
+        // 原有参考图仅包含岸线、陆地和水深面；等深线叠加单独在水深套件中核对。
+        chart.features.erase(std::remove_if(chart.features.begin(), chart.features.end(), [](const auto& feature) {
+            return feature.object == enc::DayObject::DepthContour;
+        }), chart.features.end());
         enc::qt::MapView view;
         const auto frame = renderDay(view, catalog, chart);
         const QString preview = qEnvironmentVariable("ENC_DAY_PREVIEW_PATH");

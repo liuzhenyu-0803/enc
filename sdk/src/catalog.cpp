@@ -45,8 +45,10 @@ Dataset openDataset(const std::string& path, bool topology, bool applyUpdates)
     static std::once_flag driversRegistered;
     std::call_once(driversRegistered, GDALAllRegister);
     const char* drivers[] = {"S57", nullptr};
+    // 以原始点组及属性列表解码，防止宿主的 GDAL 选项拆分测深组或拼接枚举字段。
     const char* options[] = {applyUpdates ? "UPDATES=APPLY" : "UPDATES=IGNORE",
-                             "PRESERVE_EMPTY_NUMBERS=OFF",
+                             "PRESERVE_EMPTY_NUMBERS=OFF", "SPLIT_MULTIPOINT=OFF",
+                             "ADD_SOUNDG_DEPTH=OFF", "LIST_AS_STRING=OFF",
                              topology ? "RETURN_PRIMITIVES=ON" : "RETURN_PRIMITIVES=OFF",
                              topology ? "RETURN_LINKAGES=ON" : "RETURN_LINKAGES=OFF", nullptr};
     CPLErrorReset();

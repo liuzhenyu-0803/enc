@@ -10,6 +10,8 @@
 #include <memory>
 
 class QLabel;
+class QListWidget;
+class QVBoxLayout;
 class QTreeWidget;
 class QAction;
 namespace enc::qt { class MapView; class ChartCache; class ChartQuilt; struct ChartCacheStats; }
@@ -29,6 +31,9 @@ private:
     void requestViewport();
     void startViewport();
     void clearDayChart();
+    // 在侧栏安装水深设置，显示当前各图幅实际采用的等深线。
+    void addDepthControls(QVBoxLayout* panel);
+    void showSafetyContours();
     void showCacheStats(double scale, const enc::qt::ChartCacheStats& stats);
     void showErrors();
     void recordFirstFrame();
@@ -43,6 +48,7 @@ private:
     QAction* dayAction_;
     QLabel* dayStatus_;
     QLabel* viewportStats_;
+    QListWidget* safetyContours_;
     QString currentDirectory_;
     QString selectedCellId_;
     std::shared_ptr<enc::Catalog> catalog_;
