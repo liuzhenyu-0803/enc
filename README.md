@@ -2,14 +2,16 @@
 
 SDK 提供 S-57 读取库 `enc_sdk` 和 Qt 绘图控件库 `enc_qt`。打开海图目录后，Demo 按视口和比例尺拼接水陆要素、航标、灯光与标注。工具栏的“配色”可切换日间、黄昏和夜间。拖动地图平移，滚轮围绕鼠标缩放。点击海图上的点、线或面，在“要素属性”中查看类别、名称、来源单元和原始属性。同一位置有多个对象时，通过下拉框逐个查看。“海图单元”页保留选中单元的编图比例尺、版次和更新号。
 
+工具栏的“图示设置”可切换基本、标准、其他显示，简化或传统点符号，面边界和文字组。“参考场景”可直接重放疏浚区、显著地标、航道、限制区和海藻。[任务 08 复验方法](docs/verification/display-modes.md)
+
 点击左侧单元可定位图幅。侧栏显示本帧使用的海图和缓存统计。取消勾选“显示海图”可在同一视口查看覆盖边界，“显示全部”返回全览。
 
 ## 在本机编译并运行
 
-使用 x64 MSVC、CMake 3.22 或更高版本、Qt 5.15 和 GDAL 3.10 或更高版本开发包。GDAL 需要 S-57 驱动和 GEOS 支持，以便判断沉船、碍航物和岩礁与周围水域的交集。在仓库根目录通过 PowerShell 执行以下命令。两条依赖路径可替换为实际安装位置。
+使用 x64 MSVC、CMake 3.22 或更高版本、Qt 5.15 和 GDAL 3.10 或更高版本开发包。GDAL 需要 S-57 驱动和 GEOS 支持，以便判断沉船、碍航物和岩礁与周围水域的交集。在仓库根目录通过 PowerShell 执行以下命令。Qt 图示层使用 OpenCPN 5.14.2 的五张显示表和配套三色图集。将以下路径替换为本机已准备的数据目录和开发包位置。
 
 ```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH=D:/Qt/5.15.2/msvc2019_64 -DGDAL_DIR=D:/OSGeo4W/lib/cmake/gdal
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH=D:/Qt/5.15.2/msvc2019_64 -DGDAL_DIR=D:/OSGeo4W/lib/cmake/gdal -DENC_S52_DATA_DIR=D:/OpenCPN/s57data
 cmake --build build --config Release --parallel
 .\build\Release\run-demo.cmd "C:\ProgramData\opencpn\SENC"
 ```
@@ -76,7 +78,7 @@ cmake --build build --config Release --parallel
 .\build\task081\Release\run-demo.cmd --scene wreck113 ".\build\task081\iho-s64\Base\ENC_ROOT"
 ```
 
-四条沉船的来源、符号和复验条件见[沉船验收](docs/verification/wrecks.md)。其他要素的绘制缺项见[任务 08 首轮核查](docs/verification/s52-review.md)。
+四条沉船的来源、符号和复验条件见[沉船验收](docs/verification/wrecks.md)。其他要素的当前结果及首轮差异见[任务 08 绘制核查](docs/verification/s52-review.md)。
 
 同一菜单也可定位点状碍航物 #89、浮动碍航物线 #96、面状碍航物 #74、出水岩礁 #88 和 10 米水下岩礁 #114。选择 #114 后把安全等深线从 10 米改为 5 米，洋红色孤立危险标志应变成浅水色点圈和 10 米数字。保持安全等深线为 5 米，把安全水深调到 9 米，点圈内应透出底下的水色。[碍航物和岩礁的预期画面](docs/verification/obstructions.md)
 

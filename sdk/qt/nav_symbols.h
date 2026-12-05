@@ -5,6 +5,7 @@
 #include <QPainterPath>
 #include <QString>
 #include <vector>
+#include <set>
 
 class QPainter;
 namespace enc {
@@ -18,6 +19,12 @@ struct NavSymbol {
     struct Part {
         QPainterPath shape;
         ChartColor color;
+        int textGroup = 0;
+        int transparency = 0; // HPGL ST0 至 ST4。
+        // 符号本体始终显示；名称和灯质按各自文字组筛选。
+        bool visible(const std::set<int>* groups) const {
+            return !textGroup || !groups || groups->count(-1) || groups->count(textGroup);
+        }
     };
     std::vector<Part> parts;
     QRectF bounds;
@@ -26,12 +33,14 @@ struct NavSymbol {
 };
 
 // 从航标属性选取简化图形，多盏同位灯按序号错开文字。
-NavSymbol compileNavSymbol(const FeatureInfo& feature, int colocatedLightIndex = 0);
+NavSymbol compileNavSymbol(const FeatureInfo& feature, int colocatedLightIndex = 0, bool colocatedLights = false,
+                           bool extendedArc = false);
 // 在屏幕逻辑坐标中保持图形的物理大小，继承调用者的裁剪和变换。
 void drawNavSymbol(QPainter& painter, const NavSymbol& symbol, QPointF screenAnchor, double dpi,
-                   ColorScheme scheme = ColorScheme::Day);
+                   ColorScheme scheme = ColorScheme::Day, const std::set<int>* groups = nullptr);
 // 按同一组矢量轮廓及标位命中，容差单位为当前逻辑像素。
-bool hitNavSymbol(const NavSymbol& symbol, QPointF screenOffset, double dpi, double tolerancePx = 3.0);
+bool hitNavSymbol(const NavSymbol& symbol, QPointF screenOffset, double dpi, double tolerancePx = 3.0,
+                  const std::set<int>* groups = nullptr);
 // 缓存预算同时计入矢量字形、符号、标注和容器分配。
 std::size_t navSymbolBytes(const NavSymbol& symbol);
 }

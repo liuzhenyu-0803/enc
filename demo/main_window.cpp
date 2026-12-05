@@ -92,6 +92,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     details_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     panel->addWidget(details_);
     map_ = new MapView(splitter);
+    addDisplayControls(bar);
     connect(schemes_, qOverload<int>(&QComboBox::currentIndexChanged), map_, [this](int index) {
         map_->setColorScheme(static_cast<enc::ColorScheme>(schemes_->itemData(index).toInt()));
     });

@@ -150,7 +150,11 @@ private slots:
         enc::qt::MapView map;
         map.resize(1440, 1440);
         map.setCatalog(&catalog);
-        map.setDepthDisplaySettings({10, 10, soundings});
+        enc::DepthDisplaySettings settings{10, 10, soundings};
+        settings.displayCategory = cell.id == "AA5DBASE" ? 0 : (cell.id == "AA5STNDR" ? 1 : 2);
+        settings.symbolizedBoundaries = !digest.isEmpty();
+        if (!digest.isEmpty()) settings.textGroups.clear();
+        map.setDepthDisplaySettings(settings);
         map.setDayChart(0, &chart);
         map.setView({center.x(), center.y()}, scale);
         const auto view = map.viewport();
@@ -181,8 +185,7 @@ private slots:
         qInfo().noquote() << QStringLiteral("target=%1#%2 source=yes decoded=%3 picked=%4 hits=[%5] pixel=(%6,%7) rgb=%8 dpi=%9")
             .arg(kind).arg(rcid).arg(decoded.count(target)).arg(picked).arg(hits.join(","))
             .arg(probe.x()).arg(probe.y()).arg(frame.pixelColor(probe).name()).arg(map.logicalDpiX());
-        if (kind == "WRECKS" || strict)
-            QVERIFY2(picked, qPrintable(kind + "#" + QString::number(rcid) + " missing at source position"));
+        QVERIFY2(picked, qPrintable(kind + "#" + QString::number(rcid) + " missing at source position"));
     }
 };
 

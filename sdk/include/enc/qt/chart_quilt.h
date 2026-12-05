@@ -50,6 +50,9 @@ public:
     double referenceLongitude(int index) const;
     // 返回与覆盖索引对应的源单元名称，供点选结果标识出处。
     const std::string& cellId(int index) const { return entries_.at(index).id; }
+    // 图面需要的 DSPM 编图比例尺分母和 DSID 航海用途。
+    int compilationScale(int index) const { return entries_.at(index).scale; }
+    int usage(int index) const { return entries_.at(index).usage; }
     // 覆盖概览与定位共用选图器缓存的投影路径和顺序。
     const std::vector<QPainterPath>& paths() const { return paths_; }
     const std::vector<int>& overviewOrder() const { return overviewOrder_; }

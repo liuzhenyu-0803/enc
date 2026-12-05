@@ -14,11 +14,13 @@ QString number(const FeatureInfo& f, const char* key, const QString& unit)
 {
     bool ok = false;
     const double value = nav::attribute(f, key).toDouble(&ok);
-    return ok && std::isfinite(value) && value >= 0 ? QString::number(value, 'g', 10) + unit : QString();
+    if (!ok || !std::isfinite(value) || value < 0) return {};
+    const auto rounded = QString::number(value, 'f', 1);
+    return (rounded.endsWith(".0") ? rounded.chopped(2) : rounded) + unit;
 }
 
 // 为组合灯质把各组号放到对应特征之后；普通单闪、空括号省略。
-QString characteristic(const FeatureInfo& f)
+QString characteristic(const FeatureInfo& f, bool chartStyle)
 {
     static const char* const abbreviations[] = {
         "",         "F",     "Fl",     "LFl",    "Q",      "VQ",       "UQ",       "Iso",
@@ -28,7 +30,15 @@ QString characteristic(const FeatureInfo& f)
     const int code = nav::attribute(f, "LITCHR").toInt();
     if (code <= 0 || code >= int(sizeof(abbreviations) / sizeof(abbreviations[0])))
         return {};
-    auto terms = QString::fromLatin1(abbreviations[code]).split('+');
+    QString abbreviation = QString::fromLatin1(abbreviations[code]);
+    QString join = QStringLiteral("+");
+    if (chartStyle) {
+        if (code == 13 || code == 15 || code == 16) join.clear();
+        if (code >= 17 && code <= 19) abbreviation.remove(' ');
+        if (code == 20) abbreviation = QStringLiteral("Al");
+        if (code == 29) { abbreviation = QStringLiteral("AlF+Fl"); join = QStringLiteral(" "); }
+    }
+    auto terms = abbreviation.split('+');
     const auto groups = nav::attribute(f, "SIGGRP");
     static const QRegularExpression grouped(QStringLiteral("\\(([^()]*)\\)"));
     auto matches = grouped.globalMatch(groups);
@@ -41,11 +51,12 @@ QString characteristic(const FeatureInfo& f)
     }
     if (!term && !groups.isEmpty() && groups != "1")
         terms.last() += '(' + groups + ')';
-    return terms.join('+');
+    return terms.join(join);
 }
 }
 
-QString lightDescription(const FeatureInfo& f)
+// 编排 §10.6.3 灯质，并按使用位置决定是否追加从海上观测的扇区范围。
+static QString composeLightText(const FeatureInfo& f, bool details)
 {
     if (f.objectClass != "LIGHTS")
         return {};
@@ -57,13 +68,41 @@ QString lightDescription(const FeatureInfo& f)
         if (c > 0 && c < int(sizeof(colourNames) / sizeof(colourNames[0])))
             colours += QString::fromLatin1(colourNames[c]);
     }
-    QStringList parts{characteristic(f), colours, number(f, "SIGPER", "s"), number(f, "HEIGHT", "m"),
-                      number(f, "VALNMR", "M")};
+    QStringList parts;
+    const auto categories = nav::attribute(f,"CATLIT").split(',');
+    if (categories.contains("1")) parts << "Dir";
+    if (categories.contains("5")) parts << "Aero";
+    if (categories.contains("7")) parts << "Fog Det Lt";
+    parts << characteristic(f,!details) << colours;
+    const auto period = number(f,"SIGPER","s"), height = number(f,"HEIGHT","m"), range = number(f,"VALNMR","M");
+    if (details) parts << period << height << range;
+    else parts << period + height + range;
+    const auto statuses = nav::attribute(f,"STATUS").split(',');
+    static constexpr std::pair<const char*,const char*> labels[] = {
+        {"2","occas"},{"7","temp"},{"8","priv"},{"11","exting"},{"17","U"}};
+    for (const auto& entry : labels)
+        if (statuses.contains(entry.first)) parts << entry.second;
     const auto from = number(f, "SECTR1", QStringLiteral("°"));
     const auto to = number(f, "SECTR2", QStringLiteral("°"));
-    if (!from.isEmpty() && !to.isEmpty())
+    if (details && !from.isEmpty() && !to.isEmpty())
         parts << from + QStringLiteral("–") + to;
+    if (!details && (categories.contains("1") || categories.contains("16")) && from.isEmpty() && to.isEmpty()) {
+        bool ok = false;
+        const double orientation = nav::attribute(f,"ORIENT").toDouble(&ok);
+        if (ok && std::isfinite(orientation) && orientation >= 0 && orientation <= 360)
+            parts << QStringLiteral("%1 deg").arg(qRound(orientation),3,10,QLatin1Char('0'));
+    }
     parts.removeAll(QString());
     return parts.join(' ');
+}
+
+QString lightDescription(const FeatureInfo& object)
+{
+    return composeLightText(object,true);
+}
+
+QString nav::lightChartText(const FeatureInfo& object)
+{
+    return composeLightText(object,false);
 }
 }

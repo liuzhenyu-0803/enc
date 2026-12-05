@@ -6,7 +6,7 @@ SDK 在应用单元更新后保存对象类别、S-57 记录号（RCID）、名�
 
 日间航标以项目选定的 OpenCPN 5.14.2 Simplified 点查找表、DAY_BRIGHT 色表和灯光条件规则作桌面对照。SDK 自绘矢量符号和名称、灯质字形。普通航标在图上使用简化形状，例如真实的红白安全水域浮标在简化图上是带黑边的红圆。灯的扇区界限取自源记录，按海上看向灯的真方位反向投绘；弧的屏幕半径用于示意。小于 1° 的扇区依所选桌面参考使用圆形，属性页保留两个真实方位值。S-52 正式显示库与 Chart 1 的全量对照列入任务 08。[OpenCPN 查找表、色表与符号](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/data/s57data/chartsymbols.xml) · [OpenCPN 条件规则](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52cnsy.cpp) · [IHO S-52 显示库说明](https://iho.int/en/enc-portrayal-s-57)
 
-读取覆盖六类浮标、五类立标、灯光 `LIGHTS`、顶标 `TOPMAR` 和昼标 `DAYMAR`。简化点表为 `TOPSHP=15/16` 的顶标给出独立图形；其他顶标的源属性仍保存在已解码单元中。浮标和立标名称位于标位左上方，灯质文字与名称分开排列。更多对象类别、少见属性组合、密集标注的布局及正式图例精确尺寸仍需在参考场景中逐项核对。
+两张点表分别控制简化点和传统点。按源记录属性选取浮标、立标、昼标及顶标的图形；顶标条件过程还区分同位浮动和固定平台。灯光采用独立的条件过程，几何和灯质文字共用标位。图面灯质与详情中保留的完整属性可以分别核对。[灯光验收](../verification/lights.md) · [显示模式](../verification/display-modes.md)
 
 ## 在同一位置选多个对象
 

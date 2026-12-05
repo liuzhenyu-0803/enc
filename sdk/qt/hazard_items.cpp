@@ -108,6 +108,11 @@ void DayPortrayal::drawHazard(QPainter& painter, const Item& item, const QTransf
     const auto& hazard = hazards_[item.symbolIndex];
     const auto style = hazardStyle(hazard.rules, settings);
     const double mm = dpi / 25.4;
+    // 固定表的四个直接面规则在符号化边界模式改用 NAVARE51，中心符号及掩蔽边不变。
+    const auto& rules = hazard.rules;
+    const bool symbolized = settings.symbolizedBoundaries && rules.geometry == HazardGeometry::Area &&
+        ((rules.kind == HazardKind::Wreck && rules.category == 3) ||
+         (rules.kind == HazardKind::Obstruction && rules.category == 7));
     if (style.fill || style.foulPattern) {
         const auto area = transform.map(item.path);
         if (style.fill)
@@ -129,7 +134,9 @@ void DayPortrayal::drawHazard(QPainter& painter, const Item& item, const QTransf
             box.bottom() < visible.top() || box.top() > visible.bottom())
             continue;
         const auto path = transform.map(edge.path);
-        if (edge.lowAccuracy && style.useEdgeQuality) {
+        if (symbolized) {
+            lookupEngine().draw(painter,"LC(NAVARE51)",objects_[item.objectIndex],path,{},screen,dpi,scheme,{});
+        } else if (edge.lowAccuracy && style.useEdgeQuality) {
             const auto ink = hazard.rules.geometry == HazardGeometry::Line && style.glyph != HazardGlyph::ISODGR01
                 ? ChartColor::CHGRD : ChartColor::CHBLK;
             drawLowAccuracy(painter, path, screen, mm, scheme, ink);

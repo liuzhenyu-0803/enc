@@ -46,6 +46,8 @@ private:
     void showSafetyContours();
     // 在工具栏加入固定场景菜单，并用正常的视口路径重放选中的场景。
     void addReferenceScenes(QToolBar* bar);
+    // 从工具栏按独立开关选择图示表、显示类别和文字组。
+    void addDisplayControls(QToolBar* bar);
     bool replayReferenceScene(const QString& id, bool locateSample = false);
     // 切换视口或目录后撤下原点击位置的属性。
     void clearFeaturePick();

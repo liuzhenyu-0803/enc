@@ -135,7 +135,13 @@ private slots:
         QVERIFY(std::any_of(features.begin(), features.end(), [](const auto& hit) {
             return hit.cellId == "US5BALBA" && hit.feature.objectClass == "DEPARE" && hit.feature.recordId == 1876;
         }));
+        // 用相同相机切到基本显示测量底色，避免附近真实航标、灯弧、文字盖住底面。
+        const auto previousDisplay = map->depthDisplaySettings();
+        auto baseDisplay = previousDisplay;
+        baseDisplay.displayCategory = 0;
+        map->setDepthDisplaySettings(baseDisplay);
         const auto image = map->grab().toImage();
+        map->setDepthDisplaySettings(previousDisplay);
         int waterPixels = 0;
         for (int dy = -2; dy <= 2; ++dy)
             for (int dx = -2; dx <= 2; ++dx) {

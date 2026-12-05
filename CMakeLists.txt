@@ -18,8 +18,12 @@ if(WIN32 AND GDAL_DIR)
 endif()
 find_package(GDAL 3.10 CONFIG REQUIRED)
 find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Concurrent)
+find_path(ENC_S52_DATA_DIR chartsymbols.xml HINTS ENV ENC_S52_DATA_DIR
+    PATHS "D:/OpenCPN/s57data" "/usr/share/opencpn/s57data"
+    DOC "OpenCPN S-52 查找表与三套图集所在目录" REQUIRED)
 add_library(enc_sdk STATIC sdk/src/catalog.cpp sdk/src/catalog_index.cpp sdk/src/day_chart.cpp sdk/src/feature_info.cpp
-    sdk/src/update_chain.cpp sdk/src/update_records.cpp sdk/src/hazard_reader.cpp)
+    sdk/src/update_chain.cpp sdk/src/update_records.cpp sdk/src/hazard_reader.cpp
+    sdk/src/lookup_reader.cpp sdk/src/seabed_edges.cpp)
 target_include_directories(enc_sdk PUBLIC sdk/include)
 target_link_libraries(enc_sdk PRIVATE GDAL::GDAL)
 
@@ -29,12 +33,15 @@ add_library(enc_qt STATIC sdk/qt/map_view.cpp sdk/qt/geo_path.cpp sdk/qt/chart_q
     sdk/qt/day_portrayal.cpp sdk/qt/depth_symbols.cpp sdk/qt/nav_symbols.cpp sdk/qt/nav_lights.cpp sdk/qt/nav_text.cpp
     sdk/qt/feature_query.cpp sdk/qt/hazard_items.cpp sdk/qt/hazard_symbols.cpp
     sdk/qt/wreck_portrayal.cpp sdk/qt/obstruction_portrayal.cpp
+    sdk/qt/chart_lookup_items.cpp sdk/qt/lookup_engine.cpp sdk/qt/lookup_graphics.cpp sdk/qt/lookup_paint.cpp
+    sdk/qt/seabed_rules.cpp sdk/qt/traffic_rules.cpp sdk/qt/lookup_conditions.cpp sdk/qt/coverage_portrayal.cpp
     sdk/include/enc/qt/map_view.h)
 set_target_properties(enc_qt PROPERTIES AUTOMOC ON)
-target_link_libraries(enc_qt PUBLIC enc_sdk Qt5::Widgets)
+target_link_libraries(enc_qt PUBLIC enc_sdk Qt5::Widgets PRIVATE GDAL::GDAL)
+target_compile_definitions(enc_qt PRIVATE ENC_S52_DEFAULT_DATA_DIR="${ENC_S52_DATA_DIR}")
 
 add_library(enc_ui STATIC demo/main_window.cpp demo/viewport_charts.cpp demo/depth_controls.cpp
-    demo/feature_inspector.cpp demo/reference_scenes.cpp)
+    demo/feature_inspector.cpp demo/reference_scenes.cpp demo/display_controls.cpp)
 target_include_directories(enc_ui PUBLIC demo)
 target_link_libraries(enc_ui PUBLIC enc_qt PRIVATE Qt5::Concurrent)
 
@@ -62,6 +69,8 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
     find_package(Qt5 5.15 REQUIRED COMPONENTS Test)
+    add_executable(lookup_probe tools/probe_lookups.cpp)
+    target_link_libraries(lookup_probe PRIVATE enc_qt)
     # 保留原始交换集；两个更新测试只操作从这里复制的独立临时目录。
     set(update_archive "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/updates/US5BALBA.zip")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${update_archive}")
@@ -75,7 +84,7 @@ if(BUILD_TESTING)
     set(enc_test_suites coverage day_chart update_chain update_ui catalog_index chart_cache chart_quilt viewport_ui
         depth_reader depth_portrayal depth_ui nav_reader nav_portrayal nav_symbols nav_ui
         reference_scene s52_reference wreck_reader wreck_reference wreck_portrayal
-        obstruction_reader obstruction_portrayal obstruction_reference)
+        obstruction_reader obstruction_portrayal obstruction_reference traffic_reference seabed_reference lookup_engine lookup_atlas display_reference)
     foreach(suite IN LISTS enc_test_suites)
         add_executable(${suite}_test tests/${suite}_test.cpp)
         set_target_properties(${suite}_test PROPERTIES AUTOMOC ON)
@@ -84,18 +93,30 @@ if(BUILD_TESTING)
     endforeach()
     # 正式参考图由本地提供；直接通过 OGR 核对源记录与 SDK 实际可查询的画面。
     target_link_libraries(s52_reference_test PRIVATE GDAL::GDAL)
+    target_link_libraries(seabed_reference_test PRIVATE GDAL::GDAL)
+    target_compile_definitions(lookup_engine_test PRIVATE ENC_S52_DEFAULT_DATA_DIR="${ENC_S52_DATA_DIR}")
+    target_compile_definitions(lookup_atlas_test PRIVATE ENC_S52_TEST_DATA_DIR="${ENC_S52_DATA_DIR}")
     target_link_libraries(wreck_reader_test PRIVATE GDAL::GDAL)
-    foreach(suite IN ITEMS s52_reference reference_scene wreck_reader wreck_reference obstruction_reader obstruction_reference)
+    foreach(suite IN ITEMS s52_reference reference_scene wreck_reader wreck_reference obstruction_reader obstruction_reference traffic_reference seabed_reference display_reference nav_symbols)
         target_compile_definitions(${suite}_test PRIVATE ENC_S64_DEFAULT_DIR="${CMAKE_CURRENT_BINARY_DIR}/iho-s64")
     endforeach()
     foreach(suite IN ITEMS update_chain update_ui catalog_index chart_cache depth_reader depth_ui nav_reader nav_ui
-            reference_scene s52_reference wreck_reader wreck_reference)
+            reference_scene s52_reference wreck_reader wreck_reference seabed_reference display_reference)
         target_compile_definitions(${suite}_test PRIVATE
             ENC_UPDATE_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures/ENC_ROOT/US5BALBA")
     endforeach()
-    foreach(suite IN ITEMS viewport_ui depth_reader nav_reader)
+    foreach(suite IN ITEMS viewport_ui depth_reader nav_reader chart_quilt)
         target_compile_definitions(${suite}_test PRIVATE ENC_QUILT_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures")
     endforeach()
+    # 逐条用独立构造的属性输入核对 SDK 选中的 RCID。仅构建测试时查找 Python。
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    find_file(enc_object_dictionary s57objectclasses.csv HINTS "${enc_gdal_data}" ENV GDAL_DATA
+        PATHS /usr/share/gdal)
+    if(Python3_Interpreter_FOUND AND enc_object_dictionary)
+        add_test(NAME lookup_audit COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/audit_lookups.py"
+            "${ENC_S52_DATA_DIR}/chartsymbols.xml" "${enc_object_dictionary}" --check-runtime $<TARGET_FILE:lookup_probe>)
+        list(APPEND enc_test_suites lookup_audit)
+    endif()
     set_tests_properties(${enc_test_suites} PROPERTIES ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;ENC_CATALOG_CACHE_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/Testing/catalog-cache")
     if(WIN32)

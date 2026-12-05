@@ -6,8 +6,10 @@
 #include <enc/qt/feature_hit.h>
 #include "nav_symbols.h"
 #include "hazard_portrayal.h"
+#include "lookup_engine.h"
 #include <QPainterPath>
 #include <limits>
+#include <functional>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -27,7 +29,8 @@ public:
     // 返回实际提交的候选图元数，含伸入视口的线宽、图案与日期线副本。
     std::size_t paint(QPainter& painter, const QPainterPath& coverage, const QRectF& viewport,
                       const DepthDisplaySettings& settings = {}, double displayScale = 0,
-                      ColorScheme scheme = ColorScheme::Day) const;
+                      ColorScheme scheme = ColorScheme::Day,
+                      const std::function<void(QPainter&)>& priorityThree = {}, bool basePainted = false) const;
     // 逻辑屏幕坐标命中，掩膜及视口为世界坐标。按自上而下的绘制次序返回原始对象。
     std::vector<FeatureHit> hitTest(const QPointF& screen, const QTransform& projection,
                                     const QPainterPath& coverage, const QRectF& viewport,
@@ -36,11 +39,13 @@ public:
     std::size_t itemCount() const { return items_.size(); }
     // 估算常驻绘图路径和索引占用，用于单元缓存的字节预算。
     std::size_t estimatedBytes() const;
+    // 保存本单元内部 M_CSCL 的局部编图比例尺与地理范围。
+    const auto& scaleOverrides() const { return scaleOverrides_; }
 
 private:
     // 独立几何片段的样式；缺测水深区有底色、图案和边线三部分。
     enum class Style { Water, Unsurveyed, Land, Coast, DashedCoast, RadarCoast, LowAccuracyCoast,
-                       Contour, DashedContour, Sounding, Navigation, Hazard };
+                       Contour, DashedContour, Sounding, Navigation, Hazard, Lookup, SeabedBoundary };
 
     // 单段线或一个含内环的面。索引保留原始绘制顺序的下标。
     struct Item {
@@ -54,7 +59,34 @@ private:
         bool depthAreaLine = false;
         int objectIndex = -1;
         int symbolIndex = -1;
+        bool textOnly = false;
+        std::optional<double> sharedContour;
     };
+
+    // 两种显示模式共享几何，水深条件在航海员改变设置时求值。
+    struct LookupMode {
+        const LookupRule* rule = nullptr;
+        QString commands;
+        QString text;
+        QString lowAccuracyLines;
+        int priority = 0, category = 2;
+        bool depthDependent = false;
+        double margin96 = 0, textMargin96 = 0;
+    };
+    struct CompiledLookup {
+        QPointF anchor;
+        QPainterPath edges, lowAccuracyEdges;
+        LookupMode normal, alternate;
+        int primitive = 0, quality = 0;
+        bool separateBoundary = false;
+    };
+    void addLookups(const DayChart& chart, double longitude);
+    const LookupMode& lookupMode(const Item&, const DepthDisplaySettings&) const;
+    QString lookupCommands(const Item&, const LookupMode&, const DepthDisplaySettings&) const;
+    void drawLookup(QPainter&, const Item&, const QTransform&, const QRectF&, const QPainterPath& visibleScreen,
+                    const DepthDisplaySettings&, double dpi, ColorScheme) const;
+    // 同一视口内的面内标位供绘制与点选共用。
+    QPointF lookupAnchor(const Item&, const QTransform&, const QPainterPath& visibleScreen) const;
 
     // 内部节点引用左右子树，叶节点持有次序表中的一段连续图元。
     struct Node {
@@ -82,10 +114,12 @@ private:
                                         const DepthDisplaySettings& settings, double displayScale, double dpi) const;
     // 等深线是否达到危险物绘制优先级。
     static bool isSafety(const Item& item, double requested, std::optional<double> selected);
+    // 接边叠绘、海图图元及点选均使用同一显示优先级。
+    int priorityOf(const Item&, const DepthDisplaySettings&, std::optional<double> selected) const;
     // 使用同一绘图命令处理视口和点选窗口；投影已包含本次日期线副本的位移。
     void drawItem(QPainter& painter, const Item& item, const QTransform& transform, const QRectF& screen,
                   const DepthDisplaySettings& settings, std::optional<double> selected, double dpi,
-                  ColorScheme scheme) const;
+                  ColorScheme scheme, const QPainterPath& visibleScreen) const;
     // 编译可见航标及同位灯光、顶标的符号，再按显示优先级排列。
     void addNavigation(const DayChart& chart, double longitude);
     // 预编译危险物几何和水域关系；用户设置变化时只需重新选择样式。
@@ -102,11 +136,14 @@ private:
     std::vector<Item> items_;
     std::vector<std::size_t> order_;
     std::vector<Node> nodes_;
-    std::optional<std::size_t> geometryRoot_, soundingsRoot_, navigationRoot_, hazardRoot_;
+    std::optional<std::size_t> geometryRoot_, soundingsRoot_, navigationRoot_, hazardRoot_, lookupRoot_;
     std::vector<double> contourLevels_;
     std::vector<FeatureInfo> objects_;
     std::vector<NavSymbol> navSymbols_;
     std::vector<CompiledHazard> hazards_;
+    std::vector<CompiledLookup> lookups_;
+    std::vector<std::pair<int,QPainterPath>> scaleOverrides_;
+    double lookupReach96_ = 0;
     double navReach96_ = 0;
 };
 

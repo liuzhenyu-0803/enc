@@ -54,6 +54,13 @@ constexpr ReferenceScene scenes[] = {
     {"rock88", "出水岩礁（S-64 #88）", base, {9.8466215, 10.0120608}, 12000, false},
     {"rock114", "10 米水下岩礁（S-64 #114）", base, {9.8393611, 10.0050249}, 12000, false},
     {"s64-base", "S-64 基本显示测试页（AA5DBASE）", base, {9.91666665, 10.08333335}, 60000, false},
+    {"landmark2", "显著地标（标准显示 #2）", standard, {10.15545,10.10963}, 12000, false},
+    {"fairway43", "航道（标准显示 #43）", standard, {10.121545,10.153585}, 16000, false},
+    {"anchorage197", "锚地（标准显示 #197）", standard, {10.011172,10.156080}, 16000, false},
+    {"restricted161", "限制区（标准显示 #161）", standard, {10.131081,10.069913}, 16000, false},
+    {"dredged57", "疏浚区（基本显示 #57）", base, {9.913,10.074}, 22000, false},
+    {"kelp64", "海藻点（其他显示 #64）", other, {10.3113588,10.0229631}, 12000, true},
+    {"kelp70", "海藻面（其他显示 #70）", other, {10.30009,10.021985}, 12000, true},
     {"s64-standard", "S-64 标准显示测试页（AA5STNDR）", standard, {10.083335, 10.083335}, 70000, false},
     {"s64-other", "S-64 其他显示测试页（AA5OTHER）", other, {10.25, 10.08333335}, 60000, true},
 };
@@ -154,6 +161,13 @@ bool MainWindow::replayReferenceScene(const QString& id, bool locateSample)
     contourInput_->setValue(10);
     depthInput_->setValue(10);
     soundings_->setChecked(scene->showSoundings);
+    auto settings = map_->depthDisplaySettings();
+    settings.displayCategory = id == "s64-base" ? 0 : (&expected == &standard ? 1 : 2);
+    settings.simplifiedPoints = true;
+    settings.symbolizedBoundaries = &expected != &harbor;
+    settings.showQuality = false;
+    settings.textGroups = id.startsWith("s64-") ? std::set<int>{} : std::set<int>{-1};
+    map_->setDepthDisplaySettings(settings);
     map_->setView(scene->center, scene->scale);
     statusBar()->showMessage(tr("已定位到%1。").arg(QString::fromUtf8(scene->title)), 8000);
     return true;

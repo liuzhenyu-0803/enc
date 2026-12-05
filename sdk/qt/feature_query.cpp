@@ -1,6 +1,7 @@
 // 航标、线、面和测深的屏幕命中与绘图候选共用一个索引和显示次序。
 #include "day_portrayal.h"
 #include "depth_symbols.h"
+#include "nav_parts.h"
 #include "geo_path.h"
 #include <enc/day_chart.h>
 
@@ -22,7 +23,7 @@ QPointF projectedAnchor(const GeoPoint& point, double longitude)
 
 // 顶标或灯光可能偏离所属的海图位置。点击锚点仍可选择任何实际伸入可见覆盖的部分。
 bool hasVisibleSymbol(const NavSymbol& symbol, const QPointF& anchor, double dpi,
-                      const QPainterPath& visibleScreen)
+                      const QPainterPath& visibleScreen, const std::set<int>* groups = nullptr)
 {
     QTransform placement;
     placement.translate(anchor.x(), anchor.y());
@@ -31,7 +32,7 @@ bool hasVisibleSymbol(const NavSymbol& symbol, const QPointF& anchor, double dpi
     if (localClip.contains(symbol.bounds))
         return true;
     for (const auto& part : symbol.parts) {
-        if (localClip.intersects(part.shape))
+        if (part.visible(groups) && localClip.intersects(part.shape))
             return true;
     }
     return false;
@@ -39,17 +40,28 @@ bool hasVisibleSymbol(const NavSymbol& symbol, const QPointF& anchor, double dpi
 
 // 对可点击的实际轮廓应用最后的视口和接边裁剪，掩膜外的笔迹不能通过余量命中。
 bool navHitInClip(const NavSymbol& symbol, const QPointF& anchor, const QPointF& screen, double dpi,
-                  double radius, const QPainterPath& visibleScreen)
+                  double radius, const QPainterPath& visibleScreen, const std::set<int>& groups)
 {
     const auto offset = screen - anchor;
-    if (!hitNavSymbol(symbol, offset, dpi, radius))
+    if (!hitNavSymbol(symbol, offset, dpi, radius, &groups))
         return false;
     // 标位本身代表同一位置上的所有可见符号，包含移到支架上方的顶标。
     if (QPointF::dotProduct(offset, offset) <= radius * radius)
-        return hasVisibleSymbol(symbol, anchor, dpi, visibleScreen);
+        return hasVisibleSymbol(symbol, anchor, dpi, visibleScreen, &groups);
     QPainterPath probe;
     probe.addEllipse(screen, radius, radius);
-    return hasVisibleSymbol(symbol, anchor, dpi, visibleScreen.intersected(probe));
+    return hasVisibleSymbol(symbol, anchor, dpi, visibleScreen.intersected(probe), &groups);
+}
+
+// 仅有实际墨迹伸入可见区域时才接受点选。
+bool containsInk(const QImage& image)
+{
+    for (int y = 0; y < image.height(); ++y) {
+        const auto* pixels = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+        for (int x = 0; x < image.width(); ++x)
+            if (qAlpha(pixels[x]) > 8) return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -57,15 +69,34 @@ bool navHitInClip(const NavSymbol& symbol, const QPointF& anchor, const QPointF&
 void DayPortrayal::addNavigation(const DayChart& chart, double longitude)
 {
     using Position = std::pair<double, double>;
-    std::map<Position, int> lightCounts;
+    std::map<Position, std::map<QString,int>> textRows;
+    std::map<Position, std::vector<int>> lights;
+    for (const auto& point : chart.navPoints)
+        if (point.objectIndex >= 0 && std::size_t(point.objectIndex) < objects_.size() &&
+            objects_[point.objectIndex].objectClass == "LIGHTS")
+            lights[{point.position.lon, point.position.lat}].push_back(point.objectIndex);
     const auto start = items_.size();
     for (const auto& point : chart.navPoints) {
         if (!std::isfinite(point.position.lon) || !std::isfinite(point.position.lat) ||
             point.objectIndex < 0 || static_cast<std::size_t>(point.objectIndex) >= objects_.size())
             continue;
         const auto& object = objects_[point.objectIndex];
-        const int lightIndex = object.objectClass == "LIGHTS" ? lightCounts[{point.position.lon, point.position.lat}]++ : 0;
-        auto symbol = compileNavSymbol(object, lightIndex);
+        if (object.objectClass != "LIGHTS" && lookupEngine().ready()) continue;
+        const Position pos{point.position.lon, point.position.lat};
+        int row = 0;
+        bool multiple = false, extended = false;
+        if (object.objectClass == "LIGHTS") {
+            const auto& colocated = lights.at(pos);
+            multiple = colocated.size() > 1;
+            extended = std::any_of(colocated.begin(), colocated.end(), [&](int index) {
+                return index != point.objectIndex && nav::extendSectorArc(object, objects_[index]);
+            });
+            auto& rows = textRows[pos];
+            const auto key = QString::fromStdString(object.name) + QChar(0x1f) + nav::lightChartText(object);
+            const auto inserted = rows.emplace(key,int(rows.size()));
+            row = inserted.second ? inserted.first->second : -1;
+        }
+        auto symbol = compileNavSymbol(object, row, multiple, extended);
         if (symbol.parts.empty())
             continue;
         const auto& box = symbol.bounds;
@@ -94,6 +125,19 @@ bool DayPortrayal::isSafety(const Item& item, double requested, std::optional<do
         || (item.depthAreaLine && item.depth <= requested && item.upper >= requested);
 }
 
+int DayPortrayal::priorityOf(const Item& item, const DepthDisplaySettings& settings, std::optional<double> selected) const
+{
+    if (item.style == Style::Lookup) return item.textOnly ? 8 : lookupMode(item, settings).priority;
+    if (item.style == Style::SeabedBoundary) return 8;
+    if (item.style == Style::Navigation) return navSymbols_[item.symbolIndex].priority;
+    if (item.style == Style::Hazard) return hazardStyle(hazards_[item.symbolIndex].rules, settings).priority;
+    if (item.style <= Style::Land) return 1;
+    if (item.style == Style::Sounding) return 4;
+    if (item.style == Style::Contour || item.style == Style::DashedContour)
+        return isSafety(item,settings.safetyContour,selected) ? 8 : 6;
+    return 7;
+}
+
 std::vector<DayPortrayal::Candidate> DayPortrayal::visibleItems(const QRectF& target,
     const QTransform& projection, const DepthDisplaySettings& settings, double displayScale, double dpi) const
 {
@@ -110,7 +154,7 @@ std::vector<DayPortrayal::Candidate> DayPortrayal::visibleItems(const QRectF& ta
             queryNode(*root, visible.translated(-copy * geo::period, 0), copy, queryScale, candidates);
     };
     query(geometryRoot_, 4.0 * dpi / 25.4, 0);
-    if (settings.showSoundings)
+    if (settings.showSoundings && settings.displayCategory >= 2)
         query(soundingsRoot_, soundingMarginMm * dpi / 25.4, displayScale);
     const auto targetScreen = projection.mapRect(target).adjusted(-1, -1, 1, 1);
     const auto selected = effectiveSafetyContour(settings.safetyContour);
@@ -120,43 +164,58 @@ std::vector<DayPortrayal::Candidate> DayPortrayal::visibleItems(const QRectF& ta
     // 安全等深线独立于 SCAMIN，普通面线用原始要素的 SCAMIN。
     candidates.erase(std::remove_if(candidates.begin(), candidates.end(), [&](const Candidate& entry) {
         const auto& item = items_[entry.first];
+        if ((item.style == Style::Contour || item.style == Style::DashedContour) &&
+            !safety(entry) && settings.displayCategory < 2) return true;
         return item.scaleMinimum > 0 && displayScale > item.scaleMinimum && !safety(entry);
     }), candidates.end());
     // 孤立危险的比例尺豁免取决于航海员当前设置，先按视口查询，再用实际样式筛选。
     const auto firstHazard = candidates.size();
     query(hazardRoot_, hazardMarginMm * dpi / 25.4 + 1.0, 0);
     candidates.erase(std::remove_if(candidates.begin() + firstHazard, candidates.end(), [&](const Candidate& entry) {
-        return !visibleHazard(items_[entry.first], entry.second, projection, targetScreen, settings, displayScale, dpi);
+        const auto& item = items_[entry.first];
+        if (settings.displayCategory < 2 && !hazardStyle(hazards_[item.symbolIndex].rules, settings).displayBase)
+            return true;
+        return !visibleHazard(item, entry.second, projection, targetScreen, settings, displayScale, dpi);
     }), candidates.end());
     const auto navStart = candidates.size();
     query(navigationRoot_, navReach96_ * dpi / 96.0 + 1.0, displayScale);
     // 搜索半径由最长名称决定，再用每个符号的实际屏幕范围剔除短名称的远处锚点。
     candidates.erase(std::remove_if(candidates.begin() + navStart, candidates.end(), [&](const Candidate& entry) {
         const auto& item = items_[entry.first];
+        if (settings.displayCategory < 1) return true;
         const auto anchor = projection.map(item.bounds.topLeft() + QPointF(entry.second * geo::period, 0));
         const auto bounds = QTransform::fromScale(dpi / 96.0, dpi / 96.0)
                             .mapRect(navSymbols_[item.symbolIndex].bounds).translated(anchor);
         return !targetScreen.contains(anchor) && !targetScreen.intersects(bounds);
     }), candidates.end());
-    // 显示库优先级：面、水深数字、点符号、线、航路标记、危险物。
-    // 同优先级按先前编译的绘制次序，灯光在同位浮标之上。
-    const auto priority = [&](const Candidate& entry) {
+    const auto lookupStart = candidates.size();
+    query(lookupRoot_, lookupReach96_ * dpi / 96. + 2, 0);
+    candidates.erase(std::remove_if(candidates.begin() + lookupStart, candidates.end(), [&](const Candidate& entry) {
         const auto& item = items_[entry.first];
-        if (item.style == Style::Navigation)
-            return navSymbols_[item.symbolIndex].priority;
-        if (item.style == Style::Hazard)
-            return hazardStyle(hazards_[item.symbolIndex].rules, settings).priority;
-        if (item.style <= Style::Land)
-            return 1;
-        if (item.style == Style::Sounding)
-            return 4;
-        if (item.style == Style::Contour || item.style == Style::DashedContour)
-            return safety(entry) ? 8 : 6;
-        return 7;
-    };
+        if (item.style == Style::SeabedBoundary)
+            return !(item.depth < settings.safetyContour && settings.safetyContour <= item.upper) ||
+                   (selected && selected == item.sharedContour);
+        const auto& mode = lookupMode(item, settings);
+        const bool empty = item.textOnly ? mode.text.isEmpty() || settings.textGroups.empty() : mode.commands.isEmpty();
+        if (mode.category > settings.displayCategory ||
+            empty || (mode.category && item.scaleMinimum > 0 && displayScale > item.scaleMinimum))
+            return true;
+        if (!settings.showQuality && objects_[item.objectIndex].objectClass == "M_QUAL") return true;
+        const auto bounds = projection.mapRect(item.bounds.translated(entry.second * geo::period, 0));
+        const double margin = (item.textOnly ? mode.textMargin96 : mode.margin96) * dpi / 96. + 1.;
+        return !bounds.adjusted(-margin, -margin, margin, margin).intersects(targetScreen);
+    }), candidates.end());
+    // 同一原始查找表提供显示优先级。
+    // 同优先级按先前编译的绘制次序，灯光在同位浮标之上。
     std::sort(candidates.begin(), candidates.end(), [&](const Candidate& a, const Candidate& b) {
-        const int left = priority(a), right = priority(b);
-        return left == right ? a < b : left < right;
+        const int left = priorityOf(items_[a.first],settings,selected), right = priorityOf(items_[b.first],settings,selected);
+        if (left != right) return left < right;
+        const auto light = [&](const Candidate& c) {
+            const auto& item = items_[c.first];
+            return item.style == Style::Navigation && objects_[item.objectIndex].objectClass == "LIGHTS";
+        };
+        if (light(a) != light(b)) return light(a) < light(b);
+        return a < b;
     });
     return candidates;
 }
@@ -196,7 +255,7 @@ std::vector<FeatureHit> DayPortrayal::hitTest(const QPointF& screen, const QTran
             matched = item.path.contains(world - QPointF(offset, 0));
         } else if (item.style == Style::Navigation) {
             matched = navHitInClip(navSymbols_[item.symbolIndex], placement.map(item.bounds.topLeft()),
-                                   screen, dpi, radius, visibleScreen);
+                                   screen, dpi, radius, visibleScreen, settings.textGroups);
         } else {
             // 空心点符号及面中央的符号可在标位点选，但须确有笔迹伸入有效覆盖。
             if (item.style == Style::Hazard) {
@@ -210,20 +269,39 @@ std::vector<FeatureHit> DayPortrayal::hitTest(const QPointF& screen, const QTran
                 }
             }
             // 重放同一绘制命令到点击小窗，得到虚线间隙、实际字形、定位质量图案和裁剪后的墨迹。
-            ink.fill(Qt::transparent);
-            QPainter painter(&ink);
-            painter.translate(-pickBox.topLeft());
-            painter.setClipPath(visibleScreen, Qt::IntersectClip);
-            // 三张色表中的笔色都不透明，命中只取覆盖率，各配色共用同一份几何判定。
-            drawItem(painter, item, placement, pickBox, settings, selected, dpi, ColorScheme::Day);
-            painter.end();
-            for (int y = 0; y < ink.height() && !matched; ++y) {
-                for (int x = 0; x < ink.width(); ++x) {
-                    if (qAlpha(ink.pixel(x, y)) > 8) {
-                        matched = true;
-                        break;
+            if (item.style == Style::Lookup && !item.textOnly) {
+                const auto& mode = lookupMode(item, settings);
+                const auto anchor = lookupAnchor(item, placement, visibleScreen);
+                const auto delta = anchor - screen;
+                if (QPointF::dotProduct(delta, delta) <= radius * radius && mode.commands.contains("SY(")) {
+                    // 只重放 SY，避免把标位周围不相干的边线或填色当成符号墨迹。
+                    QStringList symbols;
+                    for (const auto& op : lookupCommands(item,mode,settings).split(';',Qt::SkipEmptyParts))
+                        if (op.startsWith("SY(")) symbols.append(op);
+                    const int reach = int(std::ceil(mode.margin96 * dpi / 96.));
+                    const auto box = pickBox.adjusted(-reach,-reach,reach,reach)
+                                       .intersected(visibleScreen.boundingRect().toAlignedRect());
+                    QImage mark(box.size(), QImage::Format_ARGB32_Premultiplied);
+                    if (!mark.isNull()) {
+                        mark.fill(Qt::transparent);
+                        QPainter painter(&mark);
+                        painter.translate(-box.topLeft());
+                        painter.setClipPath(visibleScreen);
+                        lookupEngine().draw(painter,symbols.join(';'),objects_[item.objectIndex],{},anchor,
+                                            box,dpi,ColorScheme::Day,{});
+                        painter.end();
+                        matched = containsInk(mark);
                     }
                 }
+            }
+            if (!matched) {
+                ink.fill(Qt::transparent);
+                QPainter painter(&ink);
+                painter.translate(-pickBox.topLeft());
+                painter.setClipPath(visibleScreen);
+                drawItem(painter,item,placement,pickBox,settings,selected,dpi,ColorScheme::Day,visibleScreen);
+                painter.end();
+                matched = containsInk(ink);
             }
         }
         if (matched) {

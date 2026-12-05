@@ -1,75 +1,189 @@
-table,geometry,scope,status,scene,count,objects,rows
-Lines,Line,auxiliary-catalog,review,source-scope,47,$LINES $TEXTS,912-958
-Lines,Line,fallback,gap,unknown-object,1,######,688
-Lines,Line,geo-meta,gap,land-geometries,1,LNDARE,761
-Lines,Line,geo-meta,gap,other-aids,2,LNDMRK,763-764
-Lines,Line,geo-meta,gap,other-line,62,CANALS CAUSWY CONVYR DAMCON DYKCON FLODOC FNCLNE FORSTC FSHFAC GATCON LAKSHR LNDELV LOCMAG MAGVAR MARCUL NEWOBJ OILBAR RADLNE RAILWY RAPIDS RDOCAL RIVERS ROADWY RUNWAY SBDARE SLOTOP SNDWAV STSLNE TIDEWY TUNNEL VEGATN WATFAL WATTUR,698-700 718-728 744-745 749-760 762 765-767 775-776 782 793-795 809-813 827-830 835-843 846-851
-Lines,Line,geo-meta,gap,structures,33,BERTHS BRIDGE CBLOHD CBLSUB MORFAC PIPOHD PIPSOL PONTON SLCONS,690-697 701-711 768-770 783-792 831
-Lines,Line,geo-meta,gap,traffic,48,ASLXIS DWRTCL FERYRT NAVLNE RCRTCL RECTRC TSELNE TSSBND,689 731-743 746-748 772-774 796-808 814-826 844-845
-Lines,Line,geo-meta,sampled,coast-dashed,1,COALNE,716
-Lines,Line,geo-meta,sampled,coast-quality,1,COALNE,717
-Lines,Line,geo-meta,sampled,contour,1,DEPCNT,730
-Lines,Line,geo-meta,sampled,depth-line,1,DEPARE,729
-Lines,Line,geo-meta,sampled,floating-obstructions,1,OBSTRN,780
-Lines,Line,geo-meta,unverified-branch,coast-dashed,3,COALNE,713-715
-Lines,Line,geo-meta,unverified-branch,underwater,4,OBSTRN,777-779 781
-Lines,Line,geometry-review,review,catalog-geometry,4,M_SREL SLOGRD,771 832-834
-Lines,Line,inland,outside-input,other-input,32,berths bridge canbnk cblohd feryrt rdocal rivbnk wtwaxs wtwprf,853-870 879-881 897-905 910-911
-Lines,Line,mariner-overlay,outside-input,other-input,12,clrlin dnghlt ebline leglin marfea mnufea pastrk poslin rngrng vrmark wholin,871 877-878 887-890 895-896 906 908-909
-Lines,Line,unresolved,review,source-scope,21,CHNWIR RESTRC TRFLNE ZEMCNT _cmapl convyr gatcon pipohd ponton slcons,712 852 872-876 882-886 891-894 907 959-960 2987-2988
-Paper,Point,auxiliary-catalog,alternate-mode,display-mode,90,$CSYMB $TEXTS,2881-2970
-Paper,Point,fallback,alternate-mode,display-mode,1,######,1712
-Paper,Point,geo-meta,alternate-mode,display-mode,797,ACHARE ACHBRT AIRARE BCNCAR BCNISD BCNLAT BCNSAW BCNSPP BERTHS BOYCAR BOYINB BOYISD BOYLAT BOYSAW BOYSPP BRIDGE BUAARE BUISGL CGUSTA CHKPNT CRANES CTNARE CTRPNT CTSARE CURENT DAMCON DAYMAR DISMAR DMPGRD FOGSIG FORSTC FSHFAC GATCON GRIDRN HRBFAC HULKES ICNARE LIGHTS LITFLT LITVES LNDARE LNDELV LNDMRK LNDRGN LOCMAG LOGPON MAGVAR MARCUL MIPARE MORFAC NEWOBJ OBSTRN OFSPLF PILBOP PILPNT PIPARE PIPSOL PRCARE PRDARE PYLONS RADRFL RADSTA RAPIDS RCTLPT RDOCAL RDOSTA RETRFL ROADWY RSCSTA RTPBCN RUNWAY SBDARE SEAARE SILTNK SISTAT SISTAW SLCONS SLOGRD SMCFAC SNDWAV SOUNDG SPLARE SPRING TOPMAR TS_FEB TS_PAD TS_PNH TS_PRH TS_TIS TUNNEL T_HMON T_NHMN T_TIMS UWTROC VEGATN WATFAL WATTUR WEDKLP WRECKS,1713-1714 1716-1998 2000-2293 2295-2302 2304-2370 2373-2452 2497-2531 2999-3003 3010-3011 3020-3021 3025 3028-3029 3031-3037 3041-3042 3044 3049-3054
-Paper,Point,geometry-review,alternate-mode,display-mode,3,M_NPUB SLOTOP,2303 2371-2372
-Paper,Point,inland,alternate-mode,display-mode,264,achare achbrt bcnwtw berths boywtw bridge bunsta dismar hrbfac notmrk refdmp sistat sistaw termnl topmar trnbsn,2532-2533 2544-2545 2574-2619 2628-2638 2641-2649 2657-2763 2787 2789-2798 2801-2828 2832-2873 3018-3019 3022-3024 3030
-Paper,Point,mariner-overlay,alternate-mode,display-mode,36,cursor dnghlt events marfea marnot mnufea ownshp plnpos positn refpnt tidcur vessel waypnt,2626 2639-2640 2650-2656 2764-2781 2788 2829-2831 2876-2879
-Paper,Point,unresolved,alternate-mode,display-mode,144,ACHPNT ANNOTA BUIREL GENNAV MONUMT TOWERS _RDOCAL _bcngn _boygn _extgn _slgto _texto bcnlat boylat chkpnt cranes curent cursor slcons uwtroc vehtrf wtwgag,1715 1999 2294 2453-2496 2534-2543 2546-2573 2620-2625 2627 2782-2786 2799-2800 2874-2875 2880 2971-2986 2989 2992-2998 3004-3009 3012-3017 3026-3027 3038-3040 3043
-Plain,Area,auxiliary-catalog,review,source-scope,28,$AREAS $TEXTS,313-340
-Plain,Area,fallback,gap,unknown-object,1,######,1
-Plain,Area,geo-meta,gap,dredging,3,DRGARE SWPARE UNSARE,46 195 222
-Plain,Area,geo-meta,gap,meta-portrayal,12,M_CSCL M_NSYS M_QUAL,102 105-115
-Plain,Area,geo-meta,gap,other-aids,5,LNDMRK RADRNG,86-89 148
-Plain,Area,geo-meta,gap,other-area,121,ADMARE AIRARE BUAARE BUISGL CANALS CAUSWY CHKPNT CONVYR CONZNE COSARE CRANES CTSARE CUSZNE DAMCON DOCARE DRYDOC DYKCON FLODOC FORSTC FRPARE FSHFAC GATCON GRIDRN HULKES ICEARE LAKARE LNDRGN LOCMAG LOGPON LOKBSN MAGVAR MARCUL NEWOBJ OFSPLF OSPARE PILBOP PRDARE PYLONS RAPIDS RCTLPT RIVERS ROADWY RUNWAY SBDARE SEAARE SILTNK SLOGRD SMCFAC SNDWAV SPLARE TIDEWY TS_FEB TS_PAD TS_PNH TS_PRH TS_TIS TUNNEL T_HMON T_NHMN T_TIMS VEGATN WATTUR WEDKLP,5-7 17-25 27-34 36-39 44-45 47 53 62-70 73-74 80-81 84 90-97 119-120 129-131 138-147 149-151 169-177 179-181 183-189 191-193 197 204-213 219-221 223-237 239-240
-Plain,Area,geo-meta,gap,restrictions,23,ACHARE ACHBRT CBLARE CTNARE DMPGRD EXEZNE FSHGRD FSHZNE ICNARE MIPARE PIPARE PRCARE RESARE TESARE,2-4 26 35 42-43 54 71-72 82 98 132-135 137 165-168 196 3045
-Plain,Area,geo-meta,gap,structures,16,BERTHS BRIDGE HRBARE HRBFAC MORFAC PONTON SLCONS,9-16 75-79 99 136 182
-Plain,Area,geo-meta,gap,traffic,39,ARCSLN DWRTPT FAIRWY FERYRT ISTZNE RECTRC SUBTLN TSEZNE TSSCRS TSSLPT TSSRON TWRTPT,8 48-52 55-61 83 152-164 194 198-203 214-218
-Plain,Area,geo-meta,partial,coverage-boundary,1,M_COVR,101
-Plain,Area,geo-meta,partial,land-name,2,LNDARE,85 3047
-Plain,Area,geo-meta,partial,wreck-safety,1,WRECKS,243
-Plain,Area,geo-meta,sampled,depth-fill,1,DEPARE,41
-Plain,Area,geo-meta,sampled,depth-unknown,1,DEPARE,40
-Plain,Area,geo-meta,sampled,floating-obstructions,1,OBSTRN,122
-Plain,Area,geo-meta,sampled,wreck-remains,2,WRECKS,241-242
-Plain,Area,geo-meta,unverified-branch,underwater,7,OBSTRN,121 123-128
-Plain,Area,geo-meta,unverified-empty,empty-rule,9,M_ACCY M_HOPA M_NPUB M_SDAT M_SREL M_VDAT SBDARE SLOGRD VEGATN,100 103-104 116-118 178 190 238
-Plain,Area,inland,outside-input,other-input,57,achare achbrt berths bridge bunsta depare feryrt hrbare hrbbsn hrbfac lkbspt lokbsn resare termnl trnbsn,244-251 254 257-258 261-273 275-276 280 282-311
-Plain,Area,mariner-overlay,outside-input,other-input,3,dnghlt marfea mnufea,255 277-278
-Plain,Area,unresolved,review,source-scope,9,cranes excnst flodoc gatcon hulkes ponton slcons vehtrf,252-253 256 259-260 274 279 281 312
-Simplified,Point,auxiliary-catalog,review,source-scope,90,$CSYMB $TEXTS,1607-1696
-Simplified,Point,fallback,gap,unknown-object,1,######,961
-Simplified,Point,geo-meta,gap,land-geometries,1,LNDARE,1135
-Simplified,Point,geo-meta,gap,other-aids,51,DISMAR FOGSIG LITFLT LITVES LNDMRK PILPNT RADRFL RADSTA RDOSTA RETRFL RTPBCN,1110-1111 1113 1133-1134 1137-1174 1203 1222-1224 1233-1235 1238
-Simplified,Point,geo-meta,gap,other-point,122,AIRARE BUAARE BUISGL CGUSTA CRANES CTRPNT CTSARE CURENT DAMCON FORSTC FSHFAC GATCON HULKES LNDELV LNDRGN LOCMAG MAGVAR MARCUL NEWOBJ OFSPLF PILBOP PRDARE PYLONS RCTLPT RDOCAL RSCSTA SBDARE SEAARE SILTNK SISTAT SISTAW SLOGRD SNDWAV SPLARE SPRING TS_FEB TS_PAD TS_PNH TS_PRH TS_TIS T_HMON T_NHMN T_TIMS VEGATN WATTUR WEDKLP,965 1067 1069-1093 1095 1097-1100 1102 1114-1124 1130 1136 1175-1176 1178-1179 1189-1190 1201-1202 1207-1219 1221 1226-1232 1237 1240-1253 1255 1259 1261-1262 1265-1272 1274-1276 1278-1292 1295-1296
-Simplified,Point,geo-meta,gap,restrictions,8,ACHARE ACHBRT CTNARE DMPGRD ICNARE MIPARE PIPARE PRCARE,962-963 1096 1112 1131 1180 1204 1206
-Simplified,Point,geo-meta,gap,structures,12,BERTHS HRBFAC MORFAC SLCONS,1022 1126-1129 1182-1187 1254
-Simplified,Point,geo-meta,partial,obstruction-safety,2,OBSTRN UWTROC,1200 1277
-Simplified,Point,geo-meta,partial,wreck-safety,1,WRECKS,1299
-Simplified,Point,geo-meta,sampled,daymark-priority,1,DAYMAR,1104
-Simplified,Point,geo-meta,sampled,lateral-marks,2,BOYLAT,1043-1044
-Simplified,Point,geo-meta,sampled,lights,1,LIGHTS,1132
-Simplified,Point,geo-meta,sampled,sounding,1,SOUNDG,1260
-Simplified,Point,geo-meta,sampled,topmarks,3,TOPMAR,1263 3055-3056
-Simplified,Point,geo-meta,sampled,wreck-remains,2,WRECKS,1297-1298
-Simplified,Point,geo-meta,unverified-branch,nav-variants,103,BCNCAR BCNISD BCNLAT BCNSAW BCNSPP BOYCAR BOYINB BOYISD BOYLAT BOYSAW BOYSPP DAYMAR,966-1021 1023-1042 1045-1065 1105-1109 3057
-Simplified,Point,geo-meta,unverified-branch,underwater,9,OBSTRN,1191-1199
-Simplified,Point,geo-meta,unverified-empty,empty-rule,15,BRIDGE CHKPNT CURENT DAMCON GRIDRN LOGPON PIPSOL PRDARE RAPIDS ROADWY RUNWAY SMCFAC TUNNEL VEGATN WATFAL,1066 1094 1101 1103 1125 1177 1205 1220 1225 1236 1239 1258 1273 1293-1294
-Simplified,Point,geometry-review,review,catalog-geometry,3,M_NPUB SLOTOP,1188 1256-1257
-Simplified,Point,inland,outside-input,other-input,215,achare achbrt bcnwtw berths boywtw bridge bunsta dismar hrbfac notmrk rdocal refdmp sistat sistaw termnl topmar trnbsn,1300-1301 1330-1331 1348-1393 1402-1410 1413-1421 1429-1529 1548-1553 1555-1564 1567-1594 1598-1599
-Simplified,Point,mariner-overlay,outside-input,other-input,36,cursor dnghlt events marfea marnot mnufea ownshp plnpos positn refpnt tidcur vessel waypnt,1400 1411-1412 1422-1428 1530-1547 1554 1595-1597 1602-1605
-Simplified,Point,unresolved,review,source-scope,77,ACHPNT ANNOTA BUIREL GENNAV MONUMT TOWERS _bcngn _boygn _extgn _slgto _texto bcnlat boylat chkpnt cranes curent cursor slcons uwtroc vehtrf wtwgag,964 1068 1181 1264 1302-1329 1332-1347 1394-1399 1401 1565-1566 1600-1601 1606 1697-1711 2990-2991
-Symbolized,Area,auxiliary-catalog,alternate-mode,display-mode,28,$AREAS $TEXTS,660-687
-Symbolized,Area,fallback,alternate-mode,display-mode,1,######,341
-Symbolized,Area,geo-meta,alternate-mode,display-mode,244,ACHARE ACHBRT ADMARE AIRARE ARCSLN BERTHS BRIDGE BUAARE BUISGL CANALS CAUSWY CBLARE CHKPNT CONVYR CONZNE COSARE CRANES CTNARE CTSARE CUSZNE DAMCON DEPARE DMPGRD DOCARE DRGARE DRYDOC DWRTPT DYKCON EXEZNE FAIRWY FERYRT FLODOC FORSTC FRPARE FSHFAC FSHGRD FSHZNE GATCON GRIDRN HRBARE HRBFAC HULKES ICEARE ICNARE ISTZNE LAKARE LNDARE LNDMRK LNDRGN LOCMAG LOGPON LOKBSN MAGVAR MARCUL MIPARE MORFAC M_ACCY M_COVR M_CSCL M_HOPA M_NPUB M_NSYS M_PROD M_QUAL M_SDAT M_SREL M_VDAT NEWOBJ OBSTRN OFSPLF OSPARE PILBOP PIPARE PONTON PRCARE PRDARE PYLONS RADRNG RAPIDS RCTLPT RECTRC RESARE RIVERS ROADWY RUNWAY SBDARE SEAARE SILTNK SLCONS SLOGRD SMCFAC SNDWAV SPLARE SUBTLN SWPARE TESARE TIDEWY TSEZNE TSSCRS TSSLPT TSSRON TS_FEB TS_PAD TS_PNH TS_PRH TS_TIS TUNNEL TWRTPT T_HMON T_NHMN T_TIMS UNSARE VEGATN WATTUR WEDKLP WRECKS,342-459 461-584 3046 3048
-Symbolized,Area,inland,alternate-mode,display-mode,63,achare achbrt berths bridge bunsta depare feryrt hrbare hrbbsn hrbfac lkbspt lokbsn resare termnl trnbsn,585-598 601 604-605 608-620 622-623 627 629-658
-Symbolized,Area,mariner-overlay,alternate-mode,display-mode,3,dnghlt marfea mnufea,602 624-625
-Symbolized,Area,unresolved,alternate-mode,display-mode,10,NATARE cranes excnst flodoc gatcon hulkes ponton slcons vehtrf,460 599-600 603 606-607 621 626 628 659
+table,geometry,scope,selection,witness,route,source_issues,unresolved_resources,dictionary_absent,syntax,unhandled_cs,evidence,scene,atlas_evidence,count,objects,rows
+Lines,Line,auxiliary-catalog,candidate,self,lookup,,,,,,unsampled,other-line,,47,$LINES $TEXTS,912-958
+Lines,Line,fallback,candidate,self,lookup-fallback,,,,,,unsampled,other-line,,1,######,688
+Lines,Line,geo-meta,candidate,self,depth-coast,,,,,,sampled,coast-dashed,,1,COALNE,716
+Lines,Line,geo-meta,candidate,self,depth-coast,,,,,,sampled,coast-quality,,1,COALNE,717
+Lines,Line,geo-meta,candidate,self,depth-coast,,,,,,sampled,contour,,1,DEPCNT,730
+Lines,Line,geo-meta,candidate,self,depth-coast,,,,,,sampled,depth-line,,1,DEPARE,729
+Lines,Line,geo-meta,candidate,self,depth-coast,,,,,,unsampled,other-line,,3,COALNE,713-715
+Lines,Line,geo-meta,candidate,self,hazard,,,,,,sampled,floating-obstructions,,1,OBSTRN,780
+Lines,Line,geo-meta,candidate,self,hazard,,,,,,unsampled,other-line,,4,OBSTRN,777-779 781
+Lines,Line,geo-meta,candidate,self,lookup,,,,,,partial,bridge3,,1,BRIDGE,696
+Lines,Line,geo-meta,candidate,self,lookup,,,,,,sampled,land-line,,1,LNDARE,761
+Lines,Line,geo-meta,candidate,self,lookup,,,,,,unsampled,other-aids,,2,LNDMRK,763-764
+Lines,Line,geo-meta,candidate,self,lookup,,,,,,unsampled,other-line,,61,CANALS CAUSWY CONVYR DAMCON DYKCON FLODOC FNCLNE FORSTC FSHFAC GATCON LAKSHR LNDELV LOCMAG MAGVAR MARCUL NEWOBJ OILBAR RADLNE RAILWY RAPIDS RDOCAL RIVERS ROADWY RUNWAY SBDARE SLOTOP SNDWAV STSLNE TIDEWY TUNNEL VEGATN WATFAL WATTUR,698-700 718-728 744-745 749-760 762 765-767 775 782 793-795 809-813 827-830 835-843 846-851
+Lines,Line,geo-meta,candidate,self,lookup,,,,,,unsampled,structures,,32,BERTHS BRIDGE CBLOHD CBLSUB MORFAC PIPOHD PIPSOL PONTON SLCONS,690-695 697 701-711 768-770 783-792 831
+Lines,Line,geo-meta,candidate,self,lookup,,,,,,unsampled,traffic,,48,ASLXIS DWRTCL FERYRT NAVLNE RCRTCL RECTRC TSELNE TSSBND,689 731-743 746-748 772-774 796-808 814-826 844-845
+Lines,Line,geo-meta,candidate,self,lookup,LC:NEWOBJ01:missing,,,,,unsampled,other-line,,1,NEWOBJ,776
+Lines,Line,geometry-review,candidate,self,lookup,,,,,,unsampled,other-line,,4,M_SREL SLOGRD,771 832-834
+Lines,Line,inland,candidate,self,outside-input,,,,,,unsampled,other-line,,24,berths bridge canbnk cblohd feryrt rdocal rivbnk wtwaxs wtwprf,853 860-870 881 897-905 910-911
+Lines,Line,inland,candidate,self,outside-input,,,CATBRG,,,unsampled,other-line,,6,bridge,854-859
+Lines,Line,inland,candidate,self,outside-input,,,CATFRY,,,unsampled,other-line,,2,feryrt,879-880
+Lines,Line,mariner-overlay,candidate,self,outside-input,,,,,,unsampled,other-line,,7,dnghlt marfea mnufea poslin rngrng wholin,877 888-889 895-896 906 909
+Lines,Line,mariner-overlay,candidate,self,outside-input,,,,,CLRLIN01,unsampled,other-line,,1,clrlin,871
+Lines,Line,mariner-overlay,candidate,self,outside-input,,,,,LEGLIN02,unsampled,other-line,,1,leglin,887
+Lines,Line,mariner-overlay,candidate,self,outside-input,,,,,PASTRK01,unsampled,other-line,,1,pastrk,890
+Lines,Line,mariner-overlay,candidate,self,outside-input,,,,,VRMEBL01,unsampled,other-line,,2,ebline vrmark,878 908
+Lines,Line,unresolved,candidate,self,lookup,,,,,,unsampled,other-line,,21,CHNWIR RESTRC TRFLNE ZEMCNT _cmapl convyr gatcon pipohd ponton slcons,712 852 872-876 882-886 891-894 907 959-960 2987-2988
+Paper,Point,auxiliary-catalog,candidate,self,lookup,,,,,,unsampled,other-point,,89,$CSYMB $TEXTS,2881-2904 2906-2970
+Paper,Point,auxiliary-catalog,candidate,self,lookup,SY:DANGER53:missing,SY:DANGER53:missing,,,,unsampled,other-point,,1,$CSYMB,2905
+Paper,Point,fallback,candidate,self,lookup-fallback,,,,,,unsampled,other-point,,1,######,1712
+Paper,Point,geo-meta,candidate,other,lookup-paper-nav,,,,,,unsampled,other-point,,6,BOYLAT,3031-3034 3041-3042
+Paper,Point,geo-meta,candidate,self,depth-coast,,,,,,unsampled,other-point,,1,SOUNDG,2375
+Paper,Point,geo-meta,candidate,self,hazard,,,,,,unsampled,other-point,,9,OBSTRN UWTROC WRECKS,2307 2309 2311 2313 2315 2509 2529-2531
+Paper,Point,geo-meta,candidate,self,hazard,SY:FLTHAZ02:missing,,,,,unsampled,other-point,,5,OBSTRN,2306 2308 2310 2312 2314
+Paper,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,other-aids,,65,DISMAR FOGSIG LITFLT LITVES LNDMRK PILPNT RADRFL RADSTA RDOSTA RETRFL RTPBCN,2178-2179 2181 2203 2206 2230-2231 2233-2235 2241-2287 2318 2337-2339 2348-2350 2353
+Paper,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,other-aids,three-png,31,LITFLT LITVES LNDMRK,2201-2202 2204-2205 2209-2229 2232 2236-2240
+Paper,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,other-point,,134,AIRARE BUAARE BUISGL CGUSTA CHKPNT CRANES CTRPNT CTSARE CURENT DAMCON FORSTC FSHFAC GATCON GRIDRN HULKES LNDELV LNDRGN LOCMAG LOGPON MAGVAR MARCUL NEWOBJ OFSPLF PILBOP PRDARE PYLONS RAPIDS RCTLPT RDOCAL ROADWY RSCSTA RUNWAY SBDARE SEAARE SILTNK SISTAT SISTAW SLOGRD SMCFAC SNDWAV SPLARE SPRING TS_FEB TS_PAD TS_PNH TS_PRH TS_TIS TUNNEL T_HMON T_NHMN T_TIMS VEGATN WATFAL WATTUR WEDKLP,1716 1998 2000-2026 2028-2034 2182-2193 2198 2208 2288-2292 2304 2316-2317 2322-2336 2340-2347 2351-2352 2354-2368 2370 2373-2374 2376-2377 2497-2508 2510-2528
+Paper,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,restrictions,,8,ACHARE ACHBRT CTNARE DMPGRD ICNARE MIPARE PIPARE PRCARE,1713-1714 2027 2180 2199 2293 2319 2321
+Paper,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,structures,,16,BERTHS BRIDGE HRBFAC MORFAC PIPSOL SLCONS,1825 1997 2194-2197 2295-2302 2320 2369
+Paper,Point,geo-meta,candidate,self,lookup,,,,parenthesis,,unsampled,other-point,,1,LNDARE,2207
+Paper,Point,geo-meta,candidate,self,lookup,SY:NEWOBJ01:missing,,,,,unsampled,other-point,,1,NEWOBJ,2305
+Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,,,unsampled,other-point,,100,BCNCAR BCNISD BCNLAT BCNSAW BCNSPP BOYCAR BOYINB BOYISD BOYLAT BOYSAW BOYSPP DAYMAR,1725-1730 1733-1738 1751-1752 1757-1759 1765-1770 1773 1776-1781 1804 1810-1811 1813-1818 1824 1854-1862 1865 1872-1880 1918-1926 1933-1934 1936-1939 1965 1985-1986 1988-1994 1996 2120 2142 2144-2148 2167-2172 2176-2177
+Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,,,unsampled,other-point,day-png-restored-dusk-night,2,BCNLAT,3028-3029
+Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,,,unsampled,other-point,three-png,321,BCNCAR BCNISD BCNLAT BCNSAW BCNSPP BOYCAR BOYINB BOYISD BOYLAT BOYSAW BOYSPP DAYMAR,1717-1724 1731-1732 1739-1750 1753-1756 1760-1764 1771-1772 1774-1775 1783-1784 1786-1803 1805-1809 1812 1819-1823 1826-1853 1863-1864 1866-1871 1881-1886 1888-1917 1927-1932 1935 1940-1964 1966-1984 1987 1995 2035-2039 2041-2047 2049-2055 2057 2059-2066 2068-2076 2078-2082 2084-2119 2121-2141 2143 2149-2166 2173-2175 2999-3003 3010-3011 3035-3036
+Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,parenthesis,,unsampled,other-point,three-png,6,DAYMAR,2040 2048 2058 2067 2077 2083
+Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,CATLAM,,,unsampled,other-point,,1,BCNSPP,1785
+Paper,Point,geo-meta,candidate,self,lookup-paper-nav,SY:BCNCON81:missing,SY:BCNCON81:missing,BOYSHP,,,unsampled,other-point,,1,BCNSPP,1782
+Paper,Point,geo-meta,candidate,self,lookup-paper-nav,SY:BOYSPH79:missing,,,,,unsampled,other-point,,1,BOYLAT,1887
+Paper,Point,geo-meta,candidate,self,lookup-paper-nav,SY:TOPSHP33:missing,,,,,unsampled,other-point,,1,DAYMAR,2056
+Paper,Point,geo-meta,candidate,self,nav,,,,,,unsampled,other-point,,82,LIGHTS TOPMAR,2200 2378-2452 3020-3021 3037 3044 3053-3054
+Paper,Point,geo-meta,duplicate-match,other,lookup-paper-nav,,,,,,not-selected,,,1,BOYLAT,3025
+Paper,Point,geo-meta,duplicate-match,other,nav,,,,,,not-selected,,,4,LIGHTS,3049-3052
+Paper,Point,geometry-review,candidate,self,lookup,,,,,,unsampled,other-point,,3,M_NPUB SLOTOP,2303 2371-2372
+Paper,Point,inland,candidate,self,outside-input,,,,,,unsampled,other-point,,245,achare achbrt bcnwtw berths boywtw bridge bunsta dismar hrbfac notmrk refdmp sistat sistaw termnl topmar trnbsn,2532-2533 2544-2545 2574-2602 2611-2619 2633-2638 2641-2649 2657-2763 2787 2789-2798 2801-2810 2817-2828 2832-2873 3018-3019 3022-3024 3030
+Paper,Point,inland,candidate,self,outside-input,,,CATDIS,,,unsampled,other-point,,1,dismar,2630
+Paper,Point,inland,candidate,self,outside-input,,,CATDIS|hunits,,,unsampled,other-point,,4,dismar,2628-2629 2631-2632
+Paper,Point,inland,candidate,self,outside-input,,,cathaf,,,unsampled,other-point,,6,termnl,2811-2816
+Paper,Point,inland,candidate,self,outside-input,SY:BOYLAT54:missing,SY:BOYLAT54:missing,,,,unsampled,other-point,,2,boywtw,2603-2604
+Paper,Point,inland,candidate,self,outside-input,SY:BOYLAT55:missing,SY:BOYLAT55:missing,,,,unsampled,other-point,,4,boywtw,2605-2606 2609-2610
+Paper,Point,inland,candidate,self,outside-input,SY:BOYLAT56:missing,SY:BOYLAT56:missing,,,,unsampled,other-point,,2,boywtw,2607-2608
+Paper,Point,mariner-overlay,candidate,self,outside-input,,,,,,unsampled,other-point,,34,cursor dnghlt events marfea marnot mnufea plnpos positn refpnt tidcur waypnt,2626 2639-2640 2650-2656 2765-2781 2788 2829-2831 2877-2879
+Paper,Point,mariner-overlay,candidate,self,outside-input,,,,,OWNSHP02,unsampled,other-point,,1,ownshp,2764
+Paper,Point,mariner-overlay,candidate,self,outside-input,,,,,VESSEL01,unsampled,other-point,,1,vessel,2876
+Paper,Point,unresolved,candidate,other,lookup,,,,,,unsampled,other-point,,2,boylat,3006 3038
+Paper,Point,unresolved,candidate,self,lookup,,,,,,unsampled,other-point,,136,ACHPNT ANNOTA BUIREL GENNAV MONUMT TOWERS _RDOCAL _bcngn _boygn _extgn _slgto _texto bcnlat boylat chkpnt cranes curent cursor slcons wtwgag,1715 1999 2294 2453-2468 2470-2478 2480-2496 2534-2543 2546-2573 2620-2625 2627 2782-2786 2799-2800 2880 2971-2979 2982-2986 2989 2992-2998 3004-3005 3007-3009 3012-3017 3026-3027 3039-3040 3043
+Paper,Point,unresolved,candidate,self,lookup,,,,,OBSTRN04,unsampled,other-point,,1,uwtroc,2874
+Paper,Point,unresolved,candidate,self,lookup,SY:BOYSPR02:missing,SY:BOYSPR02:missing,,,,unsampled,other-point,,1,_slgto,2981
+Paper,Point,unresolved,candidate,self,lookup,SY:BOYSPR03:missing,SY:BOYSPR03:missing,,,,unsampled,other-point,,1,_slgto,2980
+Paper,Point,unresolved,candidate,self,lookup,SY:TOWERS74|:missing,,,parenthesis,,unsampled,other-point,,1,TOWERS,2469
+Paper,Point,unresolved,candidate,self,lookup,SY:VEHTRF01:missing,SY:VEHTRF01:missing,,,,unsampled,other-point,,1,vehtrf,2875
+Paper,Point,unresolved,duplicate-match,other,lookup,,,,,,not-selected,,,1,TOWERS,2479
+Plain,Area,auxiliary-catalog,candidate,self,lookup,,,,,,unsampled,other-area,,28,$AREAS $TEXTS,313-340
+Plain,Area,fallback,candidate,self,lookup-fallback,,,,,,unsampled,other-area,,1,######,1
+Plain,Area,geo-meta,candidate,self,depth-coast,,,,,,sampled,depth-fill,,1,DEPARE,41
+Plain,Area,geo-meta,candidate,self,depth-coast,,,,,,sampled,depth-unknown,,1,DEPARE,40
+Plain,Area,geo-meta,candidate,self,hazard,,,,,,partial,wreck-safety,,1,WRECKS,243
+Plain,Area,geo-meta,candidate,self,hazard,,,,,,sampled,wreck-remains,,2,WRECKS,241-242
+Plain,Area,geo-meta,candidate,self,hazard,,,,,,unsampled,other-area,,5,OBSTRN,121 123-124 126 128
+Plain,Area,geo-meta,candidate,self,hazard,SY:FLTHAZ02:missing,,,,,sampled,floating-obstructions,,1,OBSTRN,122
+Plain,Area,geo-meta,candidate,self,hazard,SY:FLTHAZ02:missing,,,,,unsampled,other-area,,2,OBSTRN,125 127
+Plain,Area,geo-meta,candidate,self,land-and-label,,,,,,partial,land-name,,1,LNDARE,3047
+Plain,Area,geo-meta,candidate,self,lookup,,,,,,partial,coverage-boundary,,1,M_COVR,101
+Plain,Area,geo-meta,candidate,self,lookup,,,,,,partial,dredged-area,,1,DRGARE,46
+Plain,Area,geo-meta,candidate,self,lookup,,,,,,partial,reserve-text-synthetic,,1,RESARE,167
+Plain,Area,geo-meta,candidate,self,lookup,,,,,,partial,restricted161,,1,RESARE,168
+Plain,Area,geo-meta,candidate,self,lookup,,,,,,sampled,anchorage197,,1,ACHARE,3045
+Plain,Area,geo-meta,candidate,self,lookup,,,,,,sampled,fairway43,,1,FAIRWY,57
+Plain,Area,geo-meta,candidate,self,lookup,,,,,,sampled,kelp70,,1,WEDKLP,240
+Plain,Area,geo-meta,candidate,self,lookup,,,,,,sampled,unsurveyed,,1,UNSARE,222
+Plain,Area,geo-meta,candidate,self,lookup,,,,,,unsampled,dredging,,1,SWPARE,195
+Plain,Area,geo-meta,candidate,self,lookup,,,,,,unsampled,other-aids,,5,LNDMRK RADRNG,86-89 148
+Plain,Area,geo-meta,candidate,self,lookup,,,,,,unsampled,other-area,,139,ADMARE AIRARE BUAARE BUISGL CANALS CAUSWY CHKPNT CONVYR CONZNE COSARE CRANES CTSARE CUSZNE DAMCON DOCARE DRYDOC DYKCON FLODOC FORSTC FRPARE FSHFAC GATCON GRIDRN HULKES ICEARE LAKARE LNDRGN LOCMAG LOGPON LOKBSN MAGVAR MARCUL M_ACCY M_CSCL M_HOPA M_NPUB M_NSYS M_QUAL M_SDAT M_SREL M_VDAT NEWOBJ OFSPLF OSPARE PILBOP PRDARE PYLONS RAPIDS RCTLPT RIVERS ROADWY RUNWAY SBDARE SEAARE SILTNK SLOGRD SMCFAC SNDWAV SPLARE TIDEWY TS_FEB TS_PAD TS_PNH TS_PRH TS_TIS TUNNEL T_HMON T_NHMN T_TIMS VEGATN WATTUR,5-7 17-25 27-34 36-39 44-45 47 53 62-70 73-74 80-81 84 90-97 100 102-119 129-131 138-147 149-151 169-181 183-193 197 204-213 219-221 223-237 239
+Plain,Area,geo-meta,candidate,self,lookup,,,,,,unsampled,restrictions,,17,ACHARE ACHBRT CBLARE CTNARE DMPGRD EXEZNE FSHGRD FSHZNE ICNARE MIPARE PIPARE PRCARE TESARE,2 4 26 35 42-43 54 71-72 82 98 132-135 137 196
+Plain,Area,geo-meta,candidate,self,lookup,,,,,,unsampled,structures,,16,BERTHS BRIDGE HRBARE HRBFAC MORFAC PONTON SLCONS,9-16 75-79 99 136 182
+Plain,Area,geo-meta,candidate,self,lookup,,,,,,unsampled,traffic,,36,DWRTPT FAIRWY FERYRT ISTZNE RECTRC SUBTLN TSEZNE TSSCRS TSSLPT TSSRON TWRTPT,48-52 55-56 58-61 83 152-164 194 198-200 202-203 214-218
+Plain,Area,geo-meta,candidate,self,lookup,LC:ARCSLN01:missing,,,,,unsampled,traffic,,1,ARCSLN,8
+Plain,Area,geo-meta,candidate,self,lookup,SY:ESSARE01:missing,,,,,unsampled,restrictions,,1,RESARE,165
+Plain,Area,geo-meta,candidate,self,lookup,SY:NEWOBJ01:missing,,,,,unsampled,other-area,,1,NEWOBJ,120
+Plain,Area,geo-meta,candidate,self,lookup,SY:PSSARE01:missing,,,,,unsampled,restrictions,,1,RESARE,166
+Plain,Area,geo-meta,duplicate-match,other,lookup,,,,,,not-selected,,,2,TSSLPT VEGATN,201 238
+Plain,Area,geo-meta,replaced,other,land-and-label,,,,,,not-selected,,,1,LNDARE,85
+Plain,Area,geo-meta,replaced,other,lookup,,,,,,not-selected,,,1,ACHARE,3
+Plain,Area,inland,candidate,self,outside-input,,,,,,unsampled,other-area,,49,achare achbrt berths bridge bunsta feryrt hrbare hrbbsn hrbfac lkbspt lokbsn resare termnl trnbsn,244-251 258 261-273 275-276 280 282-291 298-311
+Plain,Area,inland,candidate,self,outside-input,,,,,DEPARE02,unsampled,other-area,,1,depare,254
+Plain,Area,inland,candidate,self,outside-input,,,CATFRY,,,unsampled,other-area,,1,feryrt,257
+Plain,Area,inland,candidate,self,outside-input,,,cathaf,,,unsampled,other-area,,6,termnl,292-297
+Plain,Area,mariner-overlay,candidate,self,outside-input,,,,,,unsampled,other-area,,3,dnghlt marfea mnufea,255 277-278
+Plain,Area,unresolved,candidate,self,lookup,,,,,,unsampled,other-area,,7,cranes flodoc gatcon hulkes ponton slcons,252-253 259-260 274 279 281
+Plain,Area,unresolved,candidate,self,lookup,,,,,DEPARE02,unsampled,other-area,,1,excnst,256
+Plain,Area,unresolved,candidate,self,lookup,SY:VEHTRF01:missing,SY:VEHTRF01:missing,,,,unsampled,other-area,,1,vehtrf,312
+Simplified,Point,auxiliary-catalog,candidate,self,lookup,,,,,,unsampled,other-point,,89,$CSYMB $TEXTS,1607-1630 1632-1696
+Simplified,Point,auxiliary-catalog,candidate,self,lookup,SY:DANGER53:missing,SY:DANGER53:missing,,,,unsampled,other-point,,1,$CSYMB,1631
+Simplified,Point,fallback,candidate,self,lookup-fallback,,,,,,unsampled,other-point,,1,######,961
+Simplified,Point,geo-meta,candidate,self,depth-coast,,,,,,sampled,sounding,,1,SOUNDG,1260
+Simplified,Point,geo-meta,candidate,self,hazard,,,,,,partial,obstruction-safety,,2,OBSTRN UWTROC,1200 1277
+Simplified,Point,geo-meta,candidate,self,hazard,,,,,,partial,wreck-safety,,1,WRECKS,1299
+Simplified,Point,geo-meta,candidate,self,hazard,,,,,,sampled,wreck-remains,,2,WRECKS,1297-1298
+Simplified,Point,geo-meta,candidate,self,hazard,,,,,,unsampled,other-point,,4,OBSTRN,1192 1194 1196 1198
+Simplified,Point,geo-meta,candidate,self,hazard,SY:FLTHAZ02:missing,,,,,unsampled,other-point,,5,OBSTRN,1191 1193 1195 1197 1199
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,sampled,kelp64,,1,WEDKLP,1296
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,sampled,landmark2,,1,LNDMRK,1173
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,sampled,landmark24,,1,LNDMRK,1140
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,sampled,ordinary-tower,,1,LNDMRK,1169
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,other-aids,,47,DISMAR FOGSIG LITFLT LITVES LNDMRK PILPNT RADRFL RADSTA RDOSTA RETRFL RTPBCN,1110-1111 1113 1133-1134 1137-1139 1141-1168 1170-1172 1174 1203 1222-1224 1234-1235 1238
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,other-point,,133,AIRARE BUAARE BUISGL CGUSTA CHKPNT CRANES CTRPNT CTSARE CURENT DAMCON FORSTC FSHFAC GATCON GRIDRN HULKES LNDELV LNDRGN LOCMAG LOGPON MAGVAR MARCUL NEWOBJ OFSPLF PILBOP PRDARE PYLONS RAPIDS RCTLPT RDOCAL ROADWY RSCSTA RUNWAY SBDARE SEAARE SILTNK SISTAT SISTAW SLOGRD SMCFAC SNDWAV SPLARE SPRING TS_FEB TS_PAD TS_PNH TS_PRH TS_TIS TUNNEL T_HMON T_NHMN T_TIMS VEGATN WATFAL WATTUR,965 1067 1069-1095 1097-1103 1114-1125 1130 1136 1175-1179 1189 1201-1202 1207-1221 1225-1232 1236-1237 1239-1253 1255 1258-1259 1261-1262 1265-1276 1278-1295
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,restrictions,,8,ACHARE ACHBRT CTNARE DMPGRD ICNARE MIPARE PIPARE PRCARE,962-963 1096 1112 1131 1180 1204 1206
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,structures,,14,BERTHS BRIDGE HRBFAC MORFAC PIPSOL SLCONS,1022 1066 1126-1129 1182-1187 1205 1254
+Simplified,Point,geo-meta,candidate,self,lookup,,,,parenthesis,,partial,land-point,,1,LNDARE,1135
+Simplified,Point,geo-meta,candidate,self,lookup,SY:DGPS01DRFSTA01:missing,,,,,unsampled,other-aids,,1,RDOSTA,1233
+Simplified,Point,geo-meta,candidate,self,lookup,SY:NEWOBJ 01:missing,,,,,unsampled,other-point,,1,NEWOBJ,1190
+Simplified,Point,geo-meta,candidate,self,nav,,,,,,sampled,daymark-priority,,1,DAYMAR,1104
+Simplified,Point,geo-meta,candidate,self,nav,,,,,,sampled,lateral-marks,,2,BOYLAT,1043-1044
+Simplified,Point,geo-meta,candidate,self,nav,,,,,,sampled,lights,,1,LIGHTS,1132
+Simplified,Point,geo-meta,candidate,self,nav,,,,,,sampled,topmarks,,3,TOPMAR,1263 3055-3056
+Simplified,Point,geo-meta,candidate,self,nav,,,,,,unsampled,other-point,,103,BCNCAR BCNISD BCNLAT BCNSAW BCNSPP BOYCAR BOYINB BOYISD BOYLAT BOYSAW BOYSPP DAYMAR,966-1021 1023-1042 1045-1065 1105-1109 3057
+Simplified,Point,geometry-review,candidate,self,lookup,,,,,,unsampled,other-point,,3,M_NPUB SLOTOP,1188 1256-1257
+Simplified,Point,inland,candidate,self,outside-input,,,,,,sampled,topmarks,,2,notmrk,1488-1489
+Simplified,Point,inland,candidate,self,outside-input,,,,,,unsampled,other-point,,160,achare achbrt bcnwtw berths boywtw bridge bunsta dismar hrbfac notmrk rdocal refdmp sistat sistaw termnl trnbsn,1300-1301 1330-1331 1385-1386 1388-1393 1406-1410 1413-1421 1429-1487 1490-1529 1552-1553 1555-1564 1567-1576 1583-1594 1599
+Simplified,Point,inland,candidate,self,outside-input,,,,,TOPMARI1,unsampled,other-point,,1,topmar,1598
+Simplified,Point,inland,candidate,self,outside-input,,,CATDIS|hunits,,,unsampled,other-point,,4,dismar,1402-1405
+Simplified,Point,inland,candidate,self,outside-input,,,cathaf,,,unsampled,other-point,,6,termnl,1577-1582
+Simplified,Point,inland,candidate,self,outside-input,SY:BOYLAT52:missing,SY:BOYLAT52:missing,,,,unsampled,other-point,,5,boywtw,1349 1351 1353 1355 1357
+Simplified,Point,inland,candidate,self,outside-input,SY:BOYLAT53:missing,SY:BOYLAT53:missing,,,,unsampled,other-point,,5,boywtw,1348 1350 1352 1354 1356
+Simplified,Point,inland,candidate,self,outside-input,SY:BOYLAT54:missing,SY:BOYLAT54:missing,,,,unsampled,other-point,,2,boywtw,1376-1377
+Simplified,Point,inland,candidate,self,outside-input,SY:BOYLAT55:missing,SY:BOYLAT55:missing,,,,unsampled,other-point,,12,boywtw,1360-1361 1364-1365 1368-1369 1372-1373 1378-1379 1382-1383
+Simplified,Point,inland,candidate,self,outside-input,SY:BOYLAT56:missing,SY:BOYLAT56:missing,,,,unsampled,other-point,,12,boywtw,1358-1359 1362-1363 1366-1367 1370-1371 1374-1375 1380-1381
+Simplified,Point,inland,candidate,self,outside-input,SY:boyspp50:missing,SY:boyspp50:missing,,,,unsampled,other-point,,2,boywtw,1384 1387
+Simplified,Point,inland,candidate,self,outside-input,SY:rdocal02:missing,,,,,unsampled,other-point,,3,rdocal,1548-1550
+Simplified,Point,inland,candidate,self,outside-input,SY:rdocal03:missing,,,,,unsampled,other-point,,1,rdocal,1551
+Simplified,Point,mariner-overlay,candidate,self,outside-input,,,,,,unsampled,other-point,,34,cursor dnghlt events marfea marnot mnufea plnpos positn refpnt tidcur waypnt,1400 1411-1412 1422-1428 1531-1547 1554 1595-1597 1603-1605
+Simplified,Point,mariner-overlay,candidate,self,outside-input,,,,,OWNSHP02,unsampled,other-point,,1,ownshp,1530
+Simplified,Point,mariner-overlay,candidate,self,outside-input,,,,,VESSEL01,unsampled,other-point,,1,vessel,1602
+Simplified,Point,unresolved,candidate,self,lookup,,,,,,unsampled,other-point,,73,ACHPNT ANNOTA BUIREL GENNAV MONUMT TOWERS _bcngn _boygn _extgn _slgto _texto bcnlat boylat chkpnt cranes curent cursor slcons wtwgag,964 1068 1181 1264 1302-1329 1332-1347 1394-1399 1401 1565-1566 1606 1697-1705 1708-1711 2990-2991
+Simplified,Point,unresolved,candidate,self,lookup,,,,,OBSTRN04,unsampled,other-point,,1,uwtroc,1600
+Simplified,Point,unresolved,candidate,self,lookup,SY:BOYSPR02:missing,SY:BOYSPR02:missing,,,,unsampled,other-point,,1,_slgto,1707
+Simplified,Point,unresolved,candidate,self,lookup,SY:BOYSPR03:missing,SY:BOYSPR03:missing,,,,unsampled,other-point,,1,_slgto,1706
+Simplified,Point,unresolved,candidate,self,lookup,SY:VEHTRF01:missing,SY:VEHTRF01:missing,,,,unsampled,other-point,,1,vehtrf,1601
+Symbolized,Area,auxiliary-catalog,candidate,self,lookup,,,,,,unsampled,other-area,,28,$AREAS $TEXTS,660-687
+Symbolized,Area,fallback,candidate,self,lookup-fallback,,,,,,unsampled,other-area,,1,######,341
+Symbolized,Area,geo-meta,candidate,self,depth-coast,,,,,,unsampled,other-area,,2,DEPARE,380-381
+Symbolized,Area,geo-meta,candidate,self,hazard,,,,,,unsampled,other-area,,8,OBSTRN WRECKS,463 465-466 468 470 582-584
+Symbolized,Area,geo-meta,candidate,self,hazard,SY:FLTHAZ02:missing,,,,,unsampled,other-area,,3,OBSTRN,464 467 469
+Symbolized,Area,geo-meta,candidate,self,land-and-label,,,,,,unsampled,other-area,,1,LNDARE,3048
+Symbolized,Area,geo-meta,candidate,self,lookup,,,,,,partial,restricted161,,1,RESARE,509
+Symbolized,Area,geo-meta,candidate,self,lookup,,,,,,sampled,anchorage197,,1,ACHARE,3046
+Symbolized,Area,geo-meta,candidate,self,lookup,,,,,,sampled,fairway43,,1,FAIRWY,397
+Symbolized,Area,geo-meta,candidate,self,lookup,,,,,,sampled,landmark38,,1,LNDMRK,428
+Symbolized,Area,geo-meta,candidate,self,lookup,,,,,,unsampled,dredging,,3,DRGARE SWPARE UNSARE,386 536 563
+Symbolized,Area,geo-meta,candidate,self,lookup,,,,,,unsampled,other-aids,,4,LNDMRK RADRNG,426-427 429 490
+Symbolized,Area,geo-meta,candidate,self,lookup,,,,,,unsampled,other-area,,142,ADMARE AIRARE BUAARE BUISGL CANALS CAUSWY CHKPNT CONVYR CONZNE COSARE CRANES CTSARE CUSZNE DAMCON DOCARE DRYDOC DYKCON FLODOC FORSTC FRPARE FSHFAC GATCON GRIDRN HULKES ICEARE LAKARE LNDRGN LOCMAG LOGPON LOKBSN MAGVAR MARCUL M_ACCY M_COVR M_CSCL M_HOPA M_NPUB M_NSYS M_PROD M_QUAL M_SDAT M_SREL M_VDAT NEWOBJ OFSPLF OSPARE PILBOP PRDARE PYLONS RAPIDS RCTLPT RIVERS ROADWY RUNWAY SBDARE SEAARE SILTNK SLOGRD SMCFAC SNDWAV SPLARE TIDEWY TS_FEB TS_PAD TS_PNH TS_PRH TS_TIS TUNNEL T_HMON T_NHMN T_TIMS VEGATN WATTUR WEDKLP,345-347 357-365 367-374 376-379 384-385 387 393 402-410 413-414 420-421 424 430-437 440-459 461 471-473 480-489 491-493 510-522 524-534 538 545-554 560-562 564-578 580-581
+Symbolized,Area,geo-meta,candidate,self,lookup,,,,,,unsampled,restrictions,,17,ACHARE ACHBRT CBLARE CTNARE DMPGRD EXEZNE FSHGRD FSHZNE ICNARE MIPARE PIPARE PRCARE TESARE,342 344 366 375 382-383 394 411-412 422 438 474-477 479 537
+Symbolized,Area,geo-meta,candidate,self,lookup,,,,,,unsampled,structures,,16,BERTHS BRIDGE HRBARE HRBFAC MORFAC PONTON SLCONS,349-356 415-419 439 478 523
+Symbolized,Area,geo-meta,candidate,self,lookup,,,,,,unsampled,traffic,,36,DWRTPT FAIRWY FERYRT ISTZNE RECTRC SUBTLN TSEZNE TSSCRS TSSLPT TSSRON TWRTPT,388-392 395-396 398-401 423 494-506 535 539-541 543-544 555-559
+Symbolized,Area,geo-meta,candidate,self,lookup,LC:ARCSLN01:missing,,,,,unsampled,traffic,,1,ARCSLN,348
+Symbolized,Area,geo-meta,candidate,self,lookup,SY:ESSARE01:missing,,,,,partial,sensitive-areas,,1,RESARE,507
+Symbolized,Area,geo-meta,candidate,self,lookup,SY:NEWOBJ01:missing,,,,,unsampled,other-area,,1,NEWOBJ,462
+Symbolized,Area,geo-meta,candidate,self,lookup,SY:PSSARE01:missing,,,,,partial,sensitive-areas,,1,RESARE,508
+Symbolized,Area,geo-meta,duplicate-match,other,lookup,,,,,,not-selected,,,2,TSSLPT VEGATN,542 579
+Symbolized,Area,geo-meta,replaced,other,land-and-label,,,,,,not-selected,,,1,LNDARE,425
+Symbolized,Area,geo-meta,replaced,other,lookup,,,,,,not-selected,,,1,ACHARE,343
+Symbolized,Area,inland,candidate,self,outside-input,,,,,,unsampled,other-area,,49,achare achbrt berths bridge bunsta feryrt hrbare hrbbsn hrbfac lkbspt lokbsn resare termnl trnbsn,585-587 594-598 605 608-620 622-623 627 629-638 645-658
+Symbolized,Area,inland,candidate,self,outside-input,,,,,DEPARE02,unsampled,other-area,,1,depare,601
+Symbolized,Area,inland,candidate,self,outside-input,,,CATBRG,,,unsampled,other-area,,6,bridge,588-593
+Symbolized,Area,inland,candidate,self,outside-input,,,CATFRY,,,unsampled,other-area,,1,feryrt,604
+Symbolized,Area,inland,candidate,self,outside-input,,,cathaf,,,unsampled,other-area,,6,termnl,639-644
+Symbolized,Area,mariner-overlay,candidate,self,outside-input,,,,,,unsampled,other-area,,3,dnghlt marfea mnufea,602 624-625
+Symbolized,Area,unresolved,candidate,self,lookup,,,,,,unsampled,other-area,,8,NATARE cranes flodoc gatcon hulkes ponton slcons,460 599-600 606-607 621 626 628
+Symbolized,Area,unresolved,candidate,self,lookup,,,,,DEPARE02,unsampled,other-area,,1,excnst,603
+Symbolized,Area,unresolved,candidate,self,lookup,SY:VEHTRF01:missing,SY:VEHTRF01:missing,,,,unsampled,other-area,,1,vehtrf,659

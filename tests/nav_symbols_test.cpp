@@ -1,11 +1,17 @@
 // 对照真实灯质、三套色表和已知标位，检查符号以及共享的点击轮廓。
 #include "../sdk/qt/nav_symbols.h"
+#include "../sdk/qt/nav_parts.h"
+#include <enc/day_chart.h>
 #include <enc/feature_info.h>
 #include <enc/qt/nav_text.h>
 
 #include <QImage>
+#include <QDir>
 #include <QPainter>
+#include <QSet>
 #include <QtTest>
+#include <algorithm>
+#include <cmath>
 
 namespace {
 // 在固定像素密度下绘制已编译符号；中心点是 S-57 原始标位。
@@ -26,6 +32,13 @@ bool containsInk(const QImage& image, const QRect& region, QColor expected)
             if (image.pixelColor(x, y) == expected)
                 return true;
     return false;
+}
+
+// 半透明灯芒的 HPGL ST2 在透明画布上覆盖一半，容许 ARGB 预乘取整。
+bool halfInk(QColor actual, QColor expected)
+{
+    return std::abs(actual.alpha() - 128) <= 1 && std::abs(actual.red() - expected.red()) <= 2 &&
+           std::abs(actual.green() - expected.green()) <= 2 && std::abs(actual.blue() - expected.blue()) <= 2;
 }
 }
 
@@ -82,7 +95,7 @@ private slots:
             const auto lightImage = render(light, sample.scheme, 192);
             QCOMPARE(buoyImage.pixelColor(84, 81), sample.red);
             QCOMPARE(buoyImage.pixelColor(88, 81), QColor(7, 7, 7)); // 始终使用 OUTLW。
-            QCOMPARE(lightImage.pixelColor(100, 105), sample.red);
+            QVERIFY(halfInk(lightImage.pixelColor(100,105),sample.red));
             QVERIFY(containsInk(buoyImage, QRect(0, 35, 64, 30), sample.text));
             QVERIFY(containsInk(lightImage, QRect(115, 83, 100, 30), sample.text));
         }
@@ -97,7 +110,7 @@ private slots:
         QCOMPARE(enc::qt::lightDescription(f), QString("Fl R 4s"));
         QCOMPARE(enc::qt::compileNavSymbol(f).label, enc::qt::lightDescription(f));
         const auto flare = render(enc::qt::compileNavSymbol(f));
-        QCOMPARE(flare.pixelColor(90, 95), QColor(241, 84, 105));
+        QVERIFY(halfInk(flare.pixelColor(90,95),QColor(241,84,105)));
         f.attributes = {{"LITCHR", "4"}, {"COLOUR", "4"}, {"SIGPER", "1"}};
         QCOMPARE(enc::qt::lightDescription(f), QString("Q G 1s"));
         f.attributes = {{"LITCHR", "12"}, {"COLOUR", "1"}, {"SIGGRP", "(A)"}, {"SIGPER", "8"}};
@@ -114,11 +127,12 @@ private slots:
     {
         enc::FeatureInfo f{"LIGHTS", "", 1, {{"SECTR1", "350"}, {"SECTR2", "20"}, {"COLOUR", "4"}}};
         const auto sector = enc::qt::compileNavSymbol(f);
-        QVERIFY(enc::qt::hitNavSymbol(sector, {0, 38}, 96, 0.6));
-        QVERIFY(!enc::qt::hitNavSymbol(sector, {0, -38}, 96, 0.6));
+        QVERIFY(enc::qt::hitNavSymbol(sector, {0, 76}, 96, 0.6));
+        QVERIFY(!enc::qt::hitNavSymbol(sector, {0, -76}, 96, 0.6));
         f.attributes = {{"SECTR1", "268.7"}, {"SECTR2", "269.4"}, {"COLOUR", "1,4"}, {"LITCHR", "28"}};
         const auto narrow = enc::qt::compileNavSymbol(f);
-        QCOMPARE(narrow.label, QStringLiteral("Al WG 268.7°–269.4°"));
+        QCOMPARE(narrow.label, QStringLiteral("Al WG"));
+        QCOMPARE(enc::qt::lightDescription(f),QStringLiteral("Al WG 268.7°–269.4°"));
         QVERIFY(enc::qt::hitNavSymbol(narrow, {0, -38}, 96, 0.6));
         f = {"TOPMAR", "", 578, {{"TOPSHP", "3"}, {"COLOUR", "3"}}};
         const auto ordinary = enc::qt::compileNavSymbol(f);
@@ -133,6 +147,83 @@ private slots:
         const auto down = enc::qt::compileNavSymbol(f);
         QVERIFY(enc::qt::hitNavSymbol(down, {4, -26}, 96, 0.6));
         QVERIFY(!enc::qt::hitNavSymbol(down, {4, -18}, 96, 0.6));
+    }
+
+    // 三张 §3.1 官方源图中只有标准页含 LIGHTS；对每条记录检查图形、扇区、灯质。
+    void s64Lights()
+    {
+        const QDir root(qEnvironmentVariable("ENC_S64_DISPLAY_DIR",QStringLiteral(ENC_S64_DEFAULT_DIR)));
+        if (!root.exists() && !qEnvironmentVariableIsSet("ENC_S64_DISPLAY_DIR") &&
+            qEnvironmentVariableIntValue("ENC_REQUIRE_REFERENCE_PORTRAYAL") != 1)
+            QSKIP("Set ENC_S64_DISPLAY_DIR to the S-64 3.1 ENC Display directory.");
+        for (const char* name : {"Base/ENC_ROOT/AA5DBASE.000","Other/ENC_ROOT/AA5OTHER.000",
+                                 "Standard/ENC_ROOT/AA5STNDR.000"}) {
+            const auto file = root.filePath(name);
+            const auto chart = enc::readDayChart(std::filesystem::u8path(file.toUtf8().toStdString()));
+            QVERIFY2(chart.error.empty(),chart.error.c_str());
+            QSet<int> ids;
+            for (const auto& point : chart.navPoints) {
+                const auto& object = chart.objects.at(point.objectIndex);
+                if (object.objectClass != "LIGHTS") continue;
+                ids.insert(object.recordId);
+                const auto light = enc::qt::compileNavSymbol(object);
+                const auto mapImage = render(light);
+                if (object.recordId == 1 || object.recordId == 118) {
+                    QVERIFY(halfInk(mapImage.pixelColor(90,95),
+                                    object.recordId == 1 ? QColor(244,218,72) : QColor(197,69,195)));
+                } else if (object.recordId == 27) {
+                    QVERIFY(std::abs(point.position.lon - 10.1509944) < 1e-7);
+                    QVERIFY(std::abs(point.position.lat - 10.1443706) < 1e-7);
+                    QVERIFY(containsInk(mapImage,QRect(127,132,12,12),QColor(244,218,72)));
+                    QCOMPARE(enc::qt::nav::lightChartText(object),QString("Fl(2) W 5s"));
+                    QVERIFY(std::any_of(light.parts.begin(),light.parts.end(),[](const auto& p) {
+                        return p.textGroup == 23;
+                    }));
+                }
+            }
+            if (QString::fromLatin1(name).startsWith("Standard")) QCOMPARE(ids,(QSet<int>{1,27,118}));
+            else QVERIFY(ids.empty());
+        }
+    }
+
+    // 同位灯只移动指定颜色；同时验证相交、仅切触和跨真北的扇区。
+    void combinedLights()
+    {
+        enc::FeatureInfo f{"LIGHTS","",1,{{"COLOUR","11"}}};
+        const auto yellow = enc::qt::compileNavSymbol(f,0,true);
+        const auto yellowImage = render(yellow);
+        QVERIFY(halfInk(yellowImage.pixelColor(90,75),QColor(244,218,72)));
+        f.attributes = {{"COLOUR","5,6"}};
+        QVERIFY(halfInk(render(enc::qt::compileNavSymbol(f,0,true)).pixelColor(90,75),QColor(244,218,72)));
+        f.attributes = {{"COLOUR","3"}};
+        const auto redImage = render(enc::qt::compileNavSymbol(f,1,true));
+        QVERIFY(halfInk(redImage.pixelColor(90,95),QColor(241,84,105)));
+        f.attributes = {{"COLOUR","1,6"}};
+        QVERIFY(halfInk(render(enc::qt::compileNavSymbol(f)).pixelColor(90,95),QColor(197,69,195)));
+        f.attributes = {{"SECTR1","350"},{"SECTR2","20"},{"COLOUR","3"}};
+        auto other = f;
+        other.attributes = {{"SECTR1","310"},{"SECTR2","30"}};
+        QVERIFY(enc::qt::nav::extendSectorArc(f,other));
+        QVERIFY(!enc::qt::nav::extendSectorArc(other,f));
+        other.attributes = {{"SECTR1","20"},{"SECTR2","80"}};
+        QVERIFY(!enc::qt::nav::extendSectorArc(f,other));
+        const auto extended = enc::qt::compileNavSymbol(f,0,true,true);
+        QVERIFY(enc::qt::hitNavSymbol(extended,{0,94.5},96,.3));
+        QVERIFY(!enc::qt::hitNavSymbol(extended,{0,75.6},96,.3));
+        f.attributes.emplace_back("LITVIS","7");
+        const auto obscured = enc::qt::compileNavSymbol(f);
+        int dark = 0, blank = 0;
+        for (int angle = 173; angle < 198; ++angle) {
+            const double r = 20. * 96. / 25.4, a = angle * std::acos(-1.) / 180.;
+            const bool on = enc::qt::hitNavSymbol(obscured,{r*std::sin(a),-r*std::cos(a)},96,0);
+            on ? ++dark : ++blank;
+        }
+        QVERIFY(dark >= 4 && blank >= 2);
+        f.attributes = {{"CATLIT","1"},{"ORIENT","7"},{"LITCHR","2"},{"COLOUR","4"},
+                        {"SIGPER","2.34"},{"HEIGHT","7"},{"VALNMR","12"},{"STATUS","7,8"}};
+        QCOMPARE(enc::qt::nav::lightChartText(f),QString("Dir Fl G 2.3s7m12M temp priv 007 deg"));
+        f.attributes = {{"LITCHR","19"},{"SIGGRP","(2)"},{"COLOUR","4"}};
+        QCOMPARE(enc::qt::nav::lightChartText(f),QString("AlFl(2) G"));
     }
 };
 

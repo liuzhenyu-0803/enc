@@ -217,24 +217,28 @@ void addDaymark(NavSymbol& s, int shape)
 }
 
 // 编译真实 OBJNAM 或灯质的字形轮廓；后台线程无须创建窗口或像素位图。
-void addLabel(NavSymbol& s, const QString& text, QPointF baseline, bool alignRight = false)
+double addLabel(NavSymbol& s, const QString& text, QPointF baseline, bool alignRight = false, int group = 21)
 {
-    s.label = text;
+    if (!text.isEmpty())
+        s.label += (s.label.isEmpty() ? QString() : QStringLiteral(" ")) + text;
     if (text.isEmpty() || !qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
-        return;
+        return 0;
     QFont font(QStringLiteral("Sans Serif"));
     font.setPixelSize(12);
     QPainterPath label;
     label.addText({}, font, text);
+    if (label.isEmpty()) return 0;
     if (alignRight)
         baseline.rx() -= label.boundingRect().right();
     label.translate(baseline);
     fill(s, label, ChartColor::CHBLK);
+    s.parts.back().textGroup = group;
+    return label.boundingRect().width() + 4;
 }
 }
 
 namespace enc::qt {
-NavSymbol compileNavSymbol(const FeatureInfo& f, int lightIndex)
+NavSymbol compileNavSymbol(const FeatureInfo& f, int lightIndex, bool colocatedLights, bool extendedArc)
 {
     using namespace nav;
     NavSymbol symbol;
@@ -243,10 +247,13 @@ NavSymbol compileNavSymbol(const FeatureInfo& f, int lightIndex)
     const QString name = QString::fromStdString(f.name);
     if (f.objectClass == "LIGHTS") {
         symbol.priority = 8;
-        addLight(symbol, f, lightIndex);
-        const auto text = lightDescription(f);
-        addLabel(symbol, name.isEmpty() ? text : (text.isEmpty() ? name : name + " " + text),
-                 {17, 13.0 + 15 * lightIndex});
+        addLight(symbol, f, lightIndex, colocatedLights, extendedArc);
+        const auto text = nav::lightChartText(f);
+        const double y = 13.0 + 15 * lightIndex;
+        if (lightIndex >= 0) {
+            const double width = addLabel(symbol, name, {17, y});
+            addLabel(symbol, text, {17 + width, y}, false, 23);
+        }
     } else if (f.objectClass == "TOPMAR") {
         const int shape = attribute(f, "TOPSHP").toInt();
         if (shape == 15 || shape == 16) {
@@ -283,7 +290,8 @@ NavSymbol compileNavSymbol(const FeatureInfo& f, int lightIndex)
     return symbol;
 }
 
-void drawNavSymbol(QPainter& painter, const NavSymbol& symbol, QPointF anchor, double dpi, ColorScheme scheme)
+void drawNavSymbol(QPainter& painter, const NavSymbol& symbol, QPointF anchor, double dpi, ColorScheme scheme,
+                   const std::set<int>* groups)
 {
     if (symbol.parts.empty() || dpi <= 0)
         return;
@@ -291,12 +299,16 @@ void drawNavSymbol(QPainter& painter, const NavSymbol& symbol, QPointF anchor, d
     painter.translate(anchor);
     painter.scale(dpi / 96., dpi / 96.);
     painter.setRenderHint(QPainter::Antialiasing);
-    for (const auto& part : symbol.parts)
-        painter.fillPath(part.shape, chartColor(scheme, part.color));
+    for (const auto& part : symbol.parts) {
+        if (!part.visible(groups)) continue;
+        auto color = chartColor(scheme, part.color);
+        color.setAlphaF((4 - part.transparency) / 4.);
+        painter.fillPath(part.shape, color);
+    }
     painter.restore();
 }
 
-bool hitNavSymbol(const NavSymbol& symbol, QPointF offset, double dpi, double tolerancePx)
+bool hitNavSymbol(const NavSymbol& symbol, QPointF offset, double dpi, double tolerancePx, const std::set<int>* groups)
 {
     if (symbol.parts.empty() || dpi <= 0)
         return false;
@@ -311,6 +323,7 @@ bool hitNavSymbol(const NavSymbol& symbol, QPointF offset, double dpi, double to
     if (tolerance > 0)
         probe.addEllipse(p, tolerance, tolerance);
     for (const auto& part : symbol.parts) {
+        if (!part.visible(groups)) continue;
         if (part.shape.contains(p) || (tolerance > 0 && part.shape.intersects(probe)))
             return true;
     }

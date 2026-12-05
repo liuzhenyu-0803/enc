@@ -3,8 +3,10 @@
 #include <enc/qt/chart_quilt.h>
 #include <enc/qt/map_view.h>
 #include "../sdk/qt/day_portrayal.h"
+#include "../sdk/qt/coverage_portrayal.h"
 
 #include <QtTest>
+#include <QPainter>
 #include <QWheelEvent>
 #include <cmath>
 
@@ -63,6 +65,131 @@ class ChartQuiltTest : public QObject {
     Q_OBJECT
 
 private slots:
+    // 同用途接边、点接触和相机裁切边没有用途分界；粗图在两倍阈值起单侧绘图案。
+    void scaleBoundariesAndOverscale()
+    {
+        const DayPortrayal chart(DayChart{},0);
+        const auto mask = [](QRectF box) { QPainterPath path; path.addRect(box); return path; };
+        const auto a = mask({0,0,100,100}), b = mask({100,0,100,100});
+        auto sources = std::vector<CoverageSource>{{0,24000,5,a,&chart},{1,12000,5,b,&chart}};
+        QVERIFY(CoveragePortrayal(sources).boundary(0).isEmpty());
+        sources[0].usage = 3;
+        const CoveragePortrayal coverage(sources);
+        QCOMPARE(coverage.boundary(0).length(),100.);
+        QCOMPARE(coverage.boundary(1).length(),100.);
+        QCOMPARE(coverage.boundary(0).boundingRect(),QRectF(100,0,0,100));
+        QCOMPARE(coverage.finestScale(QRectF(0,0,200,100)),12000);
+        QCOMPARE(coverage.finestScale(QRectF(5,5,40,40)),24000);
+        const auto frame = [&](double scale, int finest, int cell) {
+            QImage image(200,100,QImage::Format_RGB32);
+            image.fill(Qt::white);
+            QPainter painter(&image);
+            coverage.draw(painter,cell,QTransform{},image.rect(),scale,finest,96,ColorScheme::Day);
+            return image;
+        };
+        QImage white(80,80,QImage::Format_RGB32);
+        white.fill(Qt::white);
+        const QRect coarse(10,10,80,80), fine(110,10,80,80);
+        const auto threshold = frame(12000,12000,0);
+        QVERIFY(threshold.copy(coarse) != white);
+        // 图示附册的重复宽 9 mm，在 96 DPI 上为 34.02 逻辑像素。
+        std::vector<int> stripes;
+        bool previous = false;
+        for (int x=1;x<98;++x) {
+            bool painted = false;
+            for (int y=10;y<90 && !painted;++y) painted = threshold.pixel(x,y) != qRgb(255,255,255);
+            if (painted && !previous) stripes.push_back(x);
+            previous = painted;
+        }
+        QVERIFY(stripes.size() >= 2);
+        QVERIFY(std::abs(stripes.back() - stripes[stripes.size()-2] - 34) <= 1);
+        QCOMPARE(frame(12001,12000,0).copy(coarse),white);
+        QCOMPARE(frame(3000,24000,0).copy(coarse),white);
+        QCOMPARE(frame(3000,12000,1).copy(fine),white);
+        sources[1].mask = mask({100,100,100,100});
+        QVERIFY(CoveragePortrayal(sources).boundary(0).isEmpty());
+
+        // 仅在粗图附近移动相机时，缓存中的真实边不能在屏幕边缘重新生成。
+        QImage image(70,80,QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        coverage.draw(painter,0,QTransform::fromTranslate(-10,-10),image.rect(),12000,24000,96,ColorScheme::Day);
+        painter.end();
+        QCOMPARE(image.pixelColor(0,0),QColor(Qt::white));
+        QCOMPARE(image.pixelColor(69,40),QColor(Qt::white));
+    }
+
+    // 基本显示中的无覆盖底色与纹理，以及主动放大时独立的倍率注记。
+    void noDataAndScaleIndication()
+    {
+        QImage image(200,120,QImage::Format_RGB32);
+        QPainter painter(&image);
+        CoveragePortrayal::noData(painter,image.rect(),96,ColorScheme::Day);
+        painter.end();
+        int fill = 0;
+        for (int y=0;y<image.height();++y)
+            for (int x=0;x<image.width();++x) fill += image.pixel(x,y) == qRgb(163,180,183);
+        QVERIFY(fill > 1000 && fill < image.width()*image.height());
+        const auto original = image.copy();
+        painter.begin(&image);
+        CoveragePortrayal::indication(painter,image.rect(),12000,12000,ColorScheme::Day);
+        painter.end();
+        QCOMPARE(original,image);
+        painter.begin(&image);
+        CoveragePortrayal::indication(painter,image.rect(),9000,12000,ColorScheme::Day);
+        painter.end();
+        QVERIFY(original != image);
+    }
+
+    // M_CSCL 使用独立 CSCALE 参与局部倍率，跨日期线也应找到与之对齐的源覆盖。
+    void localCompilationScale()
+    {
+        DayChart data;
+        data.objects.push_back({"M_CSCL","",5,{{"CSCALE","3000"}}});
+        ChartGeometry inset;
+        inset.objectIndex = 0;
+        inset.primitive = 3;
+        inset.areas.push_back(rectangle(179.5,-179.5,-.5,.5));
+        data.lookupFeatures.push_back(inset);
+        const DayPortrayal layer(data,180);
+        QCOMPARE(layer.scaleOverrides().size(),size_t(1));
+        for (double x : {180.,-180.}) {
+            QPainterPath mask;
+            mask.addRect(x-2,-2,4,4);
+            const CoveragePortrayal coverage({{0,24000,5,mask,&layer}});
+            QCOMPARE(coverage.finestScale(QRectF(x-.1,-.1,.2,.2)),3000);
+            QCOMPARE(coverage.finestScale(QRectF(x+1,1,.2,.2)),24000);
+            QVERIFY(coverage.boundary(0).isEmpty()); // 用途仍相同。
+        }
+    }
+
+    // 巴尔的摩两张 1:12000 港图在同用途共边不画线，北侧转入 1:180000 沿岸图才画。
+    void baltimoreScaleBoundary()
+    {
+        const auto catalog = readCatalog(std::filesystem::u8path(ENC_QUILT_FIXTURE_DIR));
+        QCOMPARE(catalog.cells.size(),size_t(3));
+        ChartQuilt quilt(catalog);
+        const auto plan = quilt.plan({QRectF(-76.581,-39.230,.012,.014),12000,24000});
+        QCOMPARE(plan.visible.size(),size_t(3));
+        std::vector<std::shared_ptr<const DayPortrayal>> charts;
+        std::vector<CoverageSource> sources;
+        for (const auto& patch : plan.visible) {
+            const auto& cell = catalog.cells.at(patch.index);
+            const auto data = readDayChart(cell);
+            QVERIFY2(data.error.empty(),data.error.c_str());
+            charts.emplace_back(std::make_shared<DayPortrayal>(data,quilt.referenceLongitude(patch.index)));
+            sources.push_back({patch.index,cell.scale,cell.usage,patch.mask,charts.back().get()});
+        }
+        const CoveragePortrayal coverage(sources);
+        for (const auto& source : sources) {
+            const auto& border = coverage.boundary(source.index);
+            QVERIFY(!border.isEmpty());
+            QVERIFY(std::abs(border.boundingRect().top()+39.225) < .000001);
+            QVERIFY(std::abs(border.boundingRect().bottom()+39.225) < .000001);
+        }
+        QCOMPARE(coverage.finestScale(QRectF(-76.576,-39.223,.001,.001)),12000);
+        QCOMPARE(coverage.finestScale(QRectF(-76.576,-39.228,.001,.001)),180000);
+    }
     // 海岸图、港图和相邻港图依次接管。孔洞、错误图幅和细图独占区均有明确归属。
     void purposeScaleAndNoData()
     {

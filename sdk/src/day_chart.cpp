@@ -4,6 +4,9 @@
 #include "feature_reader.h"
 #include "s57_reader.h"
 #include "hazard_reader.h"
+#include "lookup_reader.h"
+#include "seabed_edges.h"
+#include <set>
 
 #include <cmath>
 #include <unordered_map>
@@ -146,11 +149,12 @@ void readEdgeTopology(GDALDataset& dataset, std::unordered_map<int, Edge>& edges
 
 // 连接节点既可作为空间边端点，也可被独立的点状碍航物引用；只遍历该图层一次。
 void readConnectedNodes(GDALDataset& dataset, std::unordered_map<int, std::optional<GeoPoint>>& nodes,
-                        s57::HazardReader& hazards, const CancelCheck& cancelled)
+                        s57::HazardReader& hazards, s57::LookupReader& lookup, const CancelCheck& cancelled)
 {
     visitLayer(dataset, "ConnectedNode", cancelled, [&](const OGRFeature& feature) {
         const int id = feature.GetFieldAsInteger("RCID");
         hazards.setPointQuality(s57::PointNode::Connected, id, feature.GetFieldAsInteger("QUAPOS"));
+        lookup.attachNode(120, id, feature.GetFieldAsInteger("QUAPOS"));
         auto it = nodes.find(id);
         if (it == nodes.end())
             return;
@@ -203,7 +207,7 @@ void appendLinkedLine(const LinkedLine& source, const std::unordered_map<int, Ed
 
 // 每个要素图层只遍历一次。DEPARE 可按面或线编码，线状记录参与等深线绘制。
 void readAreasAndLines(GDALDataset& dataset, DayChart& result, s57::HazardReader& hazards,
-                       const CancelCheck& cancelled)
+                       s57::LookupReader& lookup, const CancelCheck& cancelled)
 {
     std::unordered_map<int, Edge> edges;
     std::vector<LinkedLine> lines;
@@ -217,16 +221,24 @@ void readAreasAndLines(GDALDataset& dataset, DayChart& result, s57::HazardReader
         else
             appendArea(feature, DayObject::DepthArea, result);
     });
-    if (!result.wrecks.empty() || !result.obstructions.empty()) {
-        for (const char* layer : {"DRGARE", "UNSARE"}) {
-            visitLayer(dataset, layer, cancelled, [&](const OGRFeature& feature) {
-                if (feature.GetFieldAsInteger("PRIM") == 3)
-                    hazards.associate(feature);
-            });
-        }
+    for (const char* layer : {"DRGARE", "UNSARE"}) {
+        visitLayer(dataset, layer, cancelled, [&](const OGRFeature& feature) {
+            if (feature.GetFieldAsInteger("PRIM") == 3)
+                hazards.associate(feature);
+            lookup.append(feature);
+        });
     }
     visitLayer(dataset, "LNDARE", cancelled, [&](const OGRFeature& feature) {
+        if (feature.GetFieldAsInteger("PRIM") != 3) {
+            lookup.append(feature);
+            return;
+        }
+        const auto count = result.features.size();
         appendArea(feature, DayObject::LandArea, result);
+        if (result.features.size() == count) return;
+        const int index = result.features.back().objectIndex;
+        if (!result.objects[index].name.empty())
+            lookup.append(feature, index);
     });
     visitLayer(dataset, "COALNE", cancelled, [&](const OGRFeature& feature) {
         lines.push_back(readLinkedLine(feature, DayObject::Coastline, edges, result));
@@ -235,11 +247,15 @@ void readAreasAndLines(GDALDataset& dataset, DayChart& result, s57::HazardReader
         lines.push_back(readLinkedLine(feature, DayObject::DepthContour, edges, result));
     });
     std::unordered_map<int, std::optional<GeoPoint>> nodes;
+    for (const auto& entry : lookup.edges)
+        edges.try_emplace(entry.first);
     if (!edges.empty())
         readEdgeTopology(dataset, edges, nodes, cancelled);
-    if (!nodes.empty() || hazards.hasPendingPoints(s57::PointNode::Connected))
-        readConnectedNodes(dataset, nodes, hazards, cancelled);
-    for (const auto& entry : hazards.edgeRefs) {
+    if (!nodes.empty() || hazards.hasPendingPoints(s57::PointNode::Connected) || lookup.needsNodes(120))
+        readConnectedNodes(dataset, nodes, hazards, lookup, cancelled);
+    for (const auto& entry : edges) {
+        if (!hazards.edgeRefs.count(entry.first) && !lookup.edges.count(entry.first))
+            continue;
         if (cancelled && cancelled())
             throw Cancelled{};
         const auto& edge = edges.at(entry.first);
@@ -249,7 +265,9 @@ void readAreasAndLines(GDALDataset& dataset, DayChart& result, s57::HazardReader
         Ring points{*nodes.at(edge.firstNode)};
         points.insert(points.end(), edge.interior.begin(), edge.interior.end());
         points.push_back(*nodes.at(edge.lastNode));
-        hazards.appendEdge(entry.first, points, edge.quality);
+        if (hazards.edgeRefs.count(entry.first))
+            hazards.appendEdge(entry.first, points, edge.quality);
+        lookup.attachEdge(entry.first, points, edge.quality);
     }
     for (const auto& line : lines) {
         if (cancelled && cancelled())
@@ -268,7 +286,7 @@ void appendSoundingPoint(const OGRPoint& point, SoundingGroup& group)
 
 // 点质量附在空间记录上；测量方法、状态、最小显示比例尺附在 SOUNDG 要素上。
 void readSoundings(GDALDataset& dataset, DayChart& result, s57::HazardReader& hazards,
-                   const CancelCheck& cancelled)
+                   s57::LookupReader& lookup, const CancelCheck& cancelled)
 {
     std::unordered_map<int, std::vector<std::size_t>> groupsByNode;
     visitLayer(dataset, "SOUNDG", cancelled, [&](const OGRFeature& feature) {
@@ -295,11 +313,12 @@ void readSoundings(GDALDataset& dataset, DayChart& result, s57::HazardReader& ha
             group.scaleMinimum = feature.GetFieldAsInteger("SCAMIN");
         }
     });
-    if (groupsByNode.empty() && !hazards.hasPendingPoints(s57::PointNode::Isolated))
+    if (groupsByNode.empty() && !hazards.hasPendingPoints(s57::PointNode::Isolated) && !lookup.needsNodes(110))
         return;
     visitLayer(dataset, "IsolatedNode", cancelled, [&](const OGRFeature& feature) {
         const int id = feature.GetFieldAsInteger("RCID");
         hazards.setPointQuality(s57::PointNode::Isolated, id, feature.GetFieldAsInteger("QUAPOS"));
+        lookup.attachNode(110, id, feature.GetFieldAsInteger("QUAPOS"));
         const auto found = groupsByNode.find(id);
         if (found == groupsByNode.end())
             return;
@@ -360,8 +379,20 @@ DayChart readChart(const std::filesystem::path& file, const Cell* indexed, const
             });
         }
         hazards.index();
-        readAreasAndLines(*dataset, result, hazards, cancelled);
-        readSoundings(*dataset, result, hazards, cancelled);
+        s57::LookupReader lookup(result);
+        static const std::set<std::string_view> dedicated{
+            "WRECKS","OBSTRN","UWTROC","DEPARE","DEPCNT","DRGARE","UNSARE","LNDARE","COALNE","SOUNDG",
+            "BOYCAR","BOYINB","BOYISD","BOYLAT","BOYSAW","BOYSPP","BCNCAR","BCNISD","BCNLAT","BCNSAW",
+            "BCNSPP","LIGHTS","TOPMAR","DAYMAR"};
+        // PRIM 与 OBJL 将海图要素和节点、边、集合元数据区分开。
+        for (int i = 0; i < dataset->GetLayerCount(); ++i) {
+            auto* layer = dataset->GetLayer(i);
+            const char* name = layer->GetName();
+            if (!dedicated.count(name) && layer->GetLayerDefn()->GetFieldIndex("OBJL") >= 0)
+                visitLayer(*dataset, name, cancelled, [&](const OGRFeature& f) { lookup.append(f); });
+        }
+        readAreasAndLines(*dataset, result, hazards, lookup, cancelled);
+        readSoundings(*dataset, result, hazards, lookup, cancelled);
         hazards.discardMaskedLines();
         // 浮标、立标及其附属灯光、顶标分别登记，可在一个位置核对多个不同要素。
         for (const char* layer : {"BOYCAR", "BOYINB", "BOYISD", "BOYLAT", "BOYSAW", "BOYSPP",
@@ -371,6 +402,8 @@ DayChart readChart(const std::filesystem::path& file, const Cell* indexed, const
                 s57::appendNavPoint(feature, result);
             });
         }
+        result.seabedEdges = s57::readSeabedEdges(*dataset, result.objects, cancelled);
+        if (cancelled && cancelled()) throw Cancelled{};
         return result;
     } catch (const Cancelled&) {
         return {};

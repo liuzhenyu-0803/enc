@@ -4,6 +4,7 @@
 #include "day_portrayal.h"
 #include "chart_palette.h"
 #include "geo_path.h"
+#include "coverage_portrayal.h"
 
 #include <QApplication>
 #include <QMouseEvent>
@@ -107,14 +108,18 @@ MapView::~MapView() = default;
 void MapView::setDayChart(int cellIndex, const enc::DayChart* chart)
 {
     dayChart_.reset();
+    coveragePortrayal_.reset();
     dayIndex_ = -1;
     layers_.clear();
     quiltFrame_ = false;
-    if (chart && quilt_ && cellIndex >= 0 && static_cast<std::size_t>(cellIndex) < quilt_->paths().size()
+    if (chart && lookupEngine().ready() && quilt_ && cellIndex >= 0 && static_cast<std::size_t>(cellIndex) < quilt_->paths().size()
         && !quilt_->paths()[cellIndex].isEmpty()) {
         const double longitude = quilt_->referenceLongitude(cellIndex);
         dayChart_ = std::make_unique<DayPortrayal>(*chart, longitude);
         dayIndex_ = cellIndex;
+        coveragePortrayal_ = std::make_unique<CoveragePortrayal>(std::vector<CoverageSource>{
+            {cellIndex,quilt_->compilationScale(cellIndex),quilt_->usage(cellIndex),
+             quilt_->paths()[cellIndex],dayChart_.get()}});
     }
     emit depthDisplayChanged();
     update();
@@ -145,6 +150,16 @@ void MapView::setQuiltFrame(std::vector<QuiltLayer> layers)
     dayChart_.reset();
     dayIndex_ = -1;
     layers_ = std::move(layers);
+    std::vector<CoverageSource> sources;
+    if (quilt_) {
+        for (const auto& layer : layers_) {
+            const auto index = layer.patch.index;
+            if (!layer.portrayal || index < 0 || size_t(index) >= quilt_->paths().size()) continue;
+            sources.push_back({index,quilt_->compilationScale(index),quilt_->usage(index),
+                               layer.patch.mask,layer.portrayal.get()});
+        }
+    }
+    coveragePortrayal_ = std::make_unique<CoveragePortrayal>(sources);
     quiltFrame_ = true;
     emit depthDisplayChanged();
     update();
@@ -153,6 +168,7 @@ void MapView::setQuiltFrame(std::vector<QuiltLayer> layers)
 void MapView::clearQuiltFrame()
 {
     dayChart_.reset();
+    coveragePortrayal_.reset();
     dayIndex_ = -1;
     layers_.clear();
     quiltFrame_ = false;
@@ -173,11 +189,16 @@ void MapView::setColorScheme(ColorScheme scheme)
 void MapView::setDepthDisplaySettings(const DepthDisplaySettings& settings)
 {
     if (!std::isfinite(settings.safetyContour) || settings.safetyContour < 0 ||
-        !std::isfinite(settings.safetyDepth) || settings.safetyDepth < 0)
+        !std::isfinite(settings.safetyDepth) || settings.safetyDepth < 0 ||
+        settings.displayCategory < 0 || settings.displayCategory > 2)
         return;
     if (settings.safetyContour == depthSettings_.safetyContour &&
         settings.safetyDepth == depthSettings_.safetyDepth &&
-        settings.showSoundings == depthSettings_.showSoundings)
+        settings.showSoundings == depthSettings_.showSoundings &&
+        settings.displayCategory == depthSettings_.displayCategory &&
+        settings.symbolizedBoundaries == depthSettings_.symbolizedBoundaries &&
+        settings.simplifiedPoints == depthSettings_.simplifiedPoints &&
+        settings.textGroups == depthSettings_.textGroups && settings.showQuality == depthSettings_.showQuality)
         return;
     depthSettings_ = settings;
     emit depthDisplayChanged();
@@ -343,16 +364,28 @@ void MapView::paintEvent(QPaintEvent*)
     bool drewCoverage = false;
     QPainter painter(this);
     const auto colors = overviewColors(scheme_);
-    painter.fillRect(rect(), colors.background);
-    drawGraticule(painter, transform, rect(), colors);
+    if (quiltFrame_ || dayChart_) {
+        CoveragePortrayal::noData(painter,rect(),logicalDpiX(),scheme_);
+    } else {
+        painter.fillRect(rect(), colors.background);
+        drawGraticule(painter, transform, rect(), colors);
+    }
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setTransform(transform);
     const double displayScale = viewport().scale;
+    const QRectF displayed = transform.inverted().mapRect(QRectF(rect()));
+    int finest = 0;
     if (quiltFrame_) {
+        if (coveragePortrayal_) finest = coveragePortrayal_->finestScale(displayed);
         for (const auto& layer : layers_) {
             const auto visible = layer.patch.mask.boundingRect().intersected(area);
             if (layer.portrayal && !visible.isEmpty()) {
-                layer.portrayal->paint(painter, layer.patch.mask, visible, depthSettings_, displayScale, scheme_);
+                const auto overlay = [&](QPainter& target) {
+                    if (coveragePortrayal_ && depthSettings_.displayCategory >= 1)
+                        coveragePortrayal_->draw(target,layer.patch.index,transform,rect(),displayScale,finest,
+                                                 logicalDpiX(),scheme_);
+                };
+                layer.portrayal->paint(painter,layer.patch.mask,visible,depthSettings_,displayScale,scheme_,overlay,true);
                 drewCoverage = true;
             }
         }
@@ -392,12 +425,22 @@ void MapView::paintEvent(QPaintEvent*)
                 const double shift = copy * period;
                 painter.save();
                 painter.translate(shift, 0);
-                dayChart_->paint(painter, coverage, area.translated(-shift, 0), depthSettings_, displayScale, scheme_);
+                const auto local = area.translated(-shift,0);
+                const int visibleScale = coveragePortrayal_ ? coveragePortrayal_->finestScale(displayed.translated(-shift,0)) : 0;
+                if (visibleScale && (!finest || visibleScale < finest)) finest = visibleScale;
+                const auto projection = painter.worldTransform();
+                const auto overlay = [&](QPainter& target) {
+                    if (coveragePortrayal_ && depthSettings_.displayCategory >= 1)
+                        coveragePortrayal_->draw(target,dayIndex_,projection,rect(),displayScale,visibleScale,
+                                                 logicalDpiX(),scheme_);
+                };
+                dayChart_->paint(painter,coverage,local,depthSettings_,displayScale,scheme_,overlay,true);
                 painter.restore();
                 drewCoverage = true;
             }
         }
     }
+    CoveragePortrayal::indication(painter,rect(),displayScale,finest,scheme_);
     painter.end();
     if (awaitingFirstFrame_ && drewCoverage) {
         awaitingFirstFrame_ = false;

@@ -152,12 +152,22 @@ private slots:
         QCOMPARE(actual.pixelColor(syntheticPixel(5, 5)), QColor(152, 197, 242));
         QVERIFY(hasStroke(actual, syntheticPixel(5, coastY), QColor(82, 90, 92), 2, 18));
 
-        // 同一位置在启用/清除详细绘制时应保持一致，无数据孔内不得泄漏水深面。
+        // 详图的覆盖孔使用 NODTA 和 NODATA03，且不能命中下方水深面。
+        const auto hole = syntheticPixel(9, 6);
+        QCOMPARE(actual.pixelColor(hole), QColor(163,180,183));
+        QVERIFY(view.featuresAt(hole).empty());
+        int hatch = 0;
+        for (int y = -15; y <= 15; ++y)
+            for (int x = -15; x <= 15; ++x) {
+                const auto color = actual.pixelColor(hole + QPoint(x,y));
+                if (color.red() < 158 && color.red() >= 125 && color.green() < 180) ++hatch;
+            }
+        QVERIFY(hatch > 0);
         view.setDayChart(-1, nullptr);
         QImage overview(view.size(), QImage::Format_ARGB32_Premultiplied);
         overview.fill(Qt::transparent);
         view.render(&overview);
-        QCOMPARE(actual.pixelColor(syntheticPixel(9, 6)), overview.pixelColor(syntheticPixel(9, 6)));
+        QVERIFY(actual.pixelColor(hole) != overview.pixelColor(hole));
     }
 
     // 岸线类别优先于缺省条件规则，雷达显著岸线有双色轮廓，低定位精度使用重复符号。
@@ -248,6 +258,8 @@ private slots:
         QVERIFY2(chart.error.empty(), chart.error.c_str());
         // 原有参考图仅包含岸线、陆地和水深面；水深标注和航标叠加分别有独立验收。
         chart.navPoints.clear();
+        chart.lookupFeatures.clear();
+        chart.seabedEdges.clear();
         chart.features.erase(std::remove_if(chart.features.begin(), chart.features.end(), [](const auto& feature) {
             return feature.object == enc::DayObject::DepthContour;
         }), chart.features.end());

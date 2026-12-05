@@ -48,7 +48,7 @@ void MainWindow::addDepthControls(QVBoxLayout* panel)
     panel->addWidget(group);
 
     const auto apply = [this] {
-        enc::DepthDisplaySettings settings;
+        auto settings = map_->depthDisplaySettings();
         settings.safetyContour = contourInput_->value();
         settings.safetyDepth = depthInput_->value();
         settings.showSoundings = soundings_->isChecked();

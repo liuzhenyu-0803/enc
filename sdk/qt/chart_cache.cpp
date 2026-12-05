@@ -164,6 +164,8 @@ ChartLoad ChartCache::fetch(const Cell& cell, double referenceLongitude,
 {
     if (cancelled && cancelled())
         return {};
+    if (!lookupEngine().ready())
+        return {{}, lookupEngine().error().toStdString(), 0};
     auto& data = *storage_;
     auto& stats = data.stats;
     const auto found = data.byPath.find(cell.sourcePath);

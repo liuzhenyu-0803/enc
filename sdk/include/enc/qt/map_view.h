@@ -21,6 +21,7 @@ struct GeoPoint;
 namespace enc::qt {
 
 class DayPortrayal;
+class CoveragePortrayal;
 
 // 显示 S-57 单元覆盖范围，绘制和点击查询共用同一份有效几何。
 class MapView final : public QWidget {
@@ -96,6 +97,7 @@ private:
     int pickCell(const QPointF& screen) const;
 
     std::unique_ptr<DayPortrayal> dayChart_;
+    std::unique_ptr<CoveragePortrayal> coveragePortrayal_;
     int dayIndex_ = -1;
     std::shared_ptr<const ChartQuilt> quilt_;
     std::vector<QuiltLayer> layers_;

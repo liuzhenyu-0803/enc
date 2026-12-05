@@ -4,12 +4,14 @@ import argparse
 import csv
 import hashlib
 import io
-import re
 import sys
 from collections import Counter, defaultdict
 from itertools import groupby
 from pathlib import Path
 from xml.etree import ElementTree
+
+from lookup_resources import Resources
+from lookup_witnesses import check_runtime, witnesses
 
 
 INDEX = Path(__file__).resolve().parents[1] / "docs/verification/lookup-index.csv"
@@ -50,6 +52,21 @@ EVIDENCE = {
     "31251": ("partial", "obstruction-safety"),
     "31328": ("partial", "obstruction-safety"),
 }
+
+# 对桌面普通及符号化的查找行分别登记。本次有实际断言的行才有抽样标记。
+EVIDENCE.update({
+    "31224": ("sampled", "landmark2"), "31191": ("sampled", "landmark24"),
+    "32462": ("sampled", "landmark38"), "31220": ("sampled", "ordinary-tower"),
+    "31186": ("partial", "land-point"), "31836": ("sampled", "land-line"),
+    "31771": ("partial", "bridge3"),
+    "32092": ("sampled", "fairway43"), "32431": ("sampled", "fairway43"),
+    "32038": ("sampled", "anchorage197"), "32377": ("sampled", "anchorage197"),
+    "32202": ("partial", "restricted161"), "32543": ("partial", "restricted161"),
+    "93668": ("partial", "reserve-text-synthetic"), "32081": ("partial", "dredged-area"),
+    "32541": ("partial", "sensitive-areas"), "32542": ("partial", "sensitive-areas"),
+    "32256": ("sampled", "unsurveyed"), "31347": ("sampled", "kelp64"),
+    "32274": ("sampled", "kelp70"),
+})
 
 GAP_GROUPS = {
     "dredging": "DRGARE SWPARE UNSARE",
@@ -102,58 +119,96 @@ def scope_of(entry, obj):
     return "auxiliary-catalog"
 
 
-def classify(entry, scope):
-    """给源表的一条属性/几何分支指定审核状态及复验或修复场景。"""
-    if entry.findtext("table-name") not in BASE_TABLES:
-        return "alternate-mode", "display-mode"
-    if scope == "geometry-review":
-        return "review", "catalog-geometry"
-    if scope == "fallback":
-        return "gap", "unknown-object"
-    if scope in {"inland", "mariner-overlay"}:
-        return "outside-input", "other-input"
-    if scope != "geo-meta":
-        return "review", "source-scope"
-    name = entry.get("name")
-    geom = entry.findtext("type")
-    if entry.get("RCID") in EVIDENCE:
-        return EVIDENCE[entry.get("RCID")]
-    if not entry.findtext("instruction", "").strip():
-        return "unverified-empty", "empty-rule"
-    if name in NAV_POINTS and geom == "Point":
-        return "unverified-branch", "nav-variants"
-    if name == "COALNE" and geom == "Line":
-        return "unverified-branch", "coast-dashed"
-    if name in {"OBSTRN", "UWTROC"}:
-        return "unverified-branch", "underwater"
-    if name == "LNDARE":
-        return "gap", "land-geometries"
-    if name.startswith("M_"):
-        return "gap", "meta-portrayal"
-    return "gap", GAP_SCENE.get(name, "other-" + geom.lower())
+def route(entry, scope):
+    """指出存在的读取/派发路径；专用绘图与通用指令解释器单独标记。"""
+    obj, geom, table = entry.get("name"), entry.findtext("type"), entry.findtext("table-name")
+    if scope in {"mariner-overlay", "inland"}:
+        return "outside-input"
+    if obj == "######":
+        return "lookup-fallback"
+    if obj in {"DEPARE", "DEPCNT", "COALNE", "SOUNDG"}:
+        return "depth-coast"
+    if obj in {"OBSTRN", "UWTROC", "WRECKS"}:
+        return "hazard"
+    if obj in NAV_POINTS and geom == "Point":
+        return "nav" if table == "Simplified" or obj in {"LIGHTS", "TOPMAR"} else "lookup-paper-nav"
+    if obj == "LNDARE" and geom == "Area":
+        return "land-and-label"
+    return "lookup"
+
+
+def remaining_procedures(procedures, entry, route_name):
+    """按生效的实际派发路径核对 CS；有入口只表明存在代码。"""
+    obj = entry.get("name")
+    supported = {
+        "depth-coast": {"DEPARE01", "DEPCNT02", "QUAPOS01", "SOUNDG02"},
+        "hazard": {"OBSTRN04", "WRECKS02"}, "nav": {"LIGHTS05", "TOPMAR01"},
+    }
+    if route_name in supported:
+        known = supported[route_name]
+    else:
+        known = {"RESARE01", "RESARE02", "RESTRN01", "QUAPOS01", "SLCONS03",
+                 "DATCVR01", "SYMINS01", "TOPMAR01"}
+        if obj == "DRGARE":
+            known.add("DEPARE01")
+    return "|".join(name for name in procedures.split("|") if name and name not in known)
 
 
 def source_rows(xml, dictionary):
-    """按文件顺序逐条读取；重复的 XML id 和 RCID 也有独立的 row。"""
+    """将原始序号、覆盖关系、检查项与回归场景关联。相同 RCID 只在同表同类内覆盖。"""
     root = ElementTree.fromstring(verified_bytes(xml, SYMBOLS_SHA))
+    resources = Resources(root, xml.parent)
+    entries = root.findall("lookups/lookup")
+    keys = [(e.findtext("table-name"), e.get("name"), e.get("RCID")) for e in entries]
+    final = {key: i for i, key in enumerate(keys, 1)}
+    probes = witnesses(entries, final)
+    # Python 字典与 Qt QVector 的替换均保留最初插入位置。
+    matches = {}
+    identical = {}
+    for key, index in final.items():
+        entry = entries[index - 1]
+        predicates = tuple(sorted((a.text or "").strip() for a in entry.findall("attrib-code")))
+        match = (*key[:2], predicates)
+        identical[index] = matches.setdefault(match, index)
     result = []
-    for ordinal, entry in enumerate(root.findall("lookups/lookup"), start=1):
-        name = entry.attrib["name"]
+    for i, (entry, key) in enumerate(zip(entries, keys), 1):
+        table, name, rcid = key
         obj = dictionary.get(name)
         scope = scope_of(entry, obj)
-        status, scene = classify(entry, scope)
-        # 仅索引条件字段、操作类型和条件过程名；精确预期由 row 定位到本机源文件。
-        instruction = entry.findtext("instruction", "")
-        ops = dict.fromkeys(re.findall(r"\b([A-Z]{2})\(", instruction))
+        path = route(entry, scope)
+        allowed = {k for column in ("Attribute_A", "Attribute_B", "Attribute_C")
+                   for k in (obj[column] if obj else "").split(";") if k}
+        absent = sorted({(a.text or "")[:6] for a in entry.findall("attrib-code")} - allowed) if obj else []
+        ops, cs, missing, syntax = resources.inspect(entry.findtext("instruction", ""))
+        effective = final[key]
+        selected = identical[effective]
+        selection = "replaced" if i != effective else "duplicate-match" if selected != i else "candidate"
+        sampled, scene = EVIDENCE.get(rcid, ("unsampled", GAP_SCENE.get(name, "other-" + entry.findtext("type").lower())))
+        if selection != "candidate":
+            sampled, scene = "not-selected", ""
+        atlas = []
+        if (scope == "geo-meta" and not absent and selection == "candidate" and probes[effective][0] == i
+                and table in {"Paper", "Simplified"} and path in {"lookup", "lookup-paper-nav"}):
+            atlas = resources.atlas_symbols(entry.findtext("instruction", ""))
+        atlas_evidence = "three-png" if atlas else ""
+        if {"BCNSTK82", "BCNSTK83", "TOPSHPD5"}.intersection(atlas):
+            atlas_evidence = "day-png-restored-dusk-night"
         result.append({
-            "row": ordinal, "rcid": entry.attrib["RCID"], "id": entry.attrib["id"],
-            "table": entry.findtext("table-name"), "geometry": entry.findtext("type"), "object": name,
+            "row": i, "rcid": rcid, "id": entry.get("id"), "table": table,
+            "geometry": entry.findtext("type"), "object": name,
             "predicates": "|".join(a.text or "" for a in entry.findall("attrib-code")),
             "category": entry.findtext("display-cat"), "priority": entry.findtext("disp-prio"),
-            "ops": "|".join(ops), "procedures": "|".join(re.findall(r"\bCS\(([A-Z0-9_]+)", instruction)),
-            "code": obj["Code"] if obj else "", "scope": scope, "status": status, "scene": scene,
+            "ops": ops, "procedures": cs, "unhandled_cs": remaining_procedures(cs, entry, path),
+            "source_issues": missing, "unresolved_resources": resources.uncompensated(missing),
+            "syntax": syntax, "code": obj["Code"] if obj else "",
+            "dictionary_absent": "|".join(absent),
+            "scope": scope, "selection": selection, "selected_row": selected,
+            "witness_row": probes[effective][0],
+            "witness": "self" if i == probes[effective][0] else "other",
+            "route": path, "evidence": sampled, "scene": scene,
+            "atlas_evidence": atlas_evidence, "atlas_symbols": "|".join(atlas),
         })
-    return result
+    return result, probes
 
 
 def ranges(numbers):
@@ -168,7 +223,9 @@ def ranges(numbers):
 def compact_index(rows):
     """将相同表、审核状态和场景归并；逐条查找信息可按所列源行号还原。"""
     groups = defaultdict(list)
-    columns = ("table", "geometry", "scope", "status", "scene")
+    columns = ("table", "geometry", "scope", "selection", "witness", "route", "source_issues",
+               "unresolved_resources", "dictionary_absent", "syntax", "unhandled_cs", "evidence", "scene",
+               "atlas_evidence")
     for entry in rows:
         groups[tuple(entry[col] for col in columns)].append(entry)
     buffer = io.StringIO(newline="")
@@ -190,9 +247,12 @@ def main():
     options.add_argument("--row", type=int, help="展开从 1 开始的 XML lookup 序号")
     options.add_argument("--all", action="store_true", help="将逐行清单写到标准输出")
     options.add_argument("--update-index", action="store_true", help="按当前审核映射重建仓库索引")
+    cli.add_argument("--check-runtime", type=Path, help="可选，调用编译的 lookup_probe 逐条比较实际 SDK 选行")
     args = cli.parse_args()
     dictionary = read_classes(args.classes)
-    rows = source_rows(args.symbols, dictionary)
+    rows, probes = source_rows(args.symbols, dictionary)
+    if args.check_runtime:
+        check_runtime(args.check_runtime, args.symbols.parent, rows, probes)
     if args.all or args.object is not None or args.row is not None:
         selected = [r for r in rows if (args.object is None or r["object"] == args.object)
                     and (args.row is None or r["row"] == args.row)]
@@ -207,7 +267,18 @@ def main():
         INDEX.write_bytes(index.encode("utf-8"))
     elif INDEX.read_text(encoding="utf-8") != index:
         raise ValueError("仓库索引与源表或审核映射不一致")
-    print(f"lookup={len(rows)}; " + ", ".join(f"{k}={v}" for k, v in sorted(Counter(r["status"] for r in rows).items())))
+    print(f"lookup={len(rows)}")
+    for field in ("selection", "evidence", "route"):
+        print(field + "=" + str(dict(sorted(Counter(r[field] for r in rows).items()))))
+    candidates = [r for r in rows if r["selection"] == "candidate"]
+    print("candidate-selected-by-witness=" + str(sum(r["witness_row"] == r["row"] for r in candidates)))
+    print("candidate-resource-issues=" + str(sum(bool(r["source_issues"]) for r in candidates)))
+    print("candidate-unresolved-resources=" + str(sum(bool(r["unresolved_resources"]) for r in candidates)))
+    print("candidate-unhandled-cs=" + str(sum(bool(r["unhandled_cs"]) for r in candidates)))
+    print("candidate-source-syntax=" + str(sum(bool(r["syntax"]) for r in candidates)))
+    atlas_rows = [r for r in candidates if r["atlas_evidence"]]
+    print("marine-atlas-rows=" + str(len(atlas_rows)) + "; glyphs=" +
+          str(len({name for r in atlas_rows for name in r["atlas_symbols"].split("|")})))
     # 反查字典中有几何但三张选用表未给同名条目的对象，保留供正式资料判定。
     present = {(r["object"], r["geometry"]) for r in rows if r["table"] in BASE_TABLES}
     missing = sorted(f"{n}/{g}" for n, obj in dictionary.items()

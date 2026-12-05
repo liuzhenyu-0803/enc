@@ -3,6 +3,7 @@
 
 #include "enc/catalog.h"
 #include "enc/feature_info.h"
+#include "enc/seabed_edge.h"
 
 #include <optional>
 
@@ -91,6 +92,17 @@ struct Obstruction : UnderwaterHazard {
     Obstruction() { kind = HazardKind::Obstruction; }
 };
 
+// 按显示库查找表绘制的几何，保留实际标位、面内环及空间边掩蔽。
+struct ChartGeometry {
+    int primitive = 0, objectIndex = -1, scaleMinimum = 0, positionQuality = 0;
+    GeoPoint anchor{};
+    std::vector<Polygon> areas;
+    std::vector<Ring> lines;
+    bool separateBoundary = false;
+    std::vector<Ring> visibleEdges;
+    std::vector<int> visibleEdgeQualities; // 和 visibleEdges 一一对应，按源 FSPT 顺序保留 QUAPOS。
+};
+
 // 完整的已解码单元。读取失败只返回错误，不发布部分数据。
 struct DayChart {
     std::vector<DayFeature> features;
@@ -100,6 +112,8 @@ struct DayChart {
     std::vector<NavPoint> navPoints;
     std::vector<Wreck> wrecks;
     std::vector<Obstruction> obstructions;
+    std::vector<ChartGeometry> lookupFeatures;
+    std::vector<SeabedEdge> seabedEdges;
 };
 
 // 读取指定基础单元并应用相邻更新；取消时返回空结果，调用者可复用取消标记。

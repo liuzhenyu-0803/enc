@@ -1,5 +1,6 @@
 // 对单个单元编译几何和测深索引，根据当前视口、配色及航海员设置绘制。
 #include "day_portrayal.h"
+#include "coverage_portrayal.h"
 #include "chart_palette.h"
 #include "depth_symbols.h"
 #include "geo_path.h"
@@ -176,6 +177,19 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude) : objects_(c
     addNavigation(chart, longitude);
     const auto firstHazard = items_.size();
     addHazards(chart, longitude);
+    const auto firstLookup = items_.size();
+    addLookups(chart, longitude);
+    scaleOverrides_ = compilationScaleAreas(chart, longitude);
+    for (const auto& edge : chart.seabedEdges) {
+        auto path = geo::alignTo(geo::projectLine(edge.points), longitude);
+        if (path.isEmpty()) continue;
+        const QRectF bounds = path.boundingRect();
+        Item item{std::move(path), bounds, Style::SeabedBoundary, edge.shallowLimit, edge.deepLimit};
+        item.objectIndex = edge.objectIndex;
+        item.unreliable = edge.positionQuality >= 2 && edge.positionQuality <= 9;
+        item.sharedContour = edge.contourDepth;
+        items_.push_back(std::move(item));
+    }
     order_.resize(items_.size());
     std::iota(order_.begin(), order_.end(), std::size_t{0});
     if (firstSounding)
@@ -184,8 +198,10 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude) : objects_(c
         soundingsRoot_ = buildNode(firstSounding, firstNavigation - firstSounding);
     if (firstNavigation < firstHazard)
         navigationRoot_ = buildNode(firstNavigation, firstHazard - firstNavigation);
-    if (firstHazard < items_.size())
-        hazardRoot_ = buildNode(firstHazard, items_.size() - firstHazard);
+    if (firstHazard < firstLookup)
+        hazardRoot_ = buildNode(firstHazard, firstLookup - firstHazard);
+    if (firstLookup < items_.size())
+        lookupRoot_ = buildNode(firstLookup, items_.size() - firstLookup);
 }
 
 std::optional<double> DayPortrayal::effectiveSafetyContour(double requested) const
@@ -279,12 +295,21 @@ std::size_t DayPortrayal::estimatedBytes() const
     }
     for (const auto& symbol : navSymbols_)
         bytes += navSymbolBytes(symbol);
+    bytes += lookups_.capacity() * sizeof(CompiledLookup);
+    bytes += scaleOverrides_.capacity() * sizeof(decltype(scaleOverrides_)::value_type);
+    for (const auto& area : scaleOverrides_) bytes += area.second.capacity() * sizeof(QPainterPath::Element);
+    for (const auto& item : lookups_) {
+        bytes += (item.edges.capacity() + item.lowAccuracyEdges.capacity()) * sizeof(QPainterPath::Element);
+        for (const auto* mode : {&item.normal, &item.alternate})
+            bytes += (mode->commands.capacity() + mode->text.capacity() + mode->lowAccuracyLines.capacity()) * sizeof(QChar);
+    }
     return bytes;
 }
 
 std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
                                 const QRectF& viewport, const DepthDisplaySettings& settings,
-                                double displayScale, ColorScheme scheme) const
+                                double displayScale, ColorScheme scheme,
+                                const std::function<void(QPainter&)>& priorityThree, bool basePainted) const
 {
     const QRectF target = viewport.intersected(coverage.boundingRect());
     if (target.isEmpty())
@@ -292,31 +317,46 @@ std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
     painter.save();
     painter.setClipRect(viewport, Qt::IntersectClip);
     painter.setClipPath(coverage, Qt::IntersectClip);
-    painter.fillPath(coverage, chartColor(scheme, ChartColor::NODTA));
+    // 宿主已绘无数据底色与纹理，只让真实面覆盖它；独立图层仍有自己的底色。
+    if (!basePainted) painter.fillPath(coverage, chartColor(scheme, ChartColor::NODTA));
     const QTransform projection = painter.worldTransform();
     const double dpi = painter.device()->logicalDpiX();
     const QRectF screen = projection.mapRect(target);
+    QPainterPath viewBox;
+    viewBox.addRect(viewport);
+    const auto visibleScreen = projection.map(coverage.intersected(viewBox));
     const auto candidates = visibleItems(target, projection, settings, displayScale, dpi);
     const auto selected = effectiveSafetyContour(settings.safetyContour);
     painter.resetTransform();
+    bool pending = bool(priorityThree);
     for (const auto& candidate : candidates) {
+        if (pending && priorityOf(items_[candidate.first],settings,selected) > 3) {
+            priorityThree(painter);
+            pending = false;
+        }
         QTransform transform = projection;
         transform.translate(candidate.second * geo::period, 0);
-        drawItem(painter, items_[candidate.first], transform, screen, settings, selected, dpi, scheme);
+        drawItem(painter, items_[candidate.first], transform, screen, settings, selected, dpi, scheme, visibleScreen);
     }
+    if (pending) priorityThree(painter);
     painter.restore();
     return candidates.size();
 }
 
 void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransform& transform,
                             const QRectF& screen, const DepthDisplaySettings& settings,
-                            std::optional<double> selected, double dpi, ColorScheme scheme) const
+                            std::optional<double> selected, double dpi, ColorScheme scheme, const QPainterPath& visibleScreen) const
 {
     const double mm = dpi / 25.4;
     const bool isArea = item.style <= Style::Land;
     painter.setRenderHint(QPainter::Antialiasing, !isArea);
+    if (item.style == Style::Lookup) {
+        drawLookup(painter, item, transform, screen, visibleScreen, settings, dpi, scheme);
+        return;
+    }
     if (item.style == Style::Navigation) {
-        drawNavSymbol(painter, navSymbols_[item.symbolIndex], transform.map(item.bounds.topLeft()), dpi, scheme);
+        drawNavSymbol(painter, navSymbols_[item.symbolIndex], transform.map(item.bounds.topLeft()), dpi, scheme,
+                      &settings.textGroups);
         return;
     }
     if (item.style == Style::Hazard) {
@@ -362,6 +402,11 @@ void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransfor
         case Style::Sounding:
         case Style::Navigation:
         case Style::Hazard:
+        case Style::Lookup:
+            break;
+        case Style::SeabedBoundary:
+            painter.strokePath(path, QPen(chartColor(scheme, ChartColor::DEPSC), 2,
+                               item.unreliable ? Qt::DashLine : Qt::SolidLine, Qt::FlatCap));
             break;
     }
 }
