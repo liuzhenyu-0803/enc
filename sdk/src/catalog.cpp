@@ -1,5 +1,6 @@
 // 从未加密 S-57 基础文件提取目录元数据和覆盖边界。每次仅打开一个单元。
 #include "s57_reader.h"
+#include "catalog_index.h"
 
 #include <algorithm>
 #include <atomic>
@@ -195,7 +196,8 @@ std::size_t residentDatasetCount() noexcept
 }
 
 // 按文件路径稳定扫描目录，局部读取错误不影响其他单元。
-Catalog readCatalog(const fs::path& directory, const CancelCheck& cancelled)
+static Catalog scanCatalog(const fs::path& directory, const CancelCheck& cancelled,
+                           s57::CatalogIndex* index)
 {
     Catalog catalog;
     std::map<fs::path, s57::CellFiles> groups;
@@ -238,7 +240,15 @@ Catalog readCatalog(const fs::path& directory, const CancelCheck& cancelled)
             return {};
         }
         try {
-            auto cell = readCell(files, cancelled);
+            auto cell = index ? index->take(files, cancelled) : std::nullopt;
+            if (cell) {
+                ++catalog.reusedCells;
+            } else {
+                if (cancelled && cancelled())
+                    return {};
+                ++catalog.rebuiltCells;
+                cell = readCell(files, cancelled);
+            }
             if (!cell) {
                 return {};
             }
@@ -251,7 +261,29 @@ Catalog readCatalog(const fs::path& directory, const CancelCheck& cancelled)
             catalog.errors.push_back(path.u8string() + "：" + failure.what());
         }
     }
+    if (cancelled && cancelled())
+        return {};
+    if (index)
+        index->save(catalog, cancelled);
+    if (cancelled && cancelled())
+        return {};
     return catalog;
+}
+
+// 从海图目录完整建立单元摘要，供无需持久化缓存的调用方使用。
+Catalog readCatalog(const fs::path& directory, const CancelCheck& cancelled)
+{
+    return scanCatalog(directory, cancelled, nullptr);
+}
+
+// 缓存只用于复用已验证的目录摘要；源文件清单在每次打开时重新枚举。
+Catalog readIndexedCatalog(const fs::path& directory, const fs::path& cacheDirectory,
+                           const CancelCheck& cancelled)
+{
+    if (cacheDirectory.empty())
+        return readCatalog(directory, cancelled);
+    s57::CatalogIndex index(directory, cacheDirectory);
+    return scanCatalog(directory, cancelled, &index);
 }
 
 } // namespace enc

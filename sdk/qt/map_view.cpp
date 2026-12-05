@@ -11,74 +11,11 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numeric>
 #include <utility>
 
 namespace {
-using enc::qt::geo::alignTo;
-using enc::qt::geo::projectPolygon;
 using enc::qt::geo::period;
 constexpr double maxZoom = 10000000.0;
-
-// 合并有效覆盖多边形，再扣除与之相交的无数据区及其跨日界线副本。
-QPainterPath coveragePath(const enc::Cell& cell)
-{
-    QPainterPath path;
-    for (const auto& polygon : cell.coverage) {
-        QPainterPath part = projectPolygon(polygon);
-        if (path.isEmpty())
-            path = part;
-        else
-            path = path.united(alignTo(part, path.boundingRect().center().x()));
-    }
-    for (const auto& excluded : cell.exclusions) {
-        const auto mask = alignTo(projectPolygon(excluded), path.boundingRect().center().x());
-        for (int copy = -1; copy <= 1; ++copy) {
-            const auto shifted = mask.translated(copy * period, 0);
-            if (path.boundingRect().intersects(shifted.boundingRect()))
-                path = path.subtracted(shifted);
-        }
-    }
-    return path;
-}
-
-// 在经度圆上寻找最长空隙，截取它的补集作目录视野，避免跨日界线时缩到全球。
-QRectF catalogBounds(const std::vector<QPainterPath>& paths)
-{
-    std::vector<std::pair<double, double>> spans;
-    double north = 90, south = -90;
-    for (const auto& path : paths) {
-        const QRectF box = path.boundingRect();
-        if (box.isEmpty())
-            continue;
-        north = std::min(north, box.top());
-        south = std::max(south, box.bottom());
-        double start = std::fmod(box.left(), period);
-        if (start < 0)
-            start += period;
-        const double end = start + std::min(box.width(), period);
-        spans.emplace_back(start, std::min(end, period));
-        if (end > period)
-            spans.emplace_back(0, end - period);
-    }
-    if (spans.empty())
-        return {};
-    std::sort(spans.begin(), spans.end());
-    double gap = 0, left = 0, right = spans.front().second;
-    for (const auto& span : spans) {
-        if (span.first - right > gap) {
-            gap = span.first - right;
-            left = span.first;
-        }
-        right = std::max(right, span.second);
-    }
-    const double wrappedGap = spans.front().first + period - right;
-    if (wrappedGap > gap) {
-        gap = wrappedGap;
-        left = spans.front().first;
-    }
-    return QRectF(left, north, period - gap, south - north);
-}
 
 // 在地图上用经纬度网格给真实覆盖边界提供位置参照。
 void drawGraticule(QPainter& painter, const QTransform& transform, const QRectF& viewport)
@@ -140,9 +77,11 @@ void MapView::setDayChart(int cellIndex, const enc::DayChart* chart)
 {
     dayChart_.reset();
     dayIndex_ = -1;
-    if (chart && cellIndex >= 0 && static_cast<std::size_t>(cellIndex) < paths_.size()
-        && !paths_[cellIndex].isEmpty()) {
-        const double longitude = paths_[cellIndex].boundingRect().center().x();
+    layers_.clear();
+    quiltFrame_ = false;
+    if (chart && quilt_ && cellIndex >= 0 && static_cast<std::size_t>(cellIndex) < quilt_->paths().size()
+        && !quilt_->paths()[cellIndex].isEmpty()) {
+        const double longitude = quilt_->referenceLongitude(cellIndex);
         dayChart_ = std::make_unique<DayPortrayal>(*chart, longitude);
         dayIndex_ = cellIndex;
     }
@@ -151,30 +90,49 @@ void MapView::setDayChart(int cellIndex, const enc::DayChart* chart)
 
 void MapView::setCatalog(const enc::Catalog* catalog, bool keepManualView)
 {
-    dayChart_.reset();
-    dayIndex_ = -1;
-    paths_.clear();
-    drawOrder_.clear();
+    setQuiltCatalog(catalog ? std::make_shared<ChartQuilt>(*catalog) : nullptr, keepManualView);
+}
+
+void MapView::setQuiltCatalog(std::shared_ptr<const ChartQuilt> quilt, bool keepManualView)
+{
+    quilt_ = std::move(quilt);
+    clearQuiltFrame();
     selected_ = -1;
-    if (catalog) {
-        paths_.reserve(catalog->cells.size());
-        for (const auto& cell : catalog->cells)
-            paths_.push_back(coveragePath(cell));
-        drawOrder_.resize(paths_.size());
-        std::iota(drawOrder_.begin(), drawOrder_.end(), 0);
-        // 详细单元最后绘制；命中测试按相反次序查询。
-        std::stable_sort(drawOrder_.begin(), drawOrder_.end(), [catalog](int left, int right) {
-            return catalog->cells[left].scale > catalog->cells[right].scale;
-        });
-    }
-    catalogBounds_ = catalogBounds(paths_);
-    awaitingFirstFrame_ = !catalogBounds_.isEmpty();
+    awaitingFirstFrame_ = quilt_ && !quilt_->bounds().isEmpty();
     if (keepManualView && !autoFit_) {
         fitIndex_ = -1;
         update();
+        emit viewportChanged();
     } else {
         fitAll();
     }
+}
+
+void MapView::setQuiltFrame(std::vector<QuiltLayer> layers)
+{
+    dayChart_.reset();
+    dayIndex_ = -1;
+    layers_ = std::move(layers);
+    quiltFrame_ = true;
+    update();
+}
+
+void MapView::clearQuiltFrame()
+{
+    dayChart_.reset();
+    dayIndex_ = -1;
+    layers_.clear();
+    quiltFrame_ = false;
+    update();
+}
+
+QuiltViewport MapView::viewport() const
+{
+    // 等经纬度显示的水平地面长度随纬度缩短。逻辑 DPI 与 Qt 的鼠标和绘图坐标配对。
+    const double latitude = std::clamp(center_.y(), -89.0, 89.0) * 0.0174532925199433;
+    const double scale = 111319.49 * std::cos(latitude) * logicalDpiX() /
+                         (pixelsPerDegree_ * 0.0254);
+    return {mapTransform().inverted().mapRect(QRectF(rect())), scale, pixelsPerDegree_};
 }
 
 void MapView::focusCell(int index, bool keepManualView)
@@ -184,20 +142,20 @@ void MapView::focusCell(int index, bool keepManualView)
         update();
         return;
     }
-    if (static_cast<std::size_t>(index) >= paths_.size())
+    if (!quilt_ || static_cast<std::size_t>(index) >= quilt_->paths().size())
         return;
     selected_ = index;
     fitIndex_ = index;
     if (keepManualView && !autoFit_)
         update();
     else
-        fitBounds(paths_[index].boundingRect());
+        fitBounds(quilt_->paths()[index].boundingRect());
 }
 
 void MapView::fitAll()
 {
     fitIndex_ = -1;
-    fitBounds(catalogBounds_.isEmpty() ? QRectF(-180, -90, 360, 180) : catalogBounds_);
+    fitBounds(!quilt_ || quilt_->bounds().isEmpty() ? QRectF(-180, -90, 360, 180) : quilt_->bounds());
 }
 
 void MapView::fitBounds(const QRectF& bounds)
@@ -209,6 +167,7 @@ void MapView::fitBounds(const QRectF& bounds)
     pixelsPerDegree_ = std::min(maxZoom, 0.9 * std::min(width() / bounds.width(),
                                                         height() / bounds.height()));
     update();
+    emit viewportChanged();
 }
 
 QTransform MapView::mapTransform() const
@@ -223,6 +182,16 @@ QTransform MapView::mapTransform() const
 int MapView::pickCell(const QPointF& screen) const
 {
     const QPointF world = mapTransform().inverted().map(screen);
+    if (!quilt_)
+        return -1;
+    if (quiltFrame_) {
+        // 拼图中的无数据孔洞可以归属下方沿岸图；命中实际绘制的同一片掩膜。
+        for (const auto& layer : layers_) {
+            if (layer.portrayal && layer.patch.mask.contains(world))
+                return layer.patch.index;
+        }
+        return -1;
+    }
     const auto contains = [&world](const QPainterPath& path) {
         const QRectF box = path.boundingRect();
         const int first = static_cast<int>(std::ceil((world.x() - box.right()) / period));
@@ -235,10 +204,10 @@ int MapView::pickCell(const QPointF& screen) const
         return false;
     };
     // 当前日间单元置于概览之上，查询时保持相同的可见优先级。
-    if (dayIndex_ >= 0 && contains(paths_[dayIndex_]))
+    if (dayIndex_ >= 0 && contains(quilt_->paths()[dayIndex_]))
         return dayIndex_;
-    for (auto it = drawOrder_.rbegin(); it != drawOrder_.rend(); ++it) {
-        if (contains(paths_[*it]))
+    for (auto it = quilt_->overviewOrder().rbegin(); it != quilt_->overviewOrder().rend(); ++it) {
+        if (contains(quilt_->paths()[*it]))
             return *it;
     }
     return -1;
@@ -254,32 +223,42 @@ void MapView::paintEvent(QPaintEvent*)
     drawGraticule(painter, transform, rect());
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setTransform(transform);
-    for (int index : drawOrder_) {
-        if (index == dayIndex_)
-            continue;
-        const auto& path = paths_[index];
-        const QRectF box = path.boundingRect();
-        if (box.isEmpty() || area.top() > box.bottom() || area.bottom() < box.top())
-            continue;
-        const bool active = index == selected_;
-        QPen pen(active ? QColor("#9d520c") : QColor("#266478"));
-        pen.setCosmetic(true);
-        pen.setWidthF(active ? 2.4 : 1.25);
-        painter.setPen(pen);
-        painter.setBrush(active ? QColor(228, 152, 69, 86) : QColor(62, 149, 151, 55));
-        const int first = static_cast<int>(std::ceil((area.left() - box.right()) / period));
-        const int last = static_cast<int>(std::floor((area.right() - box.left()) / period));
-        for (int copy = first; copy <= last; ++copy) {
-            painter.save();
-            painter.translate(copy * period, 0);
-            painter.drawPath(path);
-            painter.restore();
-            drewCoverage = true;
+    if (quiltFrame_) {
+        for (const auto& layer : layers_) {
+            const auto visible = layer.patch.mask.boundingRect().intersected(area);
+            if (layer.portrayal && !visible.isEmpty()) {
+                layer.portrayal->paint(painter, layer.patch.mask, visible);
+                drewCoverage = true;
+            }
+        }
+    } else if (quilt_) {
+        for (int index : quilt_->overviewOrder()) {
+            if (index == dayIndex_)
+                continue;
+            const auto& path = quilt_->paths()[index];
+            const QRectF box = path.boundingRect();
+            if (box.isEmpty() || area.top() > box.bottom() || area.bottom() < box.top())
+                continue;
+            const bool active = index == selected_;
+            QPen pen(active ? QColor("#9d520c") : QColor("#266478"));
+            pen.setCosmetic(true);
+            pen.setWidthF(active ? 2.4 : 1.25);
+            painter.setPen(pen);
+            painter.setBrush(active ? QColor(228, 152, 69, 86) : QColor(62, 149, 151, 55));
+            const int first = static_cast<int>(std::ceil((area.left() - box.right()) / period));
+            const int last = static_cast<int>(std::floor((area.right() - box.left()) / period));
+            for (int copy = first; copy <= last; ++copy) {
+                painter.save();
+                painter.translate(copy * period, 0);
+                painter.drawPath(path);
+                painter.restore();
+                drewCoverage = true;
+            }
         }
     }
     // 日间单元最后绘制，用其真实有效覆盖裁剪，概览描边不会压在海图颜色之上。
     if (dayChart_) {
-        const auto& coverage = paths_[dayIndex_];
+        const auto& coverage = quilt_->paths()[dayIndex_];
         const QRectF box = coverage.boundingRect();
         if (area.bottom() >= box.top() && area.top() <= box.bottom()) {
             const int first = static_cast<int>(std::ceil((area.left() - box.right()) / period));
@@ -306,9 +285,11 @@ void MapView::resizeEvent(QResizeEvent* event)
     QWidget::resizeEvent(event);
     if (autoFit_) {
         if (fitIndex_ >= 0)
-            fitBounds(paths_[fitIndex_].boundingRect());
+            fitBounds(quilt_->paths()[fitIndex_].boundingRect());
         else
             fitAll();
+    } else {
+        emit viewportChanged();
     }
 }
 
@@ -337,6 +318,7 @@ void MapView::mouseMoveEvent(QMouseEvent* event)
     center_.setX(std::remainder(center_.x(), period));
     center_.setY(std::clamp(center_.y(), -90.0, 90.0));
     update();
+    emit viewportChanged();
 }
 
 void MapView::mouseReleaseEvent(QMouseEvent* event)
@@ -369,6 +351,7 @@ void MapView::wheelEvent(QWheelEvent* event)
     center_.setX(std::remainder(center_.x(), period));
     center_.setY(std::clamp(center_.y(), -90.0, 90.0));
     update();
+    emit viewportChanged();
     event->accept();
 }
 

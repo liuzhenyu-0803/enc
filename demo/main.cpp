@@ -11,7 +11,7 @@ int main(int argc, char** argv)
     QApplication app(argc, argv);
     QApplication::setApplicationName("EncDemo");
     QCommandLineParser parser;
-    parser.setApplicationDescription(QObject::tr("S-57 海图单元覆盖浏览器"));
+    parser.setApplicationDescription(QObject::tr("按视口自动选图和接边的 S-57 海图浏览器"));
     parser.addHelpOption();
     parser.addPositionalArgument("directory", QObject::tr("海图目录"), "[directory]");
     parser.process(app);

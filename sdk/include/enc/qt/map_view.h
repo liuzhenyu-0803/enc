@@ -1,7 +1,7 @@
 // Qt 海图视口，根据单元的有效覆盖多边形绘制并处理鼠标交互。
 #pragma once
 
-#include <QPainterPath>
+#include <enc/qt/chart_quilt.h>
 #include <QWidget>
 
 #include <memory>
@@ -28,6 +28,14 @@ public:
     void setDayChart(int cellIndex, const enc::DayChart* chart);
     // 重建覆盖路径；刷新目录时可保留用户手动平移、缩放后的视野。
     void setCatalog(const enc::Catalog* catalog, bool keepManualView = false);
+    // 直接显示后台已经建立的覆盖索引，并清除旧目录的所有日间图层。
+    void setQuiltCatalog(std::shared_ptr<const ChartQuilt> quilt, bool keepManualView = false);
+    // 返回实际地图控件对应的世界矩形和中心纬度的水平显示比例尺。
+    QuiltViewport viewport() const;
+    // 原子替换整幅拼图，按每个单元分得的有效范围显示和点选。
+    void setQuiltFrame(std::vector<QuiltLayer> layers);
+    // 关闭自动日间绘制，回到可点选的静态覆盖概览。
+    void clearQuiltFrame();
     // 定位并高亮所选单元；刷新时可原位恢复高亮，传入负数只清除选择。
     void focusCell(int index, bool keepManualView = false);
     // 调整中心和缩放以展示目录的整体范围。
@@ -38,6 +46,8 @@ signals:
     void cellPicked(int index);
     // 目录设置后，首个带覆盖几何的绘制事件完成。
     void coverageFramePainted();
+    // 视野中心、缩放或控件大小变化后请求一帧新规划。
+    void viewportChanged();
 
 protected:
     // 根据当前视野裁剪并绘制覆盖边界。
@@ -63,9 +73,9 @@ private:
 
     std::unique_ptr<DayPortrayal> dayChart_;
     int dayIndex_ = -1;
-    std::vector<QPainterPath> paths_;
-    std::vector<int> drawOrder_;
-    QRectF catalogBounds_;
+    std::shared_ptr<const ChartQuilt> quilt_;
+    std::vector<QuiltLayer> layers_;
+    bool quiltFrame_ = false;
     QPointF center_;
     double pixelsPerDegree_ = 1.0;
     int selected_ = -1;

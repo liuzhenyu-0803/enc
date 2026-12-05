@@ -1,0 +1,180 @@
+// 用 NOAA 的沿岸图及相邻港图，在真实 Qt 主窗口核对缩放选图、接边和异步刷新。
+#include "main_window.h"
+#include <enc/qt/map_view.h>
+#include <enc/qt/viewport_charts.h>
+
+#include <QAction>
+#include <QDir>
+#include <QFile>
+#include <QLabel>
+#include <QMouseEvent>
+#include <QRegularExpression>
+#include <QTemporaryDir>
+#include <QTreeWidget>
+#include <QWheelEvent>
+#include <QtTest>
+#include <cmath>
+
+using enc::qt::MapView;
+
+namespace {
+
+// 将测试经度展开到当前视口所在的地球副本。
+QPoint pixelAt(const MapView& map, double lon, double lat)
+{
+    const auto view = map.viewport();
+    const auto center = view.bounds.center();
+    return QPoint(qRound(map.width() / 2.0 + std::remainder(lon - center.x(), 360.0) * view.pixelsPerDegree),
+                  qRound(map.height() / 2.0 + (-lat - center.y()) * view.pixelsPerDegree));
+}
+
+// 通过宿主收到的滚轮事件调整相机。
+void zoom(MapView& map, int steps)
+{
+    const auto center = map.rect().center();
+    QWheelEvent wheel(center, map.mapToGlobal(center), {}, QPoint(0, steps * 120),
+                      Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(&map, &wheel);
+}
+
+// 用若干次普通拖动将经纬度目标移到控件中心，保留完整的相机变化事件。
+void panTo(MapView& map, double lon, double lat)
+{
+    const auto center = map.rect().center();
+    for (int i = 0; i < 30; ++i) {
+        const auto delta = center - pixelAt(map, lon, lat);
+        if (delta.manhattanLength() < 3)
+            return;
+        const auto end = center + QPoint(qBound(-250, delta.x(), 250), qBound(-180, delta.y(), 180));
+        QTest::mousePress(&map, Qt::LeftButton, Qt::NoModifier, center);
+        QMouseEvent move(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&map, &move);
+        QTest::mouseRelease(&map, Qt::LeftButton, Qt::NoModifier, end);
+    }
+}
+
+// 从界面上读取可供用户验收的解码次数。
+int decodes(const QLabel& stats)
+{
+    const auto match = QRegularExpression(QStringLiteral("解码 (\\d+) 次")).match(stats.text());
+    return match.hasMatch() ? match.captured(1).toInt() : -1;
+}
+
+} // namespace
+
+// 通过外观和点选同时核对屏幕中实际负责绘制的单元。
+class ViewportUiTest final : public QObject {
+    Q_OBJECT
+private slots:
+    // 从全览定位巴尔的摩，在边界同时看到两张港图及沿岸图，再往返和刷新。
+    void coastAndTwoHarbors()
+    {
+        MainWindow window;
+        auto* map = window.findChild<MapView*>();
+        auto* list = window.findChild<QTreeWidget*>();
+        auto* status = window.findChild<QLabel*>("dayChartStatus");
+        auto* stats = window.findChild<QLabel*>("viewportStats");
+        auto* refresh = window.findChild<QAction*>("refreshDirectoryAction");
+        QVERIFY(map && list && status && stats && refresh);
+        map->setFixedSize(800, 600);
+        window.show();
+        window.openDirectory(QStringLiteral(ENC_QUILT_FIXTURE_DIR));
+        const QString coast = "US3MD1AA", west = "US5BALBA", east = "US5BALBB";
+        const auto only = [status](const QString& id) {
+            return status->text() == QStringLiteral("正在显示 %1 的日间海图。").arg(id);
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(only(coast), 15000);
+        QCOMPARE(list->topLevelItemCount(), 3);
+        QCOMPARE(decodes(*stats), 1);
+        const auto row = list->findItems(west, Qt::MatchExactly).value(0);
+        QVERIFY(row);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, list->visualItemRect(row).center());
+        zoom(*map, 4);
+        QTRY_VERIFY_WITH_TIMEOUT(only(west), 15000);
+        panTo(*map, -76.575, 39.224);
+        const auto threeVisible = [&] {
+            return status->text().contains(coast) && status->text().contains(west) && status->text().contains(east);
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(threeVisible(), 15000);
+        const auto pick = [&](double lon, double lat, const QString& expected) {
+            const auto at = pixelAt(*map, lon, lat);
+            QVERIFY(map->rect().contains(at));
+            QTest::mouseClick(map, Qt::LeftButton, Qt::NoModifier, at);
+            QVERIFY(list->currentItem());
+            QCOMPARE(list->currentItem()->text(0), expected);
+        };
+        pick(-76.576, 39.222, west);
+        pick(-76.574, 39.222, east);
+        pick(-76.575, 39.227, coast);
+        QCOMPARE(map->grab().toImage().pixelColor(pixelAt(*map, -76.575348, 39.223290)), QColor("#BAD5E1"));
+        const int decoded = decodes(*stats);
+        QVERIFY(decoded >= 3);
+        panTo(*map, -76.55, 39.20);
+        QTRY_VERIFY_WITH_TIMEOUT(only(east), 15000);
+        panTo(*map, -76.575, 39.224);
+        QTRY_VERIFY_WITH_TIMEOUT(threeVisible(), 15000);
+        QCOMPARE(decodes(*stats), decoded);
+        refresh->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(threeVisible(), 15000);
+        QCOMPARE(decodes(*stats), decoded);
+        pick(-76.576, 39.222, west);
+
+        // 快速改变比例尺后马上切换目录，已排队的旧任务不能把旧图或状态带回。
+        zoom(*map, -6);
+        zoom(*map, 5);
+        QTemporaryDir empty;
+        QVERIFY(empty.isValid());
+        window.openDirectory(empty.path());
+        QTRY_COMPARE_WITH_TIMEOUT(window.findChild<QLabel*>("cellDetails")->text(),
+                                  QStringLiteral("当前没有显示海图单元。"), 15000);
+        QVERIFY(status->text().isEmpty());
+        QCOMPARE(list->topLevelItemCount(), 0);
+    }
+
+    // 目录已建好后详图文件被移走，读取失败的港图由真实沿岸图补齐。
+    void failedHarborFallsBackToCoast()
+    {
+        QTemporaryDir copy;
+        QVERIFY(copy.isValid());
+        const QDir source(QStringLiteral(ENC_QUILT_FIXTURE_DIR));
+        for (const auto& file : {QString("US3MD1AA/ENC_ROOT/US3MD1AA/US3MD1AA.000"),
+                                 QString("ENC_ROOT/US5BALBA/US5BALBA.000")})
+            QVERIFY(QFile::copy(source.filePath(file), copy.filePath(QFileInfo(file).fileName())));
+        const auto catalog = enc::readCatalog(std::filesystem::u8path(copy.path().toUtf8().toStdString()));
+        QCOMPARE(catalog.cells.size(), std::size_t{2});
+        const enc::qt::ChartQuilt quilt(catalog);
+        enc::qt::ChartCache cache;
+        QVERIFY(QFile::remove(copy.filePath("US5BALBA.000")));
+        const auto result = enc::qt::readViewportCharts(catalog, quilt, {QRectF(-76.58,-39.224,.004,.004),
+                                                                         12000, 25000}, cache);
+        QCOMPARE(result.errors.size(), std::size_t{1});
+        QVERIFY(QString::fromStdString(result.errors.front()).contains("US5BALBA"));
+        QCOMPARE(result.layers.size(), std::size_t{1});
+        QCOMPARE(QString::fromStdString(catalog.cells.at(result.layers.front().patch.index).id), QString("US3MD1AA"));
+        QVERIFY(result.layers.front().patch.mask.contains(QPointF(-76.578, -39.222)));
+    }
+
+    // 固定在西幅内部，从单图目录切换到三图目录；远处的东幅和被覆盖的沿岸图均无需解码。
+    void fixedViewportWithAdditionalCells()
+    {
+        const auto folder = std::filesystem::u8path(QStringLiteral(ENC_QUILT_FIXTURE_DIR).toUtf8().toStdString());
+        const auto one = enc::readCatalog(folder / "ENC_ROOT");
+        const auto all = enc::readCatalog(folder);
+        QCOMPARE(one.cells.size(), std::size_t{1});
+        QCOMPARE(all.cells.size(), std::size_t{3});
+        const enc::qt::QuiltViewport view{QRectF(-76.61, -39.21, .004, .004), 12000, 25000};
+        enc::qt::ChartCache cache;
+        const auto first = enc::qt::readViewportCharts(one, enc::qt::ChartQuilt(one), view, cache);
+        QCOMPARE(first.layers.size(), std::size_t{1});
+        cache.retainCatalog(all);
+        const auto expanded = enc::qt::readViewportCharts(all, enc::qt::ChartQuilt(all), view, cache);
+        QCOMPARE(expanded.layers.size(), std::size_t{1});
+        QCOMPARE(expanded.stats.decodes, std::size_t{1});
+        QVERIFY(expanded.prefetch.empty());
+        QVERIFY(expanded.layers[0].portrayal == first.layers[0].portrayal);
+        QCOMPARE(expanded.layers[0].patch.mask, first.layers[0].patch.mask);
+    }
+};
+
+QTEST_MAIN(ViewportUiTest)
+#include "viewport_ui_test.moc"

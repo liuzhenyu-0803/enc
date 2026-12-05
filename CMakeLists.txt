@@ -18,18 +18,19 @@ if(WIN32 AND GDAL_DIR)
 endif()
 find_package(GDAL 3.10 CONFIG REQUIRED)
 find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Concurrent)
-add_library(enc_sdk STATIC sdk/src/catalog.cpp sdk/src/day_chart.cpp
+add_library(enc_sdk STATIC sdk/src/catalog.cpp sdk/src/catalog_index.cpp sdk/src/day_chart.cpp
     sdk/src/update_chain.cpp sdk/src/update_records.cpp)
 target_include_directories(enc_sdk PUBLIC sdk/include)
 target_link_libraries(enc_sdk PRIVATE GDAL::GDAL)
 
 # 可复用的 Qt 视口适配层与无 Qt 依赖的目录读取分别提供。
-add_library(enc_qt STATIC sdk/qt/map_view.cpp sdk/qt/geo_path.cpp
+add_library(enc_qt STATIC sdk/qt/map_view.cpp sdk/qt/geo_path.cpp sdk/qt/chart_quilt.cpp
+    sdk/qt/chart_cache.cpp sdk/qt/viewport_charts.cpp
     sdk/qt/day_portrayal.cpp sdk/include/enc/qt/map_view.h)
 set_target_properties(enc_qt PROPERTIES AUTOMOC ON)
 target_link_libraries(enc_qt PUBLIC enc_sdk Qt5::Widgets)
 
-add_library(enc_ui STATIC demo/main_window.cpp)
+add_library(enc_ui STATIC demo/main_window.cpp demo/viewport_charts.cpp)
 target_include_directories(enc_ui PUBLIC demo)
 target_link_libraries(enc_ui PUBLIC enc_qt PRIVATE Qt5::Concurrent)
 
@@ -61,18 +62,26 @@ if(BUILD_TESTING)
     set(update_archive "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/updates/US5BALBA.zip")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${update_archive}")
     file(ARCHIVE_EXTRACT INPUT "${update_archive}" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
-    set(enc_test_suites coverage day_chart update_chain update_ui)
+    # 三个原始交换集各保留各自的目录和随附说明，可一起打开复验接边。
+    foreach(cell IN ITEMS US3MD1AA US5BALBB)
+        set(quilt_archive "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/quilt/${cell}.zip")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${quilt_archive}")
+        file(ARCHIVE_EXTRACT INPUT "${quilt_archive}" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/fixtures/${cell}")
+    endforeach()
+    set(enc_test_suites coverage day_chart update_chain update_ui catalog_index chart_cache chart_quilt viewport_ui)
     foreach(suite IN LISTS enc_test_suites)
         add_executable(${suite}_test tests/${suite}_test.cpp)
         set_target_properties(${suite}_test PROPERTIES AUTOMOC ON)
         target_link_libraries(${suite}_test PRIVATE enc_ui Qt5::Test)
         add_test(NAME ${suite} COMMAND ${suite}_test -o -,txt)
     endforeach()
-    foreach(suite IN ITEMS update_chain update_ui)
+    foreach(suite IN ITEMS update_chain update_ui catalog_index chart_cache)
         target_compile_definitions(${suite}_test PRIVATE
             ENC_UPDATE_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures/ENC_ROOT/US5BALBA")
     endforeach()
-    set_tests_properties(${enc_test_suites} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
+    target_compile_definitions(viewport_ui_test PRIVATE ENC_QUILT_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures")
+    set_tests_properties(${enc_test_suites} PROPERTIES ENVIRONMENT
+        "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;ENC_CATALOG_CACHE_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/Testing/catalog-cache")
     if(WIN32)
         set_tests_properties(${enc_test_suites} PROPERTIES ENVIRONMENT_MODIFICATION
             "QT_QPA_FONTDIR=set:$ENV{SystemRoot}/Fonts;PATH=path_list_prepend:${gdal_root}/bin;PATH=path_list_prepend:${qt_bin};OSGEO4W_ROOT=set:${gdal_root};GDAL_DATA=set:${enc_gdal_data};S57_CSV=set:${enc_gdal_data};PROJ_DATA=set:${enc_proj_data};PROJ_LIB=set:${enc_proj_data}")

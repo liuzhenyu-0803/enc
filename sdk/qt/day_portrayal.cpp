@@ -142,45 +142,99 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude)
         }
     }
 
-    byWest_.resize(items_.size());
-    std::iota(byWest_.begin(), byWest_.end(), std::size_t{0});
-    std::sort(byWest_.begin(), byWest_.end(), [this](auto a, auto b) {
-        return items_[a].bounds.left() < items_[b].bounds.left();
-    });
-    if (!byWest_.empty()) {
-        west_ = items_[byWest_.front()].bounds.left();
-        east_ = west_;
+    order_.resize(items_.size());
+    std::iota(order_.begin(), order_.end(), std::size_t{0});
+    if (!items_.empty())
+        buildNode(0, order_.size());
+}
+
+std::size_t DayPortrayal::buildNode(std::size_t first, std::size_t count)
+{
+    QRectF bounds = items_[order_[first]].bounds;
+    QPointF low = bounds.center(), high = low;
+    for (std::size_t i = first + 1; i < first + count; ++i) {
+        const auto& box = items_[order_[i]].bounds;
+        // QRectF::united 会丢弃零宽或零高的矩形，岸线需要保留这两种情况。
+        bounds.setCoords(std::min(bounds.left(), box.left()), std::min(bounds.top(), box.top()),
+                         std::max(bounds.right(), box.right()), std::max(bounds.bottom(), box.bottom()));
+        const auto center = box.center();
+        low = {std::min(low.x(), center.x()), std::min(low.y(), center.y())};
+        high = {std::max(high.x(), center.x()), std::max(high.y(), center.y())};
     }
-    for (auto index : byWest_) {
-        east_ = std::max(east_, items_[index].bounds.right());
-        maxEast_.push_back(east_);
+    const auto index = nodes_.size();
+    nodes_.push_back({bounds, first, count});
+    if (count <= 8)
+        return index;
+    // 一组长平行岸线可能共用经度中心，应按中心分布切割，避免整棵树的经度区间都重合。
+    const bool splitX = (high.x() - low.x()) >= (high.y() - low.y());
+    const auto mid = first + count / 2;
+    std::nth_element(order_.begin() + first, order_.begin() + mid, order_.begin() + first + count,
+                     [this, splitX](std::size_t a, std::size_t b) {
+        const auto ca = items_[a].bounds.center();
+        const auto cb = items_[b].bounds.center();
+        return splitX ? ca.x() < cb.x() : ca.y() < cb.y();
+    });
+    const auto left = buildNode(first, mid - first);
+    const auto right = buildNode(mid, first + count - mid);
+    nodes_[index] = {bounds, 0, 0, left, right};
+    return index;
+}
+
+void DayPortrayal::queryNode(std::size_t index, const QRectF& area, int copy,
+                             std::vector<std::pair<std::size_t, int>>& result) const
+{
+    const auto overlaps = [&area](const QRectF& box) {
+        return box.left() <= area.right() && box.right() >= area.left() &&
+               box.top() <= area.bottom() && box.bottom() >= area.top();
+    };
+    const auto& node = nodes_[index];
+    if (!overlaps(node.bounds))
+        return;
+    if (node.count == 0) {
+        queryNode(node.left, area, copy, result);
+        queryNode(node.right, area, copy, result);
+        return;
+    }
+    for (std::size_t i = node.first; i < node.first + node.count; ++i) {
+        const auto item = order_[i];
+        if (overlaps(items_[item].bounds))
+            result.emplace_back(item, copy);
     }
 }
 
-void DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage, const QRectF& viewport) const
+std::size_t DayPortrayal::estimatedBytes() const
 {
+    auto bytes = sizeof(*this) + items_.capacity() * sizeof(Item) +
+                 nodes_.capacity() * sizeof(Node) + order_.capacity() * sizeof(std::size_t);
+    for (const auto& item : items_) {
+        // 计入 Qt 隐式共享路径的分配容量以及私有对象的包围盒和管理开销估算。
+        bytes += std::size_t(item.path.capacity()) * sizeof(QPainterPath::Element) + 128;
+    }
+    return bytes;
+}
+
+std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
+                                const QRectF& viewport) const
+{
+    const QRectF target = viewport.intersected(coverage.boundingRect());
+    if (target.isEmpty())
+        return 0;
     painter.save();
+    painter.setClipRect(viewport, Qt::IntersectClip);
     painter.setClipPath(coverage, Qt::IntersectClip);
     painter.fillPath(coverage, noData);
     const QTransform projection = painter.worldTransform();
     const double mm = painter.device()->logicalDpiX() / 25.4;
     const double margin = (4 * mm) / projection.m11();
-    const QRectF visible = viewport.adjusted(-margin, -margin, margin, margin);
+    const QRectF visible = target.adjusted(-margin, -margin, margin, margin);
     const QRectF screen = projection.mapRect(visible);
     std::vector<std::pair<std::size_t, int>> candidates;
-    // 通过前缀最东界跳过整段视口外的要素。空间查询要包含与可见范围相交的世界副本。
-    const int firstCopy = static_cast<int>(std::ceil((visible.left() - east_) / geo::period));
-    const int lastCopy = static_cast<int>(std::floor((visible.right() - west_) / geo::period));
-    for (int copy = firstCopy; copy <= lastCopy; ++copy) {
-        const QRectF query = visible.translated(-copy * geo::period, 0);
-        const auto begin = std::lower_bound(maxEast_.begin(), maxEast_.end(), query.left());
-        for (auto it = byWest_.begin() + (begin - maxEast_.begin()); it != byWest_.end(); ++it) {
-            const auto& box = items_[*it].bounds;
-            if (box.left() > query.right())
-                break;
-            if (box.right() >= query.left() && box.top() <= query.bottom() && box.bottom() >= query.top())
-                candidates.emplace_back(*it, copy);
-        }
+    if (!nodes_.empty()) {
+        const auto& bounds = nodes_.front().bounds;
+        const int firstCopy = static_cast<int>(std::ceil((visible.left() - bounds.right()) / geo::period));
+        const int lastCopy = static_cast<int>(std::floor((visible.right() - bounds.left()) / geo::period));
+        for (int copy = firstCopy; copy <= lastCopy; ++copy)
+            queryNode(0, visible.translated(-copy * geo::period, 0), copy, candidates);
     }
     std::sort(candidates.begin(), candidates.end());
     // 投影到 Qt 的逻辑像素后绘制，保证线宽、虚线和图案尺寸随屏幕分辨率取值。
@@ -216,6 +270,7 @@ void DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage, const 
         }
     }
     painter.restore();
+    return candidates.size();
 }
 
 } // namespace enc::qt

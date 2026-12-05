@@ -12,7 +12,7 @@
 class QLabel;
 class QTreeWidget;
 class QAction;
-namespace enc::qt { class MapView; }
+namespace enc::qt { class MapView; class ChartCache; class ChartQuilt; struct ChartCacheStats; }
 
 // 每次打开目录对应一个可取消的任务；界面仅接收最新一次的结果。
 class MainWindow final : public QMainWindow {
@@ -22,10 +22,14 @@ public:
     void openDirectory(const QString& directory);
 
 private:
-    void showCatalog(std::shared_ptr<enc::Catalog> catalog, bool keepManualView);
+    void showCatalog(std::shared_ptr<enc::Catalog> catalog, std::shared_ptr<const enc::qt::ChartQuilt> quilt,
+                     bool keepManualView);
     void selectCell(int index, bool locate, bool keepManualView = false);
-    void requestDayChart(int index);
+    // 平移、缩放和目录变化时只保留最新视口的请求。
+    void requestViewport();
+    void startViewport();
     void clearDayChart();
+    void showCacheStats(double scale, const enc::qt::ChartCacheStats& stats);
     void showErrors();
     void recordFirstFrame();
 
@@ -38,12 +42,15 @@ private:
     QAction* errorsAction_;
     QAction* dayAction_;
     QLabel* dayStatus_;
+    QLabel* viewportStats_;
     QString currentDirectory_;
     QString selectedCellId_;
     std::shared_ptr<enc::Catalog> catalog_;
+    std::shared_ptr<const enc::qt::ChartQuilt> quilt_;
+    std::shared_ptr<enc::qt::ChartCache> chartCache_;
     std::shared_ptr<std::atomic_bool> cancellation_;
     std::shared_ptr<std::atomic_bool> dayCancellation_;
-    int dayIndex_ = -1;
+    bool drawing_ = false;
     QThreadPool workers_;
     QElapsedTimer elapsed_;
     bool awaitingFrame_ = false;

@@ -1,5 +1,6 @@
 // 将同名单元的基础文件和连续更新作为一个版本交给 GDAL，并核对实际应用结果。
 #include "s57_reader.h"
+#include "catalog_index.h"
 
 #include <cpl_vsi.h>
 
@@ -193,7 +194,7 @@ OpenedCell openCell(const CellFiles& files, bool topology)
             throw std::runtime_error("更新缺号，缺少 " + base.stem().u8string() + extension(cell.update + 1));
         const std::string target = snapshot.path(number ? number - baseUpdate : 0);
         auto bytes = snapshot.copy(file, target);
-        cell.sourceFingerprints.push_back(std::hash<std::string_view>{}(bytes));
+        cell.sourceFingerprints.push_back(contentFingerprint(bytes));
         try {
             const auto size = headerSize(bytes);
             bytes.remove_prefix(size);
@@ -248,6 +249,9 @@ OpenedCell openCell(const CellFiles& files, bool topology)
     cell.edition = edition;
     cell.update = update;
     cell.scale = numericField(*header, "DSPM_CSCL");
+    cell.usage = numericField(*header, "DSID_INTU");
+    if (cell.usage < 1 || cell.usage > 6)
+        throw std::runtime_error("航海用途 DSID_INTU 超出 1 至 6");
     if (cell.id.empty() || cell.scale == 0)
         throw std::runtime_error("单元标识或编图比例尺无效");
     return {std::move(dataset), std::move(cell)};

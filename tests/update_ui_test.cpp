@@ -141,6 +141,8 @@ private slots:
         QWheelEvent zoom(harbor, map->mapToGlobal(harbor), {}, QPoint(0, 360),
                          Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
         QApplication::sendEvent(map, &zoom);
+        // 任务 04 的滚轮会启动后台选图；以放大视口已发布的帧作为刷新对照。
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US5BALBA 的日间海图。"), 15000);
         const QImage closeup = map->grab().toImage();
         QVERIFY(closeup != full);
         refresh->trigger();
