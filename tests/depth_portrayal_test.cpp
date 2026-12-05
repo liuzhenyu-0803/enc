@@ -1,4 +1,4 @@
-// 可重复验证逐单元安全等深线、日间测深码位、比例尺及覆盖裁剪。
+// 可重复验证逐单元安全等深线、测深码位、三种配色、比例尺及覆盖裁剪。
 #include "../sdk/qt/day_portrayal.h"
 #include <enc/day_chart.h>
 
@@ -29,7 +29,8 @@ enc::DayFeature contour(double depth, double row, int quality = 0)
 
 // 各场景共用固定地理范围与像素密度，可以独立传入覆盖孔洞。
 QImage render(const enc::qt::DayPortrayal& portrayal, const enc::DepthDisplaySettings& settings,
-              double scale = 0, std::size_t* submitted = nullptr, const QPainterPath& coverage = {})
+              double scale = 0, std::size_t* submitted = nullptr, const QPainterPath& coverage = {},
+              enc::ColorScheme scheme = enc::ColorScheme::Day)
 {
     QImage image(160, 128, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
@@ -41,7 +42,7 @@ QImage render(const enc::qt::DayPortrayal& portrayal, const enc::DepthDisplaySet
     auto mask = coverage;
     if (mask.isEmpty())
         mask.addRect(extent);
-    const auto count = portrayal.paint(painter, mask, extent, settings, scale);
+    const auto count = portrayal.paint(painter, mask, extent, settings, scale, scheme);
     if (submitted)
         *submitted = count;
     painter.end();
@@ -73,12 +74,88 @@ QImage pointImage(double depth, enc::SoundingGroup group = {})
     return render(enc::qt::DayPortrayal(pointChart(depth, std::move(group)), 0), {});
 }
 
+// 创建可定位到固定像素的矩形海图面。
+enc::DayFeature areaBox(int left, int top, int right, int bottom)
+{
+    enc::DayFeature area;
+    area.areas.push_back({{location(left, top), location(right, top),
+                           location(right, bottom), location(left, bottom)}, {}});
+    return area;
+}
+
+// 一张图同时显示五种水域底色、陆地、两类等深线、雷达岸线、测深数字和缺测图案。
+enc::DayChart paletteChart()
+{
+    enc::DayChart chart;
+    const int lower[] = {-2, 0, 5, 15, 35};
+    for (int i = 0; i < 5; ++i) {
+        auto area = areaBox(25 * i, 0, 25 * (i + 1), 128);
+        area.depthMin = lower[i];
+        area.depthMax = lower[i] + 1;
+        chart.features.push_back(std::move(area));
+    }
+    auto land = areaBox(125, 0, 145, 128);
+    land.object = enc::DayObject::LandArea;
+    chart.features.push_back(std::move(land));
+    chart.features.push_back(areaBox(70, 58, 150, 124));
+    chart.features.push_back(contour(5, 35.5));
+    chart.features.push_back(contour(20, 42.5));
+    enc::DayFeature radar;
+    radar.object = enc::DayObject::Coastline;
+    radar.radarConspicuous = 1;
+    radar.lines.push_back({location(8, 50.5), location(152, 50.5)});
+    chart.features.push_back(std::move(radar));
+    enc::SoundingGroup soundings;
+    soundings.points = {{location(24.1, 70), 1}, {location(48.1, 70), 11}};
+    chart.soundings.push_back(std::move(soundings));
+    return chart;
+}
+
 } // namespace
 
 // 从 SDK 实际提交的几何与图像检查绘制规则。
 class DepthPortrayalTest : public QObject {
     Q_OBJECT
 private slots:
+    // 固定阈值、几何、像素密度和相机，以对照色表的独立数值检查每种笔色。
+    void colorsAtFixedViewport()
+    {
+        const enc::qt::DayPortrayal portrayal(paletteChart(), 0);
+        const enc::DepthDisplaySettings settings{10, 10, true};
+        const auto frame = [&](enc::ColorScheme scheme) {
+            return render(portrayal, settings, 5000, nullptr, {}, scheme);
+        };
+        const auto day = frame(enc::ColorScheme::Day);
+        const auto dusk = frame(enc::ColorScheme::Dusk);
+        const auto night = frame(enc::ColorScheme::Night);
+        // 各像素分别对应 OpenCPN 5.14.2 中 DAY_BRIGHT、DUSK、NIGHT 的 RGB。
+        struct Probe { QPoint point; const char *day, *dusk, *night; };
+        const Probe probes[] = {
+            {{10, 12}, "#83b295", "#15251f", "#080b09"},  // DEPIT
+            {{35, 12}, "#73b6ef", "#16232f", "#030413"},  // DEPVS
+            {{60, 12}, "#98c5f2", "#151b21", "#030413"},  // DEPMS
+            {{85, 12}, "#bad5e1", "#0c0e0f", "#070707"},  // DEPMD
+            {{110,12}, "#d4eaee", "#070707", "#070707"},  // DEPDW
+            {{135,12}, "#c9b97a", "#2c291b", "#0d0a08"},  // LANDA
+            {{155,12}, "#a3b4b7", "#292e2e", "#070707"},  // NODTA 覆盖底色
+            {{35, 35}, "#7d898c", "#292e2e", "#1f2223"},  // DEPCN
+            {{35, 42}, "#525a5c", "#363c3d", "#252929"},  // DEPSC
+            {{35, 50}, "#525a5c", "#363c3d", "#252929"},  // CSTLN
+            {{35, 51}, "#d3a6e9", "#3a1439", "#341234"},  // CHMGF 雷达显著岸线铺底
+            {{22, 70}, "#070707", "#474e4f", "#2b3030"},  // SNDG2
+            {{46, 70}, "#7d898c", "#292e2e", "#1f2223"},  // SNDG1
+            {{110,74}, "#a3b4b7", "#292e2e", "#070707"},  // NODTA 缺测面底色
+            {{70, 75}, "#7d898c", "#363c3d", "#1f2223"},  // CHGRD 缺测面边框
+            {{96, 96}, "#7d898c", "#363c3d", "#1f2223"}   // CHGRD 缺测面交错短横
+        };
+        for (const auto& probe : probes) {
+            QCOMPARE(day.pixelColor(probe.point), QColor(probe.day));
+            QCOMPARE(dusk.pixelColor(probe.point), QColor(probe.dusk));
+            QCOMPARE(night.pixelColor(probe.point), QColor(probe.night));
+        }
+        QCOMPARE(frame(enc::ColorScheme::Day), day);
+    }
+
     // 同一请求在两个单元可选中不同实线，超过本单元最大值则恢复普通线。
     void selectPerCell()
     {

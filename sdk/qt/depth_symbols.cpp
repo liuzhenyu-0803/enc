@@ -1,5 +1,6 @@
 // 按 SNDFRM02 的米制码位独立绘制数字。所有点共用字形，不依赖系统字体。
 #include "depth_symbols.h"
+#include "chart_palette.h"
 
 #include <QPainter>
 #include <QPainterPath>
@@ -63,7 +64,7 @@ const std::array<QPainterPath, 10>& digits()
 } // namespace
 
 void drawSounding(QPainter& painter, QPointF anchor, double depth, double safetyDepth,
-                  bool swept, bool unreliable, double pixelsPerMm)
+                  bool swept, bool unreliable, double pixelsPerMm, ColorScheme scheme)
 {
     // 米制数字采用五个整数码位；无有效码位的源值不应变成另一个水深。
     const double magnitude = std::abs(depth);
@@ -72,7 +73,7 @@ void drawSounding(QPainter& painter, QPointF anchor, double depth, double safety
     const int decimetres = int(std::floor(magnitude * 10.0 + 1e-8));
     const int whole = decimetres / 10;
     const int fraction = whole < 31 ? decimetres % 10 : 0;
-    const QColor ink = depth <= safetyDepth ? QColor(7, 7, 7) : QColor(125, 137, 140);
+    const auto ink = chartColor(scheme, depth <= safetyDepth ? ChartColor::SNDG2 : ChartColor::SNDG1);
     painter.save();
     painter.translate(anchor);
     // 以 96 DPI 处的符号码位为基准，缩放视图不改变符号的物理尺寸。

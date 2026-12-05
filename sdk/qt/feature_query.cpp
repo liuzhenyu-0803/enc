@@ -195,7 +195,8 @@ std::vector<FeatureHit> DayPortrayal::hitTest(const QPointF& screen, const QTran
             QPainter painter(&ink);
             painter.translate(-pickBox.topLeft());
             painter.setClipPath(visibleScreen, Qt::IntersectClip);
-            drawItem(painter, item, placement, pickBox, settings, selected, dpi);
+            // 三张色表中的笔色都不透明，命中只取覆盖率，各配色共用同一份几何判定。
+            drawItem(painter, item, placement, pickBox, settings, selected, dpi, ColorScheme::Day);
             painter.end();
             for (int y = 0; y < ink.height() && !matched; ++y) {
                 for (int x = 0; x < ink.width(); ++x) {

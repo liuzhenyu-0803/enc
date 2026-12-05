@@ -35,7 +35,7 @@ void MainWindow::requestViewport()
     if (dayCancellation_)
         dayCancellation_->store(true);
     dayCancellation_ = std::make_shared<std::atomic_bool>(false);
-    dayStatus_->setText(tr("正在按视口选择日间海图…"));
+    dayStatus_->setText(tr("正在按视口选择海图…"));
     if (!drawing_)
         startViewport();
 }
@@ -69,10 +69,10 @@ void MainWindow::startViewport()
             map_->clearQuiltFrame();
         else
             map_->setQuiltFrame(std::move(frame->layers));
-        QString description = ids.isEmpty() ? tr("当前视口没有可显示的日间海图。")
-            : tr("正在显示 %1 的日间海图。").arg(ids.join(QStringLiteral("、")));
+        QString description = ids.isEmpty() ? tr("当前视口没有可显示的海图。")
+            : tr("正在显示 %1 的海图。").arg(ids.join(QStringLiteral("、")));
         if (!ids.isEmpty() && !frame->hasDayFeatures)
-            description = tr("%1 未包含可绘制的日间要素。").arg(ids.join(QStringLiteral("、")));
+            description = tr("%1 未包含可绘制的海图要素。").arg(ids.join(QStringLiteral("、")));
         if (!errors.isEmpty())
             description += "\n" + errors.join("\n") + tr("\n可按 F5 刷新目录重试。");
         dayStatus_->setText(description);

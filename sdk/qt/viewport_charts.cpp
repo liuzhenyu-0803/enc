@@ -27,7 +27,7 @@ ViewportCharts readViewportCharts(const Catalog& catalog, const ChartQuilt& quil
                 return {};
             if (!data.portrayal) {
                 unavailable.push_back(patch.index);
-                result.errors.push_back(cell.id + " 日间海图未显示：" + data.error);
+                result.errors.push_back(cell.id + " 海图未显示：" + data.error);
             }
             loaded.emplace(patch.index, std::move(data));
         }

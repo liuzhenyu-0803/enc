@@ -41,7 +41,7 @@ void FeatureInspector::clear()
     if (!hits_.empty())
         showHits({}, false);
     objects_->setEnabled(false);
-    status_->setText(tr("请在日间海图上点击要素。"));
+    status_->setText(tr("请在海图上点击要素。"));
 }
 
 void FeatureInspector::showHits(std::vector<enc::qt::FeatureHit> hits, bool preserveSelection)

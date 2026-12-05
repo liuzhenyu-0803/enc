@@ -7,6 +7,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -53,11 +54,21 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     refreshAction_->setShortcut(Qt::Key_F5);
     refreshAction_->setEnabled(false);
     auto* fit = bar->addAction(tr("显示全部"));
-    dayAction_ = bar->addAction(tr("日间海图"));
+    dayAction_ = bar->addAction(tr("显示海图"));
     dayAction_->setObjectName("dayChartAction");
     dayAction_->setCheckable(true);
     dayAction_->setChecked(true);
-    dayAction_->setToolTip(tr("随视口和比例尺自动选图，显示日间海图并支持要素点选"));
+    dayAction_->setToolTip(tr("随视口和比例尺自动选图，显示海图并支持要素点选"));
+    auto* schemeLabel = new QLabel(tr("配色"), bar);
+    auto* schemes = new QComboBox(bar);
+    schemes->setObjectName("chartColorScheme");
+    schemes->setAccessibleName(schemeLabel->text());
+    schemes->addItem(tr("日间"), static_cast<int>(enc::ColorScheme::Day));
+    schemes->addItem(tr("黄昏"), static_cast<int>(enc::ColorScheme::Dusk));
+    schemes->addItem(tr("夜间"), static_cast<int>(enc::ColorScheme::Night));
+    schemeLabel->setBuddy(schemes);
+    bar->addWidget(schemeLabel);
+    bar->addWidget(schemes);
     errorsAction_ = bar->addAction(tr("查看读取问题"));
     errorsAction_->setObjectName("catalogErrorsAction");
     errorsAction_->setEnabled(false);
@@ -80,6 +91,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     details_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     panel->addWidget(details_);
     map_ = new MapView(splitter);
+    connect(schemes, qOverload<int>(&QComboBox::currentIndexChanged), map_, [this, schemes](int index) {
+        map_->setColorScheme(static_cast<enc::ColorScheme>(schemes->itemData(index).toInt()));
+    });
     addDepthControls(panel);
     dayStatus_ = new QLabel(side);
     dayStatus_->setObjectName("dayChartStatus");

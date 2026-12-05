@@ -101,9 +101,10 @@ private slots:
         auto* status = window.findChild<QLabel*>("dayChartStatus");
         auto* stats = window.findChild<QLabel*>("viewportStats");
         auto* objects = window.findChild<QComboBox*>("pickedObjects");
+        auto* scheme = window.findChild<QComboBox*>("chartColorScheme");
         auto* table = window.findChild<QTableWidget*>("featureProperties");
         auto* day = window.findChild<QAction*>("dayChartAction");
-        QVERIFY(map && status && stats && objects && table && day);
+        QVERIFY(map && status && stats && objects && scheme && table && day);
         map->setFixedSize(800, 600);
         window.show();
         window.openDirectory(QStringLiteral(ENC_UPDATE_FIXTURE_DIR));
@@ -142,6 +143,25 @@ private slots:
         QCOMPARE(tableValue(*table, "LITCHR"), QString("2"));
         QCOMPARE(tableValue(*table, "COLOUR"), QString("3"));
         QCOMPARE(tableValue(*table, "SIGPER").toDouble(), 4.);
+        // 同一片灯浮标的实色笔迹随色表改变；已点选的灯光记录、点击次序和缓存计数保持一致。
+        const auto light = objects->currentText();
+        const auto count = objects->count();
+        for (const auto& sample : {qMakePair(QStringLiteral("黄昏"), qRgb(80, 28, 35)),
+                                   qMakePair(QStringLiteral("夜间"), qRgb(59, 17, 10)),
+                                   qMakePair(QStringLiteral("日间"), qRgb(241, 84, 105))}) {
+            scheme->setCurrentText(sample.first);
+            map->render(&image);
+            int solid = 0;
+            for (int y = patch.top(); y <= patch.bottom(); ++y)
+                for (int x = patch.left(); x <= patch.right(); ++x)
+                    solid += image.pixel(x, y) == sample.second;
+            QVERIFY2(solid > 0, qPrintable(sample.first));
+            QCOMPARE(objects->currentText(), light);
+            QCOMPARE(objects->count(), count);
+            QCOMPARE(tableValue(*table, "灯质"), QString("Fl R 4s"));
+            QCOMPARE(map->featuresAt(anchor).size(), static_cast<std::size_t>(count));
+            QCOMPARE(stats->text(), before);
+        }
         QVERIFY(choose(*objects, "BOYLAT", 14));
         QCOMPARE(tableValue(*table, "名称"), QString("Curtis Bay Lighted Buoy 12"));
         QCOMPARE(tableValue(*table, "CATLAM"), QString("2"));

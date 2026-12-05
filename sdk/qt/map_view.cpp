@@ -2,6 +2,7 @@
 #include <enc/qt/map_view.h>
 #include <enc/catalog.h>
 #include "day_portrayal.h"
+#include "chart_palette.h"
 #include "geo_path.h"
 
 #include <QApplication>
@@ -17,8 +18,31 @@ namespace {
 using enc::qt::geo::period;
 constexpr double maxZoom = 10000000.0;
 
+// 非海图区域的底色、经纬网和目录边界。日间沿用原来的概览，暗色环境使用对应界面色。
+struct OverviewColors {
+    QColor background, grid, text, boundary, selection, fill, selectedFill;
+};
+
+// 目录轮廓使用半透明填充，让覆盖区下方的地理参照仍然可见。
+OverviewColors overviewColors(enc::ColorScheme scheme)
+{
+    using namespace enc::qt;
+    if (scheme == enc::ColorScheme::Day)
+        return {QColor("#edf4f5"), QColor("#c4d6da"), QColor("#476970"), QColor("#266478"),
+                QColor("#9d520c"), QColor(62, 149, 151, 55), QColor(228, 152, 69, 86)};
+    const auto boundary = chartColor(scheme, ChartColor::UINFB);
+    const auto selection = chartColor(scheme, ChartColor::UINFO);
+    auto fill = boundary;
+    fill.setAlpha(55);
+    auto selectedFill = selection;
+    selectedFill.setAlpha(86);
+    return {chartColor(scheme, ChartColor::UIBCK), chartColor(scheme, ChartColor::UIBDR),
+            chartColor(scheme, ChartColor::UINFD), boundary, selection, fill, selectedFill};
+}
+
 // 在地图上用经纬度网格给真实覆盖边界提供位置参照。
-void drawGraticule(QPainter& painter, const QTransform& transform, const QRectF& viewport)
+void drawGraticule(QPainter& painter, const QTransform& transform, const QRectF& viewport,
+                   const OverviewColors& colors)
 {
     const QRectF area = transform.inverted().mapRect(viewport);
     const double target = 110.0 / transform.m11();
@@ -26,12 +50,12 @@ void drawGraticule(QPainter& painter, const QTransform& transform, const QRectF&
     const double ratio = target / magnitude;
     const double step = magnitude * (ratio < 2 ? 2 : ratio < 5 ? 5 : 10);
     const int precision = std::max(0, static_cast<int>(-std::floor(std::log10(step))));
-    painter.setPen(QColor("#c4d6da"));
+    painter.setPen(colors.grid);
     for (double x = std::ceil(area.left() / step) * step; x <= area.right(); x += step) {
         const double px = transform.map(QPointF(x, 0)).x();
         painter.drawLine(QPointF(px, 0), QPointF(px, viewport.height()));
         painter.save();
-        painter.setPen(QColor("#476970"));
+        painter.setPen(colors.text);
         const double longitude = std::remainder(x, period);
         painter.drawText(QPointF(px + 4, 16), QString::number(std::abs(longitude), 'f', precision) +
                          (longitude < 0 ? QStringLiteral("°W") : QStringLiteral("°E")));
@@ -43,7 +67,7 @@ void drawGraticule(QPainter& painter, const QTransform& transform, const QRectF&
         const double py = transform.map(QPointF(0, y)).y();
         painter.drawLine(QPointF(0, py), QPointF(viewport.width(), py));
         painter.save();
-        painter.setPen(QColor("#476970"));
+        painter.setPen(colors.text);
         painter.drawText(QPointF(5, py - 3), QString::number(std::abs(y), 'f', precision) +
                          (y > 0 ? QStringLiteral("°S") : QStringLiteral("°N")));
         painter.restore();
@@ -126,6 +150,15 @@ void MapView::clearQuiltFrame()
     layers_.clear();
     quiltFrame_ = false;
     emit depthDisplayChanged();
+    update();
+}
+
+// 切换色表只安排重绘，保持视口、解码缓存和点选状态。
+void MapView::setColorScheme(ColorScheme scheme)
+{
+    if (scheme_ == scheme)
+        return;
+    scheme_ = scheme;
     update();
 }
 
@@ -289,8 +322,9 @@ void MapView::paintEvent(QPaintEvent*)
     const QRectF area = transform.inverted().mapRect(QRectF(rect()).adjusted(-2, -2, 2, 2));
     bool drewCoverage = false;
     QPainter painter(this);
-    painter.fillRect(rect(), QColor("#edf4f5"));
-    drawGraticule(painter, transform, rect());
+    const auto colors = overviewColors(scheme_);
+    painter.fillRect(rect(), colors.background);
+    drawGraticule(painter, transform, rect(), colors);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setTransform(transform);
     const double displayScale = viewport().scale;
@@ -298,7 +332,7 @@ void MapView::paintEvent(QPaintEvent*)
         for (const auto& layer : layers_) {
             const auto visible = layer.patch.mask.boundingRect().intersected(area);
             if (layer.portrayal && !visible.isEmpty()) {
-                layer.portrayal->paint(painter, layer.patch.mask, visible, depthSettings_, displayScale);
+                layer.portrayal->paint(painter, layer.patch.mask, visible, depthSettings_, displayScale, scheme_);
                 drewCoverage = true;
             }
         }
@@ -311,11 +345,11 @@ void MapView::paintEvent(QPaintEvent*)
             if (box.isEmpty() || area.top() > box.bottom() || area.bottom() < box.top())
                 continue;
             const bool active = index == selected_;
-            QPen pen(active ? QColor("#9d520c") : QColor("#266478"));
+            QPen pen(active ? colors.selection : colors.boundary);
             pen.setCosmetic(true);
             pen.setWidthF(active ? 2.4 : 1.25);
             painter.setPen(pen);
-            painter.setBrush(active ? QColor(228, 152, 69, 86) : QColor(62, 149, 151, 55));
+            painter.setBrush(active ? colors.selectedFill : colors.fill);
             const int first = static_cast<int>(std::ceil((area.left() - box.right()) / period));
             const int last = static_cast<int>(std::floor((area.right() - box.left()) / period));
             for (int copy = first; copy <= last; ++copy) {
@@ -327,7 +361,7 @@ void MapView::paintEvent(QPaintEvent*)
             }
         }
     }
-    // 日间单元最后绘制，用其真实有效覆盖裁剪，概览描边不会压在海图颜色之上。
+    // 详图单元最后绘制，用其真实有效覆盖裁剪，概览描边不会压在海图颜色之上。
     if (dayChart_) {
         const auto& coverage = quilt_->paths()[dayIndex_];
         const QRectF box = coverage.boundingRect();
@@ -338,7 +372,7 @@ void MapView::paintEvent(QPaintEvent*)
                 const double shift = copy * period;
                 painter.save();
                 painter.translate(shift, 0);
-                dayChart_->paint(painter, coverage, area.translated(-shift, 0), depthSettings_, displayScale);
+                dayChart_->paint(painter, coverage, area.translated(-shift, 0), depthSettings_, displayScale, scheme_);
                 painter.restore();
                 drewCoverage = true;
             }

@@ -3,6 +3,7 @@
 
 #include <enc/qt/chart_quilt.h>
 #include <enc/qt/feature_hit.h>
+#include <enc/color_scheme.h>
 #include <enc/depth_display.h>
 #include <QWidget>
 
@@ -26,20 +27,24 @@ class MapView final : public QWidget {
 public:
     // 创建地图视口。
     explicit MapView(QWidget* parent = nullptr);
-    // 释放日间绘图缓存。
+    // 释放单元绘图缓存。
     ~MapView() override;
-    // 展示一个单元的日间详图；传入空指针可返回覆盖概览。控件不保留外部指针。
+    // 展示一个单元的详图；传入空指针可返回覆盖概览。控件不保留外部指针。
     void setDayChart(int cellIndex, const enc::DayChart* chart);
     // 重建覆盖路径；刷新目录时可保留用户手动平移、缩放后的视野。
     void setCatalog(const enc::Catalog* catalog, bool keepManualView = false);
-    // 直接显示后台已经建立的覆盖索引，并清除旧目录的所有日间图层。
+    // 直接显示后台已经建立的覆盖索引，并清除旧目录的所有海图图层。
     void setQuiltCatalog(std::shared_ptr<const ChartQuilt> quilt, bool keepManualView = false);
     // 返回实际地图控件对应的世界矩形和中心纬度的水平显示比例尺。
     QuiltViewport viewport() const;
     // 原子替换整幅拼图，按每个单元分得的有效范围显示和点选。
     void setQuiltFrame(std::vector<QuiltLayer> layers);
-    // 关闭自动日间绘制，回到可点选的静态覆盖概览。
+    // 关闭自动详图绘制，回到可点选的静态覆盖概览。
     void clearQuiltFrame();
+    // 设置此视口的配色；复用已发布的几何，后续异步到达的帧也采用当前色表。
+    void setColorScheme(ColorScheme scheme);
+    // 返回当前视口的色表，默认为日间。
+    ColorScheme colorScheme() const { return scheme_; }
     // 更新水深显示参数，复用各单元已解码的几何与测深点。
     void setDepthDisplaySettings(const DepthDisplaySettings& settings);
     // 返回当前用于绘制的深度设置。
@@ -92,6 +97,7 @@ private:
     std::shared_ptr<const ChartQuilt> quilt_;
     std::vector<QuiltLayer> layers_;
     bool quiltFrame_ = false;
+    ColorScheme scheme_ = ColorScheme::Day;
     DepthDisplaySettings depthSettings_;
     QPointF center_;
     double pixelsPerDegree_ = 1.0;

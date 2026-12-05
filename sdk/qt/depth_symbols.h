@@ -1,6 +1,7 @@
-// 日间测深符号，仅供 Qt 绘制后端使用。
+// 绘制采用当前配色的测深符号，仅供 Qt 绘制后端使用。
 #pragma once
 
+#include <enc/color_scheme.h>
 #include <QPointF>
 
 class QPainter;
@@ -12,6 +13,6 @@ constexpr double soundingMarginMm = 6.0;
 
 // 在逻辑像素锚点处放置米制测深数字及质量记号，并按屏幕像素密度缩放。
 void drawSounding(QPainter& painter, QPointF anchor, double depth, double safetyDepth,
-                  bool swept, bool unreliable, double pixelsPerMm);
+                  bool swept, bool unreliable, double pixelsPerMm, ColorScheme scheme);
 
 } // namespace enc::qt

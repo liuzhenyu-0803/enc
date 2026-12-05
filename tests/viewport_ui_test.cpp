@@ -87,7 +87,7 @@ private slots:
         window.openDirectory(QStringLiteral(ENC_QUILT_FIXTURE_DIR));
         const QString coast = "US3MD1AA", west = "US5BALBA", east = "US5BALBB";
         const auto only = [status](const QString& id) {
-            return status->text() == QStringLiteral("正在显示 %1 的日间海图。").arg(id);
+            return status->text() == QStringLiteral("正在显示 %1 的海图。").arg(id);
         };
         QTRY_VERIFY_WITH_TIMEOUT(only(coast), 15000);
         QCOMPARE(list->topLevelItemCount(), 3);

@@ -321,13 +321,13 @@ private slots:
         choose(west);
         choose(pacific);
         choose(west);
-        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US3WA03M 的日间海图。"), 15000);
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US3WA03M 的海图。"), 15000);
         const QImage day = map->grab().toImage();
         toggle->trigger();
         QVERIFY(status->text().isEmpty());
         QVERIFY(map->grab().toImage() != day);
         toggle->trigger();
-        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US3WA03M 的日间海图。"), 15000);
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US3WA03M 的海图。"), 15000);
         QCOMPARE(map->grab().toImage(), day);
     }
 

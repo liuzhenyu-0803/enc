@@ -1,4 +1,4 @@
-// 对照真实灯质、日间色表和已知标位，检查符号以及共享的点击轮廓。
+// 对照真实灯质、三套色表和已知标位，检查符号以及共享的点击轮廓。
 #include "../sdk/qt/nav_symbols.h"
 #include <enc/feature_info.h>
 #include <enc/qt/nav_text.h>
@@ -9,13 +9,23 @@
 
 namespace {
 // 在固定像素密度下绘制已编译符号；中心点是 S-57 原始标位。
-QImage render(const enc::qt::NavSymbol& symbol)
+QImage render(const enc::qt::NavSymbol& symbol, enc::ColorScheme scheme = enc::ColorScheme::Day, double dpi = 96)
 {
     QImage image(220, 180, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     QPainter painter(&image);
-    enc::qt::drawNavSymbol(painter, symbol, {80, 85}, 96);
+    enc::qt::drawNavSymbol(painter, symbol, {80, 85}, dpi, scheme);
     return image;
+}
+
+// 仅检查标签占用的窗口，允许不同平台的字形栅格化位置略有差异。
+bool containsInk(const QImage& image, const QRect& region, QColor expected)
+{
+    for (int y = region.top(); y <= region.bottom(); ++y)
+        for (int x = region.left(); x <= region.right(); ++x)
+            if (image.pixelColor(x, y) == expected)
+                return true;
+    return false;
 }
 }
 
@@ -49,6 +59,34 @@ private slots:
         QVERIFY(enc::qt::hitNavSymbol(green, {6, -5}, 96, 0));
         QCOMPARE(render(red).pixelColor(86, 80).alpha(), 0);
         QVERIFY(render(green).pixelColor(86, 80).alpha() > 0);
+    }
+
+    // 复用同一个红锥与灯芒，在三表分别检查内部、外轮廓和源名称、灯质字形。
+    void cachedSymbolsAcrossSchemes()
+    {
+        const auto buoy = enc::qt::compileNavSymbol({"BOYLAT", "Buoy 12", 14, {{"CATLAM", "2"}, {"COLOUR", "3"}}});
+        const auto light = enc::qt::compileNavSymbol({"LIGHTS", "", 23, {{"LITCHR", "2"}, {"COLOUR", "3"}, {"SIGPER", "4"}}});
+        // 颜色由固定版本 chartsymbols.xml 独立取得，避免测试和被测代码共用查色入口。
+        struct Sample {
+            enc::ColorScheme scheme;
+            QColor red, text;
+        };
+        const Sample samples[] = {
+            {enc::ColorScheme::Day, {241, 84, 105}, {7, 7, 7}},
+            {enc::ColorScheme::Dusk, {80, 28, 35}, {54, 60, 61}},
+            {enc::ColorScheme::Night, {59, 17, 10}, {31, 34, 35}},
+        };
+        const auto day = render(buoy, enc::ColorScheme::Day, 192);
+        for (const auto& sample : samples) {
+            const auto buoyImage = render(buoy, sample.scheme, 192);
+            const auto lightImage = render(light, sample.scheme, 192);
+            QCOMPARE(buoyImage.pixelColor(84, 81), sample.red);
+            QCOMPARE(buoyImage.pixelColor(88, 81), QColor(7, 7, 7)); // 始终使用 OUTLW。
+            QCOMPARE(lightImage.pixelColor(100, 105), sample.red);
+            QVERIFY(containsInk(buoyImage, QRect(0, 35, 64, 30), sample.text));
+            QVERIFY(containsInk(lightImage, QRect(115, 83, 100, 30), sample.text));
+        }
+        QCOMPARE(render(buoy, enc::ColorScheme::Day, 192), day);
     }
 
     // 用港图两盏同位航标灯及沿岸莫尔斯灯检查灯质，缺项不能补成白灯或固定灯。

@@ -1,5 +1,6 @@
-// 对单个单元编译日间几何和测深索引，根据当前视口及航海员设置绘制。
+// 对单个单元编译几何和测深索引，根据当前视口、配色及航海员设置绘制。
 #include "day_portrayal.h"
+#include "chart_palette.h"
 #include "depth_symbols.h"
 #include "geo_path.h"
 #include <enc/day_chart.h>
@@ -13,37 +14,32 @@
 namespace enc::qt {
 namespace {
 
-// DAY_BRIGHT 调色表中的具名颜色；RGB 用于桌面显示参考。
-const QColor land(201, 185, 122);        // LANDA
-const QColor coast(82, 90, 92);         // CSTLN
-const QColor radar(211, 166, 233);      // CHMGF
-const QColor noData(163, 180, 183);     // NODTA
-const QColor surveyMark(125, 137, 140); // CHGRD
-
 // 四色模式默认的浅、深分界是 2、30 米，航海员改变中间分界时保持阈值有序。
-QColor waterColor(double lower, double upper, double safetyContour)
+ChartColor waterColor(double lower, double upper, double safetyContour)
 {
     const auto above = [=](double threshold) { return lower >= threshold && upper > threshold; };
     if (above(std::max(30.0, safetyContour)))
-        return QColor(212, 234, 238); // DEPDW
+        return ChartColor::DEPDW;
     if (above(safetyContour))
-        return QColor(186, 213, 225); // DEPMD
+        return ChartColor::DEPMD;
     if (above(std::min(2.0, safetyContour)))
-        return QColor(152, 197, 242); // DEPMS
+        return ChartColor::DEPMS;
     if (lower >= 0 && upper > 0)
-        return QColor(115, 182, 239); // DEPVS
-    return QColor(131, 178, 149);     // DEPIT
+        return ChartColor::DEPVS;
+    return ChartColor::DEPIT;
 }
 
 // 在逻辑屏幕坐标中画 PRTSUR01 的交错短横和边线，缩放海图时保持图案的物理尺寸。
-void drawSurveyPattern(QPainter& painter, const QPainterPath& shape, const QRectF& screen, double mm)
+void drawSurveyPattern(QPainter& painter, const QPainterPath& shape, const QRectF& screen, double mm,
+                       ColorScheme scheme)
 {
     const QRectF box = shape.boundingRect();
     const QRectF visible = box.intersected(screen);
     const double width = 2.02 * mm;
     const double stepX = width + 10 * mm;
     const double stepY = 10 * mm;
-    painter.fillPath(shape, noData);
+    const auto surveyMark = chartColor(scheme, ChartColor::CHGRD);
+    painter.fillPath(shape, chartColor(scheme, ChartColor::NODTA));
     painter.save();
     painter.setClipPath(shape, Qt::IntersectClip);
     painter.setPen(QPen(surveyMark, 2, Qt::SolidLine, Qt::FlatCap));
@@ -60,14 +56,14 @@ void drawSurveyPattern(QPainter& painter, const QPainterPath& shape, const QRect
 }
 
 // 沿完整岸线连续布置 LOWACC21，即使每对相邻顶点都很近仍保留图案。
-void drawLowAccuracy(QPainter& painter, const QPainterPath& shape, QRectF screen, double mm)
+void drawLowAccuracy(QPainter& painter, const QPainterPath& shape, QRectF screen, double mm, ColorScheme scheme)
 {
     const double period = 3.01 * mm;
     const double centerOffset = 2.36 * mm;
     const int cycles = static_cast<int>(std::floor(shape.length() / period));
     const double tail = cycles * period;
     screen.adjust(-period, -period, period, period);
-    painter.setPen(QPen(coast, 1, Qt::SolidLine, Qt::FlatCap));
+    painter.setPen(QPen(chartColor(scheme, ChartColor::CSTLN), 1, Qt::SolidLine, Qt::FlatCap));
     painter.setBrush(Qt::NoBrush);
     double distance = 0;
     for (int i = 1; i < shape.elementCount(); ++i) {
@@ -278,7 +274,7 @@ std::size_t DayPortrayal::estimatedBytes() const
 
 std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
                                 const QRectF& viewport, const DepthDisplaySettings& settings,
-                                double displayScale) const
+                                double displayScale, ColorScheme scheme) const
 {
     const QRectF target = viewport.intersected(coverage.boundingRect());
     if (target.isEmpty())
@@ -286,7 +282,7 @@ std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
     painter.save();
     painter.setClipRect(viewport, Qt::IntersectClip);
     painter.setClipPath(coverage, Qt::IntersectClip);
-    painter.fillPath(coverage, noData);
+    painter.fillPath(coverage, chartColor(scheme, ChartColor::NODTA));
     const QTransform projection = painter.worldTransform();
     const double dpi = painter.device()->logicalDpiX();
     const QRectF screen = projection.mapRect(target);
@@ -296,7 +292,7 @@ std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
     for (const auto& candidate : candidates) {
         QTransform transform = projection;
         transform.translate(candidate.second * geo::period, 0);
-        drawItem(painter, items_[candidate.first], transform, screen, settings, selected, dpi);
+        drawItem(painter, items_[candidate.first], transform, screen, settings, selected, dpi, scheme);
     }
     painter.restore();
     return candidates.size();
@@ -304,48 +300,49 @@ std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
 
 void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransform& transform,
                             const QRectF& screen, const DepthDisplaySettings& settings,
-                            std::optional<double> selected, double dpi) const
+                            std::optional<double> selected, double dpi, ColorScheme scheme) const
 {
     const double mm = dpi / 25.4;
     const bool isArea = item.style <= Style::Land;
     painter.setRenderHint(QPainter::Antialiasing, !isArea);
     if (item.style == Style::Navigation) {
-        drawNavSymbol(painter, navSymbols_[item.symbolIndex], transform.map(item.bounds.topLeft()), dpi);
+        drawNavSymbol(painter, navSymbols_[item.symbolIndex], transform.map(item.bounds.topLeft()), dpi, scheme);
         return;
     }
     if (item.style == Style::Sounding) {
         drawSounding(painter, transform.map(item.bounds.topLeft()), item.depth,
-                     settings.safetyDepth, item.swept, item.unreliable, mm);
+                     settings.safetyDepth, item.swept, item.unreliable, mm, scheme);
         return;
     }
     const auto path = transform.map(item.path);
     const bool safety = isSafety(item, settings.safetyContour, selected);
     switch (item.style) {
         case Style::Water:
-            painter.fillPath(path, waterColor(item.depth, item.upper, settings.safetyContour));
+            painter.fillPath(path, chartColor(scheme, waterColor(item.depth, item.upper, settings.safetyContour)));
             break;
         case Style::Land:
-            painter.fillPath(path, land);
+            painter.fillPath(path, chartColor(scheme, ChartColor::LANDA));
             break;
         case Style::Unsurveyed:
-            drawSurveyPattern(painter, path, screen, mm);
+            drawSurveyPattern(painter, path, screen, mm, scheme);
             break;
         case Style::LowAccuracyCoast:
-            drawLowAccuracy(painter, path, screen, mm);
+            drawLowAccuracy(painter, path, screen, mm, scheme);
             break;
         case Style::RadarCoast:
-            painter.strokePath(path, QPen(radar, 3));
-            painter.strokePath(path, QPen(coast, 1));
+            painter.strokePath(path, QPen(chartColor(scheme, ChartColor::CHMGF), 3));
+            painter.strokePath(path, QPen(chartColor(scheme, ChartColor::CSTLN), 1));
             break;
         case Style::DashedCoast:
-            painter.strokePath(path, QPen(coast, 1, Qt::DashLine, Qt::FlatCap));
+            painter.strokePath(path, QPen(chartColor(scheme, ChartColor::CSTLN), 1, Qt::DashLine, Qt::FlatCap));
             break;
         case Style::Coast:
-            painter.strokePath(path, QPen(coast, 1));
+            painter.strokePath(path, QPen(chartColor(scheme, ChartColor::CSTLN), 1));
             break;
         case Style::Contour:
         case Style::DashedContour:
-            painter.strokePath(path, QPen(safety ? coast : surveyMark, safety ? 2 : 1,
+            painter.strokePath(path, QPen(chartColor(scheme, safety ? ChartColor::DEPSC : ChartColor::DEPCN),
+                               safety ? 2 : 1,
                                item.style == Style::Contour ? Qt::SolidLine : Qt::DashLine, Qt::FlatCap));
             break;
         case Style::Sounding:

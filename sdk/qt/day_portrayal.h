@@ -1,6 +1,7 @@
-// 单个海图单元的日间绘制命令和二维包围盒索引，仅供 Qt 视口使用。
+// 单个海图单元的绘制命令和二维包围盒索引，供 Qt 视口在三套配色之间复用。
 #pragma once
 
+#include <enc/color_scheme.h>
 #include <enc/depth_display.h>
 #include <enc/qt/feature_hit.h>
 #include "nav_symbols.h"
@@ -24,7 +25,8 @@ public:
     std::optional<double> effectiveSafetyContour(double requested) const;
     // 返回实际提交的候选图元数，含伸入视口的线宽、图案与日期线副本。
     std::size_t paint(QPainter& painter, const QPainterPath& coverage, const QRectF& viewport,
-                      const DepthDisplaySettings& settings = {}, double displayScale = 0) const;
+                      const DepthDisplaySettings& settings = {}, double displayScale = 0,
+                      ColorScheme scheme = ColorScheme::Day) const;
     // 逻辑屏幕坐标命中，掩膜及视口为世界坐标。按自上而下的绘制次序返回原始对象。
     std::vector<FeatureHit> hitTest(const QPointF& screen, const QTransform& projection,
                                     const QPainterPath& coverage, const QRectF& viewport,
@@ -73,7 +75,8 @@ private:
     static bool isSafety(const Item& item, double requested, std::optional<double> selected);
     // 使用同一绘图命令处理视口和点选窗口；投影已包含本次日期线副本的位移。
     void drawItem(QPainter& painter, const Item& item, const QTransform& transform, const QRectF& screen,
-                  const DepthDisplaySettings& settings, std::optional<double> selected, double dpi) const;
+                  const DepthDisplaySettings& settings, std::optional<double> selected, double dpi,
+                  ColorScheme scheme) const;
     // 编译可见航标及同位灯光、顶标的符号，再按显示优先级排列。
     void addNavigation(const DayChart& chart, double longitude);
     std::vector<Item> items_;

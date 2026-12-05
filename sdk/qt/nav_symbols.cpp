@@ -1,4 +1,4 @@
-// 在单元解码后一次构建日间航标、灯光和文字的绘制与查询轮廓。
+// 在单元解码后一次构建航标、灯光和文字的绘制与查询轮廓。
 #include "nav_parts.h"
 #include <enc/qt/nav_text.h>
 
@@ -16,7 +16,7 @@ QString attribute(const FeatureInfo& feature, const char* key)
     return QString::fromUtf8(text.data(), static_cast<int>(text.size())).trimmed();
 }
 
-void fill(NavSymbol& symbol, const QPainterPath& path, const QColor& ink)
+void fill(NavSymbol& symbol, const QPainterPath& path, ChartColor ink)
 {
     if (!path.isEmpty()) {
         symbol.parts.push_back({path, ink});
@@ -24,7 +24,7 @@ void fill(NavSymbol& symbol, const QPainterPath& path, const QColor& ink)
     }
 }
 
-void stroke(NavSymbol& symbol, const QPainterPath& path, const QColor& ink, double width)
+void stroke(NavSymbol& symbol, const QPainterPath& path, ChartColor ink, double width)
 {
     QPainterPathStroker pen;
     pen.setWidth(width);
@@ -44,10 +44,10 @@ QPainterPath polygon(std::initializer_list<QPointF> points)
 }
 
 // 在同一轮廓中固定内部颜色和轮廓线，简化侧面浮标附有黑色定位点。
-void body(NavSymbol& s, const QPainterPath& path, QColor ink)
+void body(NavSymbol& s, const QPainterPath& path, ChartColor ink)
 {
     fill(s, path, ink);
-    stroke(s, path, black, 1.25);
+    stroke(s, path, ChartColor::OUTLW, 1.25);
 }
 
 // 由中心和半径构建圆形。可用于位置点、简化浮标，以及球形顶标。
@@ -64,12 +64,12 @@ void question(NavSymbol& s, QPointF at)
     mark.moveTo(-3, -3);
     mark.cubicTo(-3, -8, 4, -8, 3, -3);
     mark.cubicTo(3, -0.5, 0, 0, 0, 3);
-    stroke(s, mark.translated(at), magenta, 1.5);
-    fill(s, circle(at + QPointF(0, 6), 0.9), magenta);
+    stroke(s, mark.translated(at), ChartColor::CHMGD, 1.5);
+    fill(s, circle(at + QPointF(0, 6), 0.9), ChartColor::CHMGD);
 }
 
 // 简化的锥形或罐形侧面浮标，基准点位于倾斜符号内部。
-void buoyShape(NavSymbol& s, bool cone, QColor colour)
+void buoyShape(NavSymbol& s, bool cone, ChartColor colour)
 {
     const auto path =
         cone ? polygon({{-9, 4}, {4, -9}, {4, 4}}) : polygon({{-8, 6}, {-3, -6}, {7, -6}, {2, 6}});
@@ -87,11 +87,11 @@ void lateralBuoy(NavSymbol& s, const FeatureInfo& f)
     const bool cone = shape == 1 || (shape != 2 && category == (banded ? 4 : 2));
     const bool can = shape == 2 || (shape != 1 && category == (banded ? 3 : 1));
     if ((!isRed && !isGreen) || (!cone && !can)) {
-        body(s, circle({}, 6), grey);
+        body(s, circle({}, 6), ChartColor::CHGRD);
         question(s, {12, 0});
         return;
     }
-    buoyShape(s, cone, isRed ? red : green);
+    buoyShape(s, cone, isRed ? ChartColor::CHRED : ChartColor::CHGRN);
 }
 
 // 特种浮标按类别和形状采用黄锥、黄罐、黄圆、超级浮标或缺资料符号。
@@ -100,14 +100,15 @@ void specialBuoy(NavSymbol& s, const FeatureInfo& f)
     const int shape = attribute(f, "BOYSHP").toInt();
     const auto cats = attribute(f, "CATSPM").split(',');
     if (cats.contains("52")) {
-        body(s, circle({}, 6), grey);
+        body(s, circle({}, 6), ChartColor::CHGRD);
         question(s, {12, 0});
     } else if (cats.contains("15") || shape == 7 || (!shape && cats.contains("9"))) {
-        fill(s, polygon({{-12, 7}, {-8, -2}, {-1, -2}, {-1, -7}, {1, -7}, {1, -2}, {8, -2}, {12, 7}}), black);
+        fill(s, polygon({{-12, 7}, {-8, -2}, {-1, -2}, {-1, -7}, {1, -7}, {1, -2}, {8, -2}, {12, 7}}),
+             ChartColor::CHBLK);
     } else if (shape == 1 || shape == 2) {
-        buoyShape(s, shape == 1, yellow);
+        buoyShape(s, shape == 1, ChartColor::CHYLW);
     } else {
-        body(s, circle({}, 6), yellow);
+        body(s, circle({}, 6), ChartColor::CHYLW);
     }
 }
 
@@ -122,7 +123,7 @@ void pairedMark(NavSymbol& s, const FeatureInfo& f, bool floating)
             fallback = circle({}, 6);
         else
             fallback.addRect(-3, -6, 6, 12);
-        body(s, fallback, grey);
+        body(s, fallback, ChartColor::CHGRD);
         question(s, {12, 0});
         return;
     }
@@ -136,7 +137,7 @@ void pairedMark(NavSymbol& s, const FeatureInfo& f, bool floating)
         const auto shape = danger
                                ? circle({0, y}, 3.8)
                                : polygon({{0, y - sign * 4.2}, {-4.2, y + sign * 4.2}, {4.2, y + sign * 4.2}});
-        body(s, tilt.map(shape), danger ? red : yellow);
+        body(s, tilt.map(shape), danger ? ChartColor::CHRED : ChartColor::CHYLW);
     }
 }
 
@@ -147,7 +148,7 @@ void beacon(NavSymbol& s, const FeatureInfo& f)
     const bool special = f.objectClass == "BCNSPP";
     const auto cats = attribute(f, "CATSPM").split(',');
     if (shape == 6) {
-        const QColor ink = attribute(f, "CONVIS") == "1" ? black : QColor(139, 102, 31);
+        const ChartColor ink = attribute(f, "CONVIS") == "1" ? ChartColor::CHBLK : ChartColor::LANDF;
         for (QPointF center : {QPointF(0, -10), QPointF(-3.5, -4), QPointF(3.5, -4)})
             stroke(s, circle(center, 3.7), ink);
         return;
@@ -159,7 +160,7 @@ void beacon(NavSymbol& s, const FeatureInfo& f)
         sign.lineTo(0, 0);
         sign.moveTo(-2, 0);
         sign.lineTo(2, 0);
-        stroke(s, sign, black, 1.4);
+        stroke(s, sign, ChartColor::CHBLK, 1.4);
         return;
     }
     const bool minor = !cats.contains("44") && (shape == 1 || shape == 2 || shape == 7 || (special && !shape));
@@ -167,20 +168,20 @@ void beacon(NavSymbol& s, const FeatureInfo& f)
     const double h = minor ? 14 : 12;
     QPainterPath path;
     path.addRect(QRectF(-w / 2, -h / 2, w, h));
-    QColor ink = grey;
+    ChartColor ink = ChartColor::CHGRD;
     if (special)
-        ink = cats.contains("52") ? grey : yellow;
+        ink = cats.contains("52") ? ChartColor::CHGRD : ChartColor::CHYLW;
     else if (f.objectClass == "BCNSAW")
-        ink = black;
+        ink = ChartColor::CHBLK;
     else {
         const auto colours = attribute(f, "COLOUR");
         if (colours == "3" || colours == "3,4,3")
-            ink = red;
+            ink = ChartColor::CHRED;
         else if (colours == "4" || colours == "4,3,4")
-            ink = green;
+            ink = ChartColor::CHGRN;
     }
     body(s, path, ink);
-    if (ink == grey)
+    if (ink == ChartColor::CHGRD)
         question(s, {10, 0});
 }
 
@@ -194,7 +195,7 @@ void addTopmark(NavSymbol& s, int shape)
         broom.moveTo(joint);
         broom.lineTo(x, openingY);
     }
-    stroke(s, broom, black, 1.4);
+    stroke(s, broom, ChartColor::CHBLK, 1.4);
 }
 
 // Simplified 日标以真实标位为支架底端。缺省和矩形 TOPSHP 都由方框表示。
@@ -208,11 +209,11 @@ void addDaymark(NavSymbol& s, int shape)
     } else {
         mark.addRect(-5.5, -12, 11, 11);
     }
-    stroke(s, mark, triangle ? red : green, 1.5);
+    stroke(s, mark, triangle ? ChartColor::LITRD : ChartColor::LITGN, 1.5);
     QPainterPath support;
     support.moveTo(0, -1);
     support.lineTo(0, 5);
-    stroke(s, support, triangle ? red : green, 1.2);
+    stroke(s, support, triangle ? ChartColor::LITRD : ChartColor::LITGN, 1.2);
 }
 
 // 编译真实 OBJNAM 或灯质的字形轮廓；后台线程无须创建窗口或像素位图。
@@ -228,7 +229,7 @@ void addLabel(NavSymbol& s, const QString& text, QPointF baseline, bool alignRig
     if (alignRight)
         baseline.rx() -= label.boundingRect().right();
     label.translate(baseline);
-    fill(s, label, black);
+    fill(s, label, ChartColor::CHBLK);
 }
 }
 
@@ -268,18 +269,21 @@ NavSymbol compileNavSymbol(const FeatureInfo& f, int lightIndex)
             beacon(symbol, f);
         else if (f.objectClass == "BOYINB") {
             fill(symbol, polygon({{-10, 5}, {-8, -1}, {-2, -1}, {-1, -5}, {1, -5}, {2, -1}, {8, -1}, {10, 5}}),
-                 black);
+                 ChartColor::CHBLK);
         } else if (f.objectClass == "BOYSPP")
             specialBuoy(symbol, f);
         else if (f.objectClass == "BOYSAW")
-            body(symbol, circle({}, 6), red);
-        fill(symbol, circle({}, 0.85), black);
+            body(symbol, circle({}, 6), ChartColor::CHRED);
+        // 有 OUTLW 外轮廓的简化航标以同色标位；单色航标保留原有的 CHBLK 定位点。
+        const bool outlined = std::any_of(symbol.parts.begin(), symbol.parts.end(),
+                                          [](const NavSymbol::Part& part) { return part.color == ChartColor::OUTLW; });
+        fill(symbol, circle({}, 0.85), outlined ? ChartColor::OUTLW : ChartColor::CHBLK);
         addLabel(symbol, name, {-8, -10}, true);
     }
     return symbol;
 }
 
-void drawNavSymbol(QPainter& painter, const NavSymbol& symbol, QPointF anchor, double dpi)
+void drawNavSymbol(QPainter& painter, const NavSymbol& symbol, QPointF anchor, double dpi, ColorScheme scheme)
 {
     if (symbol.parts.empty() || dpi <= 0)
         return;
@@ -288,7 +292,7 @@ void drawNavSymbol(QPainter& painter, const NavSymbol& symbol, QPointF anchor, d
     painter.scale(dpi / 96., dpi / 96.);
     painter.setRenderHint(QPainter::Antialiasing);
     for (const auto& part : symbol.parts)
-        painter.fillPath(part.shape, part.color);
+        painter.fillPath(part.shape, chartColor(scheme, part.color));
     painter.restore();
 }
 

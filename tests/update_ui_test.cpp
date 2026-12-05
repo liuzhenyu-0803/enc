@@ -3,6 +3,7 @@
 #include <enc/qt/map_view.h>
 
 #include <QAction>
+#include <QComboBox>
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFile>
@@ -44,6 +45,52 @@ private slots:
         QVERIFY(samples_.exists("US5BALBA.000"));
     }
 
+    // 在后台出图时选择夜间；固定相机核对三张色表及整幅日间图的往返一致性。
+    void switchChartPalette()
+    {
+        MainWindow window;
+        auto* map = window.findChild<enc::qt::MapView*>();
+        auto* scheme = window.findChild<QComboBox*>("chartColorScheme");
+        auto* contour = window.findChild<QDoubleSpinBox*>("safetyContourInput");
+        auto* status = window.findChild<QLabel*>("dayChartStatus");
+        auto* stats = window.findChild<QLabel*>("viewportStats");
+        QVERIFY(map && scheme && contour && status && stats);
+        map->setFixedSize(800, 600);
+        contour->setValue(10);
+        window.show();
+        QCOMPARE(scheme->currentText(), QStringLiteral("日间"));
+        window.openDirectory(samples_.path());
+        scheme->setCurrentText(QStringLiteral("夜间"));
+        const QString shown = QStringLiteral("正在显示 US5BALBA 的海图。");
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(), shown, 15000);
+        const auto night = map->grab().toImage();
+        QCOMPARE(depthAtHarbor(night), QColor(7, 7, 7));
+        const auto counters = stats->text();
+        QVERIFY(counters.contains(QStringLiteral("解码 1 次")));
+        const auto fixedView = map->viewport();
+        const auto safety = map->frameSafetyContours();
+        QVERIFY(safety.size() == 1 && safety.front().second == 15.2);
+        QSignalSpy cameraChanges(map, &enc::qt::MapView::viewportChanged);
+        QSignalSpy frameChanges(map, &enc::qt::MapView::depthDisplayChanged);
+        scheme->setCurrentText(QStringLiteral("日间"));
+        const auto day = map->grab().toImage();
+        QCOMPARE(depthAtHarbor(day), QColor(186, 213, 225));
+        scheme->setCurrentText(QStringLiteral("黄昏"));
+        const auto dusk = map->grab().toImage();
+        QCOMPARE(depthAtHarbor(dusk), QColor(12, 14, 15));
+        scheme->setCurrentText(QStringLiteral("夜间"));
+        QCOMPARE(map->grab().toImage(), night);
+        QVERIFY(dusk != night && day != dusk);
+        scheme->setCurrentText(QStringLiteral("日间"));
+        QCOMPARE(map->grab().toImage(), day);
+        QCOMPARE(stats->text(), counters);
+        QCOMPARE(map->viewport().bounds, fixedView.bounds);
+        QCOMPARE(map->viewport().scale, fixedView.scale);
+        QVERIFY(map->frameSafetyContours() == safety);
+        QCOMPARE(cameraChanges.count(), 0);
+        QCOMPARE(frameChanges.count(), 0);
+    }
+
     // 按顺序加入更新、制造缺号、修复并移除更新，核对同一单元的目录版本和画面。
     void refreshAndRepair()
     {
@@ -64,11 +111,11 @@ private slots:
         window.findChild<QDoubleSpinBox*>("safetyContourInput")->setValue(10);
         window.show();
         window.openDirectory(working.path());
-        const QString shown = QStringLiteral("正在显示 US5BALBA 的日间海图。");
+        const QString shown = QStringLiteral("正在显示 US5BALBA 的海图。");
         // 在发布详图后才观察版本及像素，避免只测到目录摘要。
         const auto showingVersion = [&](int update) {
             QTest::qWaitFor([&] { return status->text() == shown || errors->isEnabled()
-                                          || status->text().contains(QStringLiteral("日间海图未显示")); }, 15000);
+                                          || status->text().contains(QStringLiteral("海图未显示")); }, 15000);
             return status->text() == shown && !errors->isEnabled() && list->topLevelItemCount() == 1
                 && list->currentItem() && list->currentItem()->text(0) == QStringLiteral("US5BALBA")
                 && details->text().contains(QStringLiteral("版次  6\n"))
@@ -129,11 +176,11 @@ private slots:
         const QImage coverage = map->grab().toImage();
         QVERIFY(addFile(samples_, working, "001"));
         toggle->setChecked(true);
-        QTRY_VERIFY_WITH_TIMEOUT(status->text().contains(QStringLiteral("日间海图未显示")), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(status->text().contains(QStringLiteral("海图未显示")), 15000);
         QCOMPARE(map->grab().toImage(), coverage);
 
         refresh->trigger();
-        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US5BALBA 的日间海图。"), 15000);
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US5BALBA 的海图。"), 15000);
         QVERIFY(details->text().endsWith(QStringLiteral("已应用更新号  1")));
         QVERIFY(map->grab().toImage() != coverage);
 
@@ -144,11 +191,11 @@ private slots:
                          Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
         QApplication::sendEvent(map, &zoom);
         // 任务 04 的滚轮会启动后台选图；以放大视口已发布的帧作为刷新对照。
-        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US5BALBA 的日间海图。"), 15000);
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US5BALBA 的海图。"), 15000);
         const QImage closeup = map->grab().toImage();
         QVERIFY(closeup != full);
         refresh->trigger();
-        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US5BALBA 的日间海图。"), 15000);
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US5BALBA 的海图。"), 15000);
         QCOMPARE(map->grab().toImage(), closeup);
 
         toggle->setChecked(false);
