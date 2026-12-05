@@ -55,15 +55,18 @@ void drawSurveyPattern(QPainter& painter, const QPainterPath& shape, const QRect
     painter.strokePath(shape, QPen(surveyMark, 2));
 }
 
-// 沿完整岸线连续布置 LOWACC21，即使每对相邻顶点都很近仍保留图案。
-void drawLowAccuracy(QPainter& painter, const QPainterPath& shape, QRectF screen, double mm, ColorScheme scheme)
+} // namespace
+
+// 沿完整空间边连续布置 LOWACC21，即使每对相邻顶点都很近仍保留图案。
+void DayPortrayal::drawLowAccuracy(QPainter& painter, const QPainterPath& shape, QRectF screen,
+                                   double mm, ColorScheme scheme, ChartColor color)
 {
     const double period = 3.01 * mm;
     const double centerOffset = 2.36 * mm;
     const int cycles = static_cast<int>(std::floor(shape.length() / period));
     const double tail = cycles * period;
     screen.adjust(-period, -period, period, period);
-    painter.setPen(QPen(chartColor(scheme, ChartColor::CSTLN), 1, Qt::SolidLine, Qt::FlatCap));
+    painter.setPen(QPen(chartColor(scheme, color), 1, Qt::SolidLine, Qt::FlatCap));
     painter.setBrush(Qt::NoBrush);
     double distance = 0;
     for (int i = 1; i < shape.elementCount(); ++i) {
@@ -95,8 +98,6 @@ void drawLowAccuracy(QPainter& painter, const QPainterPath& shape, QRectF screen
         distance += length;
     }
 }
-
-} // namespace
 
 DayPortrayal::DayPortrayal(const DayChart& chart, double longitude) : objects_(chart.objects)
 {
@@ -173,14 +174,18 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude) : objects_(c
     }
     const auto firstNavigation = items_.size();
     addNavigation(chart, longitude);
+    const auto firstWreck = items_.size();
+    addWrecks(chart, longitude);
     order_.resize(items_.size());
     std::iota(order_.begin(), order_.end(), std::size_t{0});
     if (firstSounding)
         geometryRoot_ = buildNode(0, firstSounding);
     if (firstSounding < firstNavigation)
         soundingsRoot_ = buildNode(firstSounding, firstNavigation - firstSounding);
-    if (firstNavigation < items_.size())
-        navigationRoot_ = buildNode(firstNavigation, items_.size() - firstNavigation);
+    if (firstNavigation < firstWreck)
+        navigationRoot_ = buildNode(firstNavigation, firstWreck - firstNavigation);
+    if (firstWreck < items_.size())
+        wreckRoot_ = buildNode(firstWreck, items_.size() - firstWreck);
 }
 
 std::optional<double> DayPortrayal::effectiveSafetyContour(double requested) const
@@ -255,7 +260,12 @@ std::size_t DayPortrayal::estimatedBytes() const
     auto bytes = sizeof(*this) + items_.capacity() * sizeof(Item) +
                  nodes_.capacity() * sizeof(Node) + order_.capacity() * sizeof(std::size_t)
                  + contourLevels_.capacity() * sizeof(double) + objects_.capacity() * sizeof(FeatureInfo)
-                 + navSymbols_.capacity() * sizeof(NavSymbol);
+                 + navSymbols_.capacity() * sizeof(NavSymbol) + wrecks_.capacity() * sizeof(CompiledWreck);
+    for (const auto& wreck : wrecks_) {
+        bytes += wreck.edges.capacity() * sizeof(CompiledWreck::Edge);
+        for (const auto& edge : wreck.edges)
+            bytes += std::size_t(edge.path.capacity()) * sizeof(QPainterPath::Element) + 128;
+    }
     for (const auto& item : items_) {
         // 计入 Qt 隐式共享路径的分配容量以及私有对象的包围盒和管理开销估算。
         if (item.style != Style::Sounding && item.style != Style::Navigation)
@@ -309,6 +319,10 @@ void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransfor
         drawNavSymbol(painter, navSymbols_[item.symbolIndex], transform.map(item.bounds.topLeft()), dpi, scheme);
         return;
     }
+    if (item.style == Style::Wreck) {
+        drawWreck(painter, item, transform, screen, settings, dpi, scheme);
+        return;
+    }
     if (item.style == Style::Sounding) {
         drawSounding(painter, transform.map(item.bounds.topLeft()), item.depth,
                      settings.safetyDepth, item.swept, item.unreliable, mm, scheme);
@@ -327,7 +341,7 @@ void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransfor
             drawSurveyPattern(painter, path, screen, mm, scheme);
             break;
         case Style::LowAccuracyCoast:
-            drawLowAccuracy(painter, path, screen, mm, scheme);
+            drawLowAccuracy(painter, path, screen, mm, scheme, ChartColor::CSTLN);
             break;
         case Style::RadarCoast:
             painter.strokePath(path, QPen(chartColor(scheme, ChartColor::CHMGF), 3));
@@ -347,6 +361,7 @@ void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransfor
             break;
         case Style::Sounding:
         case Style::Navigation:
+        case Style::Wreck:
             break;
     }
 }

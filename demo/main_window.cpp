@@ -60,15 +60,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     dayAction_->setChecked(true);
     dayAction_->setToolTip(tr("随视口和比例尺自动选图，显示海图并支持要素点选"));
     auto* schemeLabel = new QLabel(tr("配色"), bar);
-    auto* schemes = new QComboBox(bar);
-    schemes->setObjectName("chartColorScheme");
-    schemes->setAccessibleName(schemeLabel->text());
-    schemes->addItem(tr("日间"), static_cast<int>(enc::ColorScheme::Day));
-    schemes->addItem(tr("黄昏"), static_cast<int>(enc::ColorScheme::Dusk));
-    schemes->addItem(tr("夜间"), static_cast<int>(enc::ColorScheme::Night));
-    schemeLabel->setBuddy(schemes);
+    schemes_ = new QComboBox(bar);
+    schemes_->setObjectName("chartColorScheme");
+    schemes_->setAccessibleName(schemeLabel->text());
+    schemes_->addItem(tr("日间"), static_cast<int>(enc::ColorScheme::Day));
+    schemes_->addItem(tr("黄昏"), static_cast<int>(enc::ColorScheme::Dusk));
+    schemes_->addItem(tr("夜间"), static_cast<int>(enc::ColorScheme::Night));
+    schemeLabel->setBuddy(schemes_);
     bar->addWidget(schemeLabel);
-    bar->addWidget(schemes);
+    bar->addWidget(schemes_);
+    addReferenceScenes(bar);
     errorsAction_ = bar->addAction(tr("查看读取问题"));
     errorsAction_->setObjectName("catalogErrorsAction");
     errorsAction_->setEnabled(false);
@@ -91,8 +92,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     details_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     panel->addWidget(details_);
     map_ = new MapView(splitter);
-    connect(schemes, qOverload<int>(&QComboBox::currentIndexChanged), map_, [this, schemes](int index) {
-        map_->setColorScheme(static_cast<enc::ColorScheme>(schemes->itemData(index).toInt()));
+    connect(schemes_, qOverload<int>(&QComboBox::currentIndexChanged), map_, [this](int index) {
+        map_->setColorScheme(static_cast<enc::ColorScheme>(schemes_->itemData(index).toInt()));
     });
     addDepthControls(panel);
     dayStatus_ = new QLabel(side);
@@ -126,6 +127,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     });
     connect(refreshAction_, &QAction::triggered, this, [this] { openDirectory(currentDirectory_); });
     connect(fit, &QAction::triggered, this, [this] {
+        pendingScene_.clear();
         selectCell(-1, false);
         details_->setText(tr("点选覆盖区域或列表中的单元，查看属性。"));
         map_->fitAll();
@@ -179,8 +181,11 @@ MainWindow::~MainWindow()
 }
 
 // 同目录刷新按单元标识恢复选择。扫描期间移除旧版图层、摘要和错误。
-void MainWindow::openDirectory(const QString& path)
+void MainWindow::openDirectory(const QString& path, const QString& scene)
 {
+    pendingScene_ = scene;
+    pendingSceneFromMenu_ = false;
+    statusBar()->clearMessage();
     clearFeaturePick();
     sidebar_->setCurrentIndex(0);
     const QDir requested(path);
@@ -266,6 +271,13 @@ void MainWindow::showCatalog(std::shared_ptr<enc::Catalog> catalog,
         details_->setText(tr("当前没有显示海图单元。"));
     }
     cameraSignals.unblock();
+    // 同一目录扫描期间可以再选别的场景；只处理最后一次选择，新目录已清除旧请求。
+    if (!pendingScene_.isEmpty()) {
+        const auto scene = pendingScene_;
+        pendingScene_.clear();
+        if (replayReferenceScene(scene, pendingSceneFromMenu_))
+            return;
+    }
     if (!catalog_->cells.empty())
         requestViewport();
     if (errorCount == 1 && !list_->currentItem())

@@ -47,6 +47,32 @@ struct NavPoint {
     int scaleMinimum = 0;
 };
 
+// 与沉船几何相交的水域。保留两端水深和原始身份，供安全等深线改变时重新判定。
+struct WreckWater {
+    std::string objectClass;
+    int recordId = 0;
+    std::optional<double> depthMin, depthMax;
+    bool underlying = false; // 水域覆盖沉船点或与沉船面内部重合，区别于只接触沉船面边界。
+};
+
+// 面状沉船的一条可见空间边，定位质量取自该边的空间记录。
+struct WreckEdge {
+    Ring points;
+    int positionQuality = 0;
+};
+
+// 一个沉船点或面部件。多面的各部件共享同一源记录，每个面均有面内的符号锚点。
+struct Wreck {
+    GeoPoint position;
+    std::vector<Polygon> areas;
+    std::vector<WreckEdge> edges;
+    std::optional<double> depth; // VALSOU，缺测与零米分别保存。
+    int category = 0, waterLevel = 0, exposition = 0;
+    int positionQuality = 0, scaleMinimum = 0, objectIndex = -1;
+    std::vector<int> quality, technique, status;
+    std::vector<WreckWater> waters;
+};
+
 // 完整的已解码单元。读取失败只返回错误，不发布部分数据。
 struct DayChart {
     std::vector<DayFeature> features;
@@ -54,6 +80,7 @@ struct DayChart {
     std::vector<SoundingGroup> soundings;
     std::vector<FeatureInfo> objects;
     std::vector<NavPoint> navPoints;
+    std::vector<Wreck> wrecks;
 };
 
 // 读取指定基础单元并应用相邻更新；取消时返回空结果，调用者可复用取消标记。

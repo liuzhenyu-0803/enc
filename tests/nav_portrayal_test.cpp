@@ -1,4 +1,4 @@
-// 检查航标、测深、线面在同一视口中的绘制次序、屏幕命中、掩膜及日期线副本。
+// 检查航标、沉船、测深和线面在同一视口中的绘制次序、屏幕命中、掩膜及日期线副本。
 #include "../sdk/qt/day_portrayal.h"
 #include <enc/day_chart.h>
 
@@ -46,6 +46,45 @@ QVector<int> recordIds(const std::vector<FeatureHit>& hits)
 class NavPortrayalTest final : public QObject {
     Q_OBJECT
 private slots:
+    // 验证跨日期线的沉船笔迹能从屏外伸入，并剔除位于索引余量内的另一条不可见记录。
+    void wreckAtViewportEdge()
+    {
+        enc::DayChart chart;
+        for (const double lon : {179.98, 179.60}) {
+            enc::Wreck wreck;
+            wreck.objectIndex = addRecord(chart, "WRECKS", chart.wrecks.empty() ? 11 : 12);
+            wreck.category = 2;
+            wreck.waterLevel = 2;
+            wreck.position = {lon, -0.5};
+            chart.wrecks.push_back(wreck);
+        }
+        DayPortrayal portrayal(chart, -180);
+        const QRectF viewport(180, 0, 1, 1);
+        auto mask = coverage(viewport);
+        mask.addRect(QRectF(180.015, 0.40, 0.025, 0.20));
+        const QTransform camera(100, 0, 0, 100, -18000, 0);
+        QImage image(100, 100, QImage::Format_ARGB32_Premultiplied);
+        image.setDotsPerMeterX(qRound(96. / 0.0254));
+        image.setDotsPerMeterY(qRound(96. / 0.0254));
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.setWorldTransform(camera);
+        QCOMPARE(portrayal.paint(painter, mask, viewport), std::size_t(1));
+        painter.end();
+        QVERIFY(portrayal.hitTest({3, 50}, camera, mask, viewport, {}, 0, 96).empty());
+        QCOMPARE(qAlpha(image.pixel(3, 50)), 0);
+        for (int y = 40; y <= 60; ++y) {
+            for (int x = 4; x < 20; ++x) {
+                if (qRed(image.pixel(x, y)) < 155) {
+                    QCOMPARE(recordIds(portrayal.hitTest({x + 0.5, y + 0.5}, camera, mask, viewport, {}, 0, 96)),
+                             QVector<int>({11}));
+                    return;
+                }
+            }
+        }
+        QFAIL("Expected visible wreck ink from the adjacent longitude copy");
+    }
+
     // 同一位置涉及灯、浮标、测深、岸线及水深面，去重和优先顺序与可见性同步。
     void coincidentObjectsAndDisplayRules()
     {

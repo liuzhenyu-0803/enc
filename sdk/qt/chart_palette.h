@@ -11,7 +11,7 @@ namespace enc::qt {
 enum class ChartColor {
     NODTA, CHBLK, CHGRD, CHRED, CHGRN, CHYLW, CHMGD, CHMGF, CHBRN, CHWHT, OUTLW,
     LITRD, LITGN, LITYW, LANDA, LANDF, CSTLN, SNDG1, SNDG2, DEPSC, DEPCN,
-    DEPDW, DEPMD, DEPMS, DEPVS, DEPIT, UIBCK, UIBDR, UINFD, UINFO, UINFB, Count
+    DEPDW, DEPMD, DEPMS, DEPVS, DEPIT, UIBCK, UIBDR, UINFD, UINFO, UINFB, ISDNG, Count
 };
 
 // 每行是一个色名在 DAY_BRIGHT、DUSK、NIGHT 的 RGB，来自 OpenCPN 5.14.2 的 chartsymbols.xml。
@@ -49,6 +49,7 @@ inline QColor chartColor(ColorScheme scheme, ChartColor token)
         {qRgb(  7,   7,   7), qRgb( 71,  78,  79), qRgb( 43,  48,  48)}, // UINFD
         {qRgb(235, 125,  54), qRgb( 75,  38,  19), qRgb( 52,  28,  12)}, // UINFO
         {qRgb( 58, 120, 240), qRgb( 19,  40,  80), qRgb( 21,  29,  69)}, // UINFB
+        {qRgb(197,  69, 195), qRgb( 74,  58,  81), qRgb( 52,  18,  52)}, // ISDNG
     };
     static_assert(std::size(colors) == static_cast<unsigned>(ChartColor::Count));
     const auto column = static_cast<unsigned>(scheme);

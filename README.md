@@ -6,7 +6,7 @@ SDK 提供 S-57 读取库 `enc_sdk` 和 Qt 绘图控件库 `enc_qt`。打开海�
 
 ## 在本机编译并运行
 
-使用 x64 MSVC、CMake 3.22 或更高版本、Qt 5.15 和含 S-57 驱动的 GDAL 3.10 或更高版本开发包。在仓库根目录通过 PowerShell 执行以下命令。两条依赖路径可替换为实际安装位置。
+使用 x64 MSVC、CMake 3.22 或更高版本、Qt 5.15 和 GDAL 3.10 或更高版本开发包。GDAL 需要 S-57 驱动和 GEOS 支持，以便判断沉船与水深区的真实交集。在仓库根目录通过 PowerShell 执行以下命令。两条依赖路径可替换为实际安装位置。
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH=D:/Qt/5.15.2/msvc2019_64 -DGDAL_DIR=D:/OSGeo4W/lib/cmake/gdal
@@ -64,6 +64,19 @@ cmake --build build --config Release --parallel
 1. 打开构建目录中的 `fixtures/ENC_ROOT/US5BALBA`，将“安全等深线”和“安全水深”都设为 10 米。在“海图单元”页记下比例尺、实际采用的等深线（15.2 米）和解码次数。
 2. 保持视口不动，在工具栏“配色”中依次选择“黄昏”“夜间”“日间”。检查水域、陆地、岸线和测深数字是否同步变色。切回日间后画面应恢复，刚才记录的三项数值应保持一致。
 3. 在上节的 12 号灯浮标处放大，点选 `LIGHTS #23` 后再切换配色。浮标与灯芒保持红色系，亮度随色表变化；属性页仍显示同一盏灯的 **Fl R 4s**。三张表的预期像素与固定控制点见[配色对照](docs/design/chart-palettes.md)。
+
+## 重放 S-52 参考场景
+
+打开工具栏“参考场景”，选择“3.1 米沉船”。地图定位到巴尔的摩港的沉船，安全等深线和安全水深都恢复为 10 米。点击符号，从命中要素中选择 `WRECKS #352`，属性表应显示 `VALSOU=3.1`。同一位置还可查到等深线、测深和水深区。
+
+将 S-64 的 Base、Standard、Other 三个交换集置于构建目录的 `iho-s64` 下，同一菜单可打开三个测试页或单独定位上露沉船 #112、水下沉船 #113、面状沉船 #77。在 #113 处将安全等深线从 10 米改为 5 米，应看见孤立危险符号切换为带水深的符号。也可从仓库根目录直接启动。
+
+```powershell
+.\build\task081\Release\run-demo.cmd --scene wreck352 ".\build\task081\fixtures\ENC_ROOT\US5BALBA"
+.\build\task081\Release\run-demo.cmd --scene wreck113 ".\build\task081\iho-s64\Base\ENC_ROOT"
+```
+
+四条沉船的来源、符号和复验条件见[沉船验收](docs/verification/wrecks.md)。其他要素的绘制缺项见[任务 08 首轮核查](docs/verification/s52-review.md)。
 
 ## 验收
 

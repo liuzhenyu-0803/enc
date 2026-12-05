@@ -18,6 +18,13 @@ namespace {
 using enc::qt::geo::period;
 constexpr double maxZoom = 10000000.0;
 
+// 根据中心纬度和逻辑像素密度换算水平比例尺，读写相机共用同一项地面距离。
+double scaleAtOnePixelPerDegree(double latitude, int dpi)
+{
+    const double radians = std::clamp(latitude, -89.0, 89.0) * 0.0174532925199433;
+    return 111319.49 * std::cos(radians) * dpi / 0.0254;
+}
+
 // 非海图区域的底色、经纬网和目录边界。日间沿用原来的概览，暗色环境使用对应界面色。
 struct OverviewColors {
     QColor background, grid, text, boundary, selection, fill, selectedFill;
@@ -193,10 +200,23 @@ std::vector<std::pair<int, std::optional<double>>> MapView::frameSafetyContours(
 QuiltViewport MapView::viewport() const
 {
     // 等经纬度显示的水平地面长度随纬度缩短。逻辑 DPI 与 Qt 的鼠标和绘图坐标配对。
-    const double latitude = std::clamp(center_.y(), -89.0, 89.0) * 0.0174532925199433;
-    const double scale = 111319.49 * std::cos(latitude) * logicalDpiX() /
-                         (pixelsPerDegree_ * 0.0254);
+    const double scale = scaleAtOnePixelPerDegree(-center_.y(), logicalDpiX()) / pixelsPerDegree_;
     return {mapTransform().inverted().mapRect(QRectF(rect())), scale, pixelsPerDegree_};
+}
+
+// 与手动缩放相同，此后改变控件尺寸时保留中心及缩放等级。
+void MapView::setView(const GeoPoint& center, double scaleDenominator)
+{
+    if (!std::isfinite(center.lon) || !std::isfinite(center.lat) || std::abs(center.lat) > 90 ||
+        !std::isfinite(scaleDenominator) || scaleDenominator <= 0)
+        return;
+    center_ = {std::remainder(center.lon, period), -center.lat};
+    pixelsPerDegree_ = std::clamp(scaleAtOnePixelPerDegree(center.lat, logicalDpiX()) / scaleDenominator,
+                                  width() / (2.0 * period), maxZoom);
+    autoFit_ = false;
+    fitIndex_ = -1;
+    update();
+    emit viewportChanged();
 }
 
 void MapView::focusCell(int index, bool keepManualView)

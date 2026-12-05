@@ -28,14 +28,14 @@ void MainWindow::addDepthControls(QVBoxLayout* panel)
         return input;
     };
     const auto initial = map_->depthDisplaySettings();
-    auto* contour = addInput(tr("安全等深线"), "safetyContourInput", initial.safetyContour);
-    auto* depth = addInput(tr("安全水深"), "safetyDepthInput", initial.safetyDepth);
-    contour->setToolTip(tr("每幅图取等于设定值的线，缺少时取下一条更深的线。"));
-    depth->setToolTip(tr("等于或浅于此值的测深数字加深显示。"));
-    auto* soundings = new QCheckBox(tr("显示测深值"), group);
-    soundings->setObjectName("showSoundings");
-    soundings->setChecked(initial.showSoundings);
-    form->addRow(soundings);
+    contourInput_ = addInput(tr("安全等深线"), "safetyContourInput", initial.safetyContour);
+    depthInput_ = addInput(tr("安全水深"), "safetyDepthInput", initial.safetyDepth);
+    contourInput_->setToolTip(tr("每幅图取等于设定值的线，缺少时取下一条更深的线。"));
+    depthInput_->setToolTip(tr("等于或浅于此值的测深数字加深显示。"));
+    soundings_ = new QCheckBox(tr("显示测深值"), group);
+    soundings_->setObjectName("showSoundings");
+    soundings_->setChecked(initial.showSoundings);
+    form->addRow(soundings_);
     safetyContours_ = new QListWidget(group);
     safetyContours_->setObjectName("effectiveSafetyContours");
     safetyContours_->setAccessibleName(tr("各单元实际安全等深线"));
@@ -47,16 +47,16 @@ void MainWindow::addDepthControls(QVBoxLayout* panel)
     form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     panel->addWidget(group);
 
-    const auto apply = [this, contour, depth, soundings] {
+    const auto apply = [this] {
         enc::DepthDisplaySettings settings;
-        settings.safetyContour = contour->value();
-        settings.safetyDepth = depth->value();
-        settings.showSoundings = soundings->isChecked();
+        settings.safetyContour = contourInput_->value();
+        settings.safetyDepth = depthInput_->value();
+        settings.showSoundings = soundings_->isChecked();
         map_->setDepthDisplaySettings(settings);
     };
-    connect(contour, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply);
-    connect(depth, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply);
-    connect(soundings, &QCheckBox::toggled, this, apply);
+    connect(contourInput_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply);
+    connect(depthInput_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply);
+    connect(soundings_, &QCheckBox::toggled, this, apply);
     connect(map_, &enc::qt::MapView::depthDisplayChanged, this, &MainWindow::showSafetyContours);
 }
 

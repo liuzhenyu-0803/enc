@@ -15,6 +15,7 @@
 namespace enc {
 struct Catalog;
 struct DayChart;
+struct GeoPoint;
 }
 
 namespace enc::qt {
@@ -37,6 +38,8 @@ public:
     void setQuiltCatalog(std::shared_ptr<const ChartQuilt> quilt, bool keepManualView = false);
     // 返回实际地图控件对应的世界矩形和中心纬度的水平显示比例尺。
     QuiltViewport viewport() const;
+    // 以经纬度定位中心，按中心纬度设置水平显示比例尺分母；超出缩放范围时取可显示的边界。
+    void setView(const GeoPoint& center, double scaleDenominator);
     // 原子替换整幅拼图，按每个单元分得的有效范围显示和点选。
     void setQuiltFrame(std::vector<QuiltLayer> layers);
     // 关闭自动详图绘制，回到可点选的静态覆盖概览。

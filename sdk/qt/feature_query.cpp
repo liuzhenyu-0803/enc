@@ -112,19 +112,25 @@ std::vector<DayPortrayal::Candidate> DayPortrayal::visibleItems(const QRectF& ta
     query(geometryRoot_, 4.0 * dpi / 25.4, 0);
     if (settings.showSoundings)
         query(soundingsRoot_, soundingMarginMm * dpi / 25.4, displayScale);
+    const auto targetScreen = projection.mapRect(target).adjusted(-1, -1, 1, 1);
     const auto selected = effectiveSafetyContour(settings.safetyContour);
     const auto safety = [&](const Candidate& entry) {
         return isSafety(items_[entry.first], settings.safetyContour, selected);
     };
     // 安全等深线独立于 SCAMIN，普通面线用原始要素的 SCAMIN。
     candidates.erase(std::remove_if(candidates.begin(), candidates.end(), [&](const Candidate& entry) {
-        const int minScale = items_[entry.first].scaleMinimum;
-        return minScale > 0 && displayScale > minScale && !safety(entry);
+        const auto& item = items_[entry.first];
+        return item.scaleMinimum > 0 && displayScale > item.scaleMinimum && !safety(entry);
+    }), candidates.end());
+    // 孤立危险的比例尺豁免取决于航海员当前设置，先按视口查询，再用实际样式筛选。
+    const auto firstWreck = candidates.size();
+    query(wreckRoot_, wreckMarginMm * dpi / 25.4 + 1.0, 0);
+    candidates.erase(std::remove_if(candidates.begin() + firstWreck, candidates.end(), [&](const Candidate& entry) {
+        return !visibleWreck(items_[entry.first], entry.second, projection, targetScreen, settings, displayScale, dpi);
     }), candidates.end());
     const auto navStart = candidates.size();
     query(navigationRoot_, navReach96_ * dpi / 96.0 + 1.0, displayScale);
     // 搜索半径由最长名称决定，再用每个符号的实际屏幕范围剔除短名称的远处锚点。
-    const auto targetScreen = projection.mapRect(target).adjusted(-1, -1, 1, 1);
     candidates.erase(std::remove_if(candidates.begin() + navStart, candidates.end(), [&](const Candidate& entry) {
         const auto& item = items_[entry.first];
         const auto anchor = projection.map(item.bounds.topLeft() + QPointF(entry.second * geo::period, 0));
@@ -138,6 +144,8 @@ std::vector<DayPortrayal::Candidate> DayPortrayal::visibleItems(const QRectF& ta
         const auto& item = items_[entry.first];
         if (item.style == Style::Navigation)
             return navSymbols_[item.symbolIndex].priority;
+        if (item.style == Style::Wreck)
+            return wreckStyle(wrecks_[item.symbolIndex].rules, settings).priority;
         if (item.style <= Style::Land)
             return 1;
         if (item.style == Style::Sounding)
@@ -190,6 +198,17 @@ std::vector<FeatureHit> DayPortrayal::hitTest(const QPointF& screen, const QTran
             matched = navHitInClip(navSymbols_[item.symbolIndex], placement.map(item.bounds.topLeft()),
                                    screen, dpi, radius, visibleScreen);
         } else {
+            // 空心沉船符号的标位也可点选，仅当符号确有部分在有效覆盖内时生效。
+            if (item.style == Style::Wreck && item.path.isEmpty()) {
+                const auto& wreck = wrecks_[item.symbolIndex];
+                const auto anchor = placement.map(wreck.anchor);
+                const auto offsetFromAnchor = screen - anchor;
+                if (QPointF::dotProduct(offsetFromAnchor, offsetFromAnchor) <= radius * radius) {
+                    const auto style = wreckStyle(wreck.rules, settings);
+                    matched = style.glyph != WreckGlyph::None &&
+                              hasVisibleSymbol(wreckSymbol(style.glyph), anchor, dpi, visibleScreen);
+                }
+            }
             // 重放同一绘制命令到点击小窗，得到虚线间隙、实际字形、定位质量图案和裁剪后的墨迹。
             ink.fill(Qt::transparent);
             QPainter painter(&ink);

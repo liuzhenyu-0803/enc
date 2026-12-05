@@ -1,0 +1,155 @@
+// 在 NOAA 交换集和 IHO S-64 测试单元中重放参考场景，菜单和命令行共用定位与绘制路径。
+#include "main_window.h"
+#include <enc/qt/map_view.h>
+
+#include <QAction>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QCoreApplication>
+#include <QDir>
+#include <QDoubleSpinBox>
+#include <QFileInfo>
+#include <QMenu>
+#include <QSignalBlocker>
+#include <QStatusBar>
+#include <QTabWidget>
+#include <QToolBar>
+#include <QToolButton>
+#include <algorithm>
+#include <iterator>
+
+namespace {
+// 参考输入的身份和构建目录下的常用位置。程序不会下载或替换任何海图。
+struct ReferenceCell {
+    const char* id;
+    int edition, update;
+    const char* directory;
+};
+
+constexpr ReferenceCell harbor{"US5BALBA", 6, 3, "fixtures/ENC_ROOT/US5BALBA"};
+constexpr ReferenceCell base{"AA5DBASE", 1, 0, "iho-s64/Base/ENC_ROOT"};
+constexpr ReferenceCell standard{"AA5STNDR", 1, 0, "iho-s64/Standard/ENC_ROOT"};
+constexpr ReferenceCell other{"AA5OTHER", 1, 0, "iho-s64/Other/ENC_ROOT"};
+
+// 真实海图以源要素坐标为中心；IHO 测试页定位至各自的参考视口。
+struct ReferenceScene {
+    const char* id;
+    const char* title;
+    const ReferenceCell& cell;
+    enc::GeoPoint center;
+    int scale;
+    bool showSoundings;
+};
+
+constexpr ReferenceScene scenes[] = {
+    {"buoy12", "12 号红色灯浮标", harbor, {-76.5773056, 39.2145106}, 12000, false},
+    {"safety-contour", "15.2 米安全等深线", harbor, {-76.5757471, 39.2224300}, 12000, true},
+    {"wreck352", "3.1 米沉船（WRECKS #352）", harbor, {-76.5779364, 39.2159234}, 12000, true},
+    {"wreck112", "上露沉船（S-64 #112）", base, {9.8542193, 10.0117818}, 12000, false},
+    {"wreck113", "10 米水下沉船（S-64 #113）", base, {9.8469977, 10.0054839}, 12000, false},
+    {"wreck77", "面状沉船（S-64 #77）", base, {9.8662, 10.0132}, 18000, false},
+    {"s64-base", "S-64 基本显示测试页（AA5DBASE）", base, {9.91666665, 10.08333335}, 60000, false},
+    {"s64-standard", "S-64 标准显示测试页（AA5STNDR）", standard, {10.083335, 10.083335}, 70000, false},
+    {"s64-other", "S-64 其他显示测试页（AA5OTHER）", other, {10.25, 10.08333335}, 60000, true},
+};
+
+// 同时支持单配置和多配置构建。只有在已备好相应单元时，菜单才可直接打开该样本。
+QString exampleDirectory(const ReferenceCell& cell)
+{
+    const QDir executable(QCoreApplication::applicationDirPath());
+    for (const auto& build : {executable, QDir(executable.filePath(".."))}) {
+        const QDir directory(build.filePath(QString::fromLatin1(cell.directory)));
+        if (QFileInfo(directory.filePath(QString::fromLatin1(cell.id) + ".000")).isFile())
+            return directory.absolutePath();
+    }
+    return {};
+}
+
+// 目录可同时包含港图和测试图，按单元标识恢复已有列表里的实际下标。
+int referenceCellIndex(const enc::Catalog* catalog, const char* id)
+{
+    if (catalog) {
+        const auto& cells = catalog->cells;
+        const auto found = std::find_if(cells.begin(), cells.end(), [id](const auto& cell) { return cell.id == id; });
+        if (found != cells.end())
+            return static_cast<int>(found - cells.begin());
+    }
+    return -1;
+}
+}
+
+// 返回可从命令行指定的标识，提示与菜单共用同一份定义。
+QStringList MainWindow::referenceSceneIds()
+{
+    QStringList ids;
+    for (const auto& scene : scenes)
+        ids.append(QString::fromLatin1(scene.id));
+    return ids;
+}
+
+// 每次选择都执行一次定位，因此手动平移后也可以重复选择同一项。
+void MainWindow::addReferenceScenes(QToolBar* bar)
+{
+    auto* button = new QToolButton(bar);
+    button->setText(tr("参考场景"));
+    button->setObjectName("referenceScenes");
+    button->setPopupMode(QToolButton::InstantPopup);
+    auto* menu = new QMenu(button);
+    for (const auto& scene : scenes) {
+        auto* action = menu->addAction(QString::fromUtf8(scene.title));
+        const auto id = QString::fromLatin1(scene.id);
+        action->setObjectName(id);
+        connect(action, &QAction::triggered, this, [this, id] { replayReferenceScene(id, true); });
+    }
+    button->setMenu(menu);
+    bar->addWidget(button);
+}
+
+// 仅在样本版本吻合时恢复相机与设置，普通目录浏览继续使用原有的自动选图和加载路径。
+bool MainWindow::replayReferenceScene(const QString& id, bool locateSample)
+{
+    const auto scene = std::find_if(std::begin(scenes), std::end(scenes),
+                                    [&id](const auto& entry) { return id == QLatin1String(entry.id); });
+    if (scene == std::end(scenes)) {
+        statusBar()->showMessage(tr("未知参考场景 %1。").arg(id));
+        return false;
+    }
+    if (!catalog_ && !currentDirectory_.isEmpty()) {
+        pendingScene_ = id;
+        pendingSceneFromMenu_ = locateSample;
+        statusBar()->showMessage(tr("目录读取完成后定位到%1。").arg(QString::fromUtf8(scene->title)));
+        return false;
+    }
+    const auto& expected = scene->cell;
+    const auto missing = tr("请打开 %1 第 %2 版、更新 %3 所在目录（构建目录下 %4）。")
+                         .arg(QLatin1String(expected.id)).arg(expected.edition).arg(expected.update)
+                         .arg(QLatin1String(expected.directory));
+    const int index = referenceCellIndex(catalog_.get(), expected.id);
+    if (index < 0) {
+        const auto directory = locateSample ? exampleDirectory(expected) : QString();
+        if (!directory.isEmpty()) {
+            openDirectory(directory, id);
+            return true;
+        }
+        statusBar()->showMessage(missing);
+        return false;
+    }
+    const auto& found = catalog_->cells[index];
+    if (found.edition != expected.edition || found.update != expected.update) {
+        statusBar()->showMessage(tr("当前 %1 为第 %2 版、更新 %3。%4")
+                                 .arg(QLatin1String(expected.id)).arg(found.edition).arg(found.update).arg(missing));
+        return false;
+    }
+    sidebar_->setCurrentIndex(0);
+    selectCell(index, false);
+    // 恢复详图时由最后的相机定位统一请求一帧，避免短暂提交旧相机的请求。
+    const QSignalBlocker blockLayer(dayAction_);
+    dayAction_->setChecked(true);
+    schemes_->setCurrentIndex(schemes_->findData(static_cast<int>(enc::ColorScheme::Day)));
+    contourInput_->setValue(10);
+    depthInput_->setValue(10);
+    soundings_->setChecked(scene->showSoundings);
+    map_->setView(scene->center, scene->scale);
+    statusBar()->showMessage(tr("已定位到%1。").arg(QString::fromUtf8(scene->title)), 8000);
+    return true;
+}

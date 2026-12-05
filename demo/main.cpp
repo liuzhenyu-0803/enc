@@ -1,4 +1,4 @@
-// 海图单元浏览器入口。可选的位置参数用于直接打开指定目录。
+// 海图单元浏览器入口。可直接打开指定目录，按需重放其中的一个参考场景。
 #include "main_window.h"
 
 #include <QApplication>
@@ -13,11 +13,18 @@ int main(int argc, char** argv)
     QCommandLineParser parser;
     parser.setApplicationDescription(QObject::tr("按视口自动选图和接边的 S-57 海图浏览器"));
     parser.addHelpOption();
+    const auto scenes = MainWindow::referenceSceneIds();
+    const QCommandLineOption sceneOption("scene", QObject::tr("打开目录后重放参考场景（%1）").arg(scenes.join(", ")), "id");
+    parser.addOption(sceneOption);
     parser.addPositionalArgument("directory", QObject::tr("海图目录"), "[directory]");
     parser.process(app);
+    const auto directory = parser.positionalArguments();
+    const auto scene = parser.value(sceneOption);
+    if (parser.isSet(sceneOption) && (directory.isEmpty() || !scenes.contains(scene)))
+        parser.showHelp(2);
     MainWindow window;
     window.show();
-    if (!parser.positionalArguments().isEmpty())
-        window.openDirectory(QDir(parser.positionalArguments().first()).absolutePath());
+    if (!directory.isEmpty())
+        window.openDirectory(QDir(directory.first()).absolutePath(), scene);
     return app.exec();
 }

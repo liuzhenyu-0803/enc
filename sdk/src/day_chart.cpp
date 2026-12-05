@@ -1,10 +1,11 @@
 // 从一个已选单元读取日间海图要素。GDAL 句柄只在读取期间驻留。
 #include "enc/day_chart.h"
+#include "day_fields.h"
 #include "feature_reader.h"
 #include "s57_reader.h"
+#include "wreck_reader.h"
 
 #include <cmath>
-#include <charconv>
 #include <unordered_map>
 #include <utility>
 
@@ -37,18 +38,6 @@ void visitLayer(GDALDataset& dataset, const char* name, const CancelCheck& cance
     }
 }
 
-// 未记录的水深保留为空；实际零米具有独立的航海含义。
-std::optional<double> depthField(const OGRFeature& feature, const char* name)
-{
-    const int index = feature.GetFieldIndex(name);
-    if (index < 0 || !feature.IsFieldSetAndNotNull(index))
-        return std::nullopt;
-    const double value = feature.GetFieldAsDouble(index);
-    if (!std::isfinite(value))
-        throw std::runtime_error(std::string("水深字段无效 ") + name);
-    return value;
-}
-
 // 读取面状陆地和水深区，保留原始边界及内环。
 void appendArea(const OGRFeature& feature, DayObject object, DayChart& result)
 {
@@ -61,8 +50,8 @@ void appendArea(const OGRFeature& feature, DayObject object, DayChart& result)
     DayFeature area;
     area.object = object;
     if (object == DayObject::DepthArea) {
-        area.depthMin = depthField(feature, "DRVAL1");
-        area.depthMax = depthField(feature, "DRVAL2");
+        area.depthMin = s57::depthField(feature, "DRVAL1");
+        area.depthMax = s57::depthField(feature, "DRVAL2");
     }
     s57::appendPolygons(geometry, area.areas);
     area.objectIndex = s57::appendFeatureInfo(feature, result);
@@ -103,9 +92,9 @@ LinkedLine readLinkedLine(const OGRFeature& feature, DayObject object,
         line.category = feature.GetFieldAsInteger("CATCOA");
         line.radar = feature.GetFieldAsInteger("CONRAD");
     } else {
-        line.contourDepth = depthField(feature, "VALDCO");
-        line.depthMin = depthField(feature, "DRVAL1");
-        line.depthMax = depthField(feature, "DRVAL2");
+        line.contourDepth = s57::depthField(feature, "VALDCO");
+        line.depthMin = s57::depthField(feature, "DRVAL1");
+        line.depthMax = s57::depthField(feature, "DRVAL2");
         line.scaleMinimum = feature.GetFieldAsInteger("SCAMIN");
     }
     int count = 0, kindCount = 0, maskCount = 0, orientationCount = 0;
@@ -204,16 +193,29 @@ void appendLinkedLine(const LinkedLine& source, const std::unordered_map<int, Ed
 }
 
 // 每个要素图层只遍历一次。DEPARE 可按面或线编码，线状记录参与等深线绘制。
-void readAreasAndLines(GDALDataset& dataset, DayChart& result, const CancelCheck& cancelled)
+void readAreasAndLines(GDALDataset& dataset, DayChart& result, s57::WreckReader& wrecks,
+                       const CancelCheck& cancelled)
 {
     std::unordered_map<int, Edge> edges;
     std::vector<LinkedLine> lines;
+    for (const auto& entry : wrecks.edgeRefs)
+        edges.try_emplace(entry.first);
     visitLayer(dataset, "DEPARE", cancelled, [&](const OGRFeature& feature) {
+        if (feature.GetFieldAsInteger("PRIM") == 3)
+            wrecks.associate(feature);
         if (feature.GetFieldAsInteger("PRIM") == 2)
             lines.push_back(readLinkedLine(feature, DayObject::DepthContour, edges, result));
         else
             appendArea(feature, DayObject::DepthArea, result);
     });
+    if (!result.wrecks.empty()) {
+        for (const char* layer : {"DRGARE", "UNSARE"}) {
+            visitLayer(dataset, layer, cancelled, [&](const OGRFeature& feature) {
+                if (feature.GetFieldAsInteger("PRIM") == 3)
+                    wrecks.associate(feature);
+            });
+        }
+    }
     visitLayer(dataset, "LNDARE", cancelled, [&](const OGRFeature& feature) {
         appendArea(feature, DayObject::LandArea, result);
     });
@@ -227,32 +229,23 @@ void readAreasAndLines(GDALDataset& dataset, DayChart& result, const CancelCheck
         return;
     std::unordered_map<int, std::optional<GeoPoint>> nodes;
     readLineTopology(dataset, edges, nodes, cancelled);
+    for (const auto& entry : wrecks.edgeRefs) {
+        if (cancelled && cancelled())
+            throw Cancelled{};
+        const auto& edge = edges.at(entry.first);
+        if (edge.firstNode == 0 || edge.lastNode == 0 ||
+            !nodes.at(edge.firstNode) || !nodes.at(edge.lastNode))
+            throw std::runtime_error("沉船引用的空间边或连接节点不存在");
+        Ring points{*nodes.at(edge.firstNode)};
+        points.insert(points.end(), edge.interior.begin(), edge.interior.end());
+        points.push_back(*nodes.at(edge.lastNode));
+        wrecks.appendEdge(entry.first, points, edge.quality);
+    }
     for (const auto& line : lines) {
         if (cancelled && cancelled())
             throw Cancelled{};
         appendLinkedLine(line, edges, nodes, result);
     }
-}
-
-// GDAL 默认将 S-57 列表属性作为 StringList 返回。保留全部枚举项供条件规则匹配。
-std::vector<int> attributeCodes(const OGRFeature& feature, const char* name)
-{
-    const int index = feature.GetFieldIndex(name);
-    std::vector<int> codes;
-    if (index < 0 || !feature.IsFieldSetAndNotNull(index))
-        return codes;
-    const auto* entries = feature.GetFieldAsStringList(index);
-    if (entries) {
-        for (int i = 0; entries[i]; ++i) {
-            const std::string_view entry(entries[i]);
-            int value = 0;
-            const auto parsed = std::from_chars(entry.data(), entry.data() + entry.size(), value);
-            if (parsed.ec != std::errc{} || parsed.ptr != entry.data() + entry.size())
-                throw std::runtime_error(std::string("SOUNDG 枚举属性无效 ") + name);
-            codes.push_back(value);
-        }
-    }
-    return codes;
 }
 
 // 直接从孤立节点读取 SG3D，逐点保留坐标与深度，不将二维几何当作零米。
@@ -264,7 +257,8 @@ void appendSoundingPoint(const OGRPoint& point, SoundingGroup& group)
 }
 
 // 点质量附在空间记录上；测量方法、状态、最小显示比例尺附在 SOUNDG 要素上。
-void readSoundings(GDALDataset& dataset, DayChart& result, const CancelCheck& cancelled)
+void readSoundings(GDALDataset& dataset, DayChart& result, s57::WreckReader& wrecks,
+                   const CancelCheck& cancelled)
 {
     std::unordered_map<int, std::vector<std::size_t>> groupsByNode;
     visitLayer(dataset, "SOUNDG", cancelled, [&](const OGRFeature& feature) {
@@ -285,16 +279,23 @@ void readSoundings(GDALDataset& dataset, DayChart& result, const CancelCheck& ca
             groupsByNode[ids[i]].push_back(result.soundings.size());
             auto& group = result.soundings.emplace_back();
             group.objectIndex = objectIndex;
-            group.quality = attributeCodes(feature, "QUASOU");
-            group.technique = attributeCodes(feature, "TECSOU");
-            group.status = attributeCodes(feature, "STATUS");
+            group.quality = s57::attributeCodes(feature, "QUASOU");
+            group.technique = s57::attributeCodes(feature, "TECSOU");
+            group.status = s57::attributeCodes(feature, "STATUS");
             group.scaleMinimum = feature.GetFieldAsInteger("SCAMIN");
         }
     });
-    if (groupsByNode.empty())
+    if (groupsByNode.empty() && wrecks.pointNodes.empty())
         return;
     visitLayer(dataset, "IsolatedNode", cancelled, [&](const OGRFeature& feature) {
-        const auto found = groupsByNode.find(feature.GetFieldAsInteger("RCID"));
+        const int id = feature.GetFieldAsInteger("RCID");
+        const auto marked = wrecks.pointNodes.find(id);
+        if (marked != wrecks.pointNodes.end()) {
+            for (const auto index : marked->second)
+                result.wrecks[index].positionQuality = feature.GetFieldAsInteger("QUAPOS");
+            wrecks.pointNodes.erase(marked);
+        }
+        const auto found = groupsByNode.find(id);
         if (found == groupsByNode.end())
             return;
         const auto* geometry = feature.GetGeometryRef();
@@ -326,6 +327,8 @@ void readSoundings(GDALDataset& dataset, DayChart& result, const CancelCheck& ca
     });
     if (!groupsByNode.empty())
         throw std::runtime_error("SOUNDG 引用的孤立节点不存在");
+    if (!wrecks.pointNodes.empty())
+        throw std::runtime_error("沉船引用的孤立节点不存在");
 }
 
 // 仅当全部目标图层读取完成时才发布单元，避免半幅图和过期请求上屏。
@@ -343,8 +346,13 @@ DayChart readChart(const std::filesystem::path& file, const Cell* indexed, const
         if (!dataset->GetLayerByName("M_COVR"))
             throw std::runtime_error("缺少海图覆盖图层，请检查单元和 S-57 对象字典");
         DayChart result;
-        readAreasAndLines(*dataset, result, cancelled);
-        readSoundings(*dataset, result, cancelled);
+        s57::WreckReader wrecks(result);
+        visitLayer(*dataset, "WRECKS", cancelled, [&](const OGRFeature& feature) {
+            wrecks.append(feature);
+        });
+        wrecks.index();
+        readAreasAndLines(*dataset, result, wrecks, cancelled);
+        readSoundings(*dataset, result, wrecks, cancelled);
         // 浮标、立标及其附属灯光、顶标分别登记，可在一个位置核对多个不同要素。
         for (const char* layer : {"BOYCAR", "BOYINB", "BOYISD", "BOYLAT", "BOYSAW", "BOYSPP",
                                   "BCNCAR", "BCNISD", "BCNLAT", "BCNSAW", "BCNSPP",

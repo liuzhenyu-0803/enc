@@ -15,6 +15,10 @@ class QListWidget;
 class QVBoxLayout;
 class QTreeWidget;
 class QAction;
+class QToolBar;
+class QComboBox;
+class QCheckBox;
+class QDoubleSpinBox;
 class QTabWidget;
 class FeatureInspector;
 namespace enc::qt { class MapView; class ChartCache; class ChartQuilt; struct ChartCacheStats; }
@@ -24,7 +28,10 @@ class MainWindow final : public QMainWindow {
 public:
     explicit MainWindow(QWidget* parent = nullptr);
     ~MainWindow() override;
-    void openDirectory(const QString& directory);
+    // 打开目录；可在此目录发布后立即重放一个指定的验收场景。
+    void openDirectory(const QString& directory, const QString& scene = {});
+    // 命令行与工具栏使用同一组场景标识。
+    static QStringList referenceSceneIds();
 
 private:
     void showCatalog(std::shared_ptr<enc::Catalog> catalog, std::shared_ptr<const enc::qt::ChartQuilt> quilt,
@@ -37,6 +44,9 @@ private:
     // 在侧栏安装水深设置，显示当前各图幅实际采用的等深线。
     void addDepthControls(QVBoxLayout* panel);
     void showSafetyContours();
+    // 在工具栏加入固定场景菜单，并用正常的视口路径重放选中的场景。
+    void addReferenceScenes(QToolBar* bar);
+    bool replayReferenceScene(const QString& id, bool locateSample = false);
     // 切换视口或目录后撤下原点击位置的属性。
     void clearFeaturePick();
     void showCacheStats(double scale, const enc::qt::ChartCacheStats& stats);
@@ -53,11 +63,17 @@ private:
     QAction* dayAction_;
     QLabel* dayStatus_;
     QLabel* viewportStats_;
+    QComboBox* schemes_;
+    QDoubleSpinBox* contourInput_;
+    QDoubleSpinBox* depthInput_;
+    QCheckBox* soundings_;
     QListWidget* safetyContours_;
     QTabWidget* sidebar_;
     FeatureInspector* inspector_;
     std::optional<QPointF> pickedPosition_;
     QString currentDirectory_;
+    QString pendingScene_;
+    bool pendingSceneFromMenu_ = false;
     QString selectedCellId_;
     std::shared_ptr<enc::Catalog> catalog_;
     std::shared_ptr<const enc::qt::ChartQuilt> quilt_;

@@ -5,6 +5,7 @@
 #include <enc/depth_display.h>
 #include <enc/qt/feature_hit.h>
 #include "nav_symbols.h"
+#include "wreck_portrayal.h"
 #include <QPainterPath>
 #include <limits>
 #include <optional>
@@ -39,7 +40,7 @@ public:
 private:
     // 独立几何片段的样式；缺测水深区有底色、图案和边线三部分。
     enum class Style { Water, Unsurveyed, Land, Coast, DashedCoast, RadarCoast, LowAccuracyCoast,
-                       Contour, DashedContour, Sounding, Navigation };
+                       Contour, DashedContour, Sounding, Navigation, Wreck };
 
     // 单段线或一个含内环的面。索引保留原始绘制顺序的下标。
     struct Item {
@@ -62,6 +63,14 @@ private:
         std::size_t left = 0, right = 0;
         int largestScaleMinimum = 0; // 子树中最大 SCAMIN，含不受限图元则为零。
     };
+    // 单元解码后保留锚点、未掩蔽边和决定沉船图示的水深条件。
+    struct CompiledWreck {
+        // 每条已投影的空间边保留自身的定位质量。
+        struct Edge { QPainterPath path; bool lowAccuracy; };
+        WreckRules rules;
+        QPointF anchor;
+        std::vector<Edge> edges;
+    };
     // 沿较长的轴将图元按中心的中位数划分，保存两维边界以便裁剪整个子树。
     std::size_t buildNode(std::size_t first, std::size_t count);
     // 同时纳入两轴相交的片段，水平线、垂直线与边界接触均算命中。
@@ -79,13 +88,25 @@ private:
                   ColorScheme scheme) const;
     // 编译可见航标及同位灯光、顶标的符号，再按显示优先级排列。
     void addNavigation(const DayChart& chart, double longitude);
+    // 预编译沉船几何和水域关系；用户设置变化时只需重新选择样式。
+    void addWrecks(const DayChart& chart, double longitude);
+    // 以选中的符号外框、可画的面边和当前条件下的 SCAMIN 精筛沉船候选。
+    bool visibleWreck(const Item& item, int copy, const QTransform& projection, const QRectF& targetScreen,
+                      const DepthDisplaySettings& settings, double displayScale, double dpi) const;
+    // 在同一投影上叠画面、可见边和定长符号，供地图与点选共用。
+    void drawWreck(QPainter& painter, const Item& item, const QTransform& transform, const QRectF& screen,
+                   const DepthDisplaySettings& settings, double dpi, ColorScheme scheme) const;
+    // 沿单条低精度空间边绘制 LOWACC21 或同形的 LOWACC41。
+    static void drawLowAccuracy(QPainter& painter, const QPainterPath& shape, QRectF screen,
+                                double mm, ColorScheme scheme, ChartColor color);
     std::vector<Item> items_;
     std::vector<std::size_t> order_;
     std::vector<Node> nodes_;
-    std::optional<std::size_t> geometryRoot_, soundingsRoot_, navigationRoot_;
+    std::optional<std::size_t> geometryRoot_, soundingsRoot_, navigationRoot_, wreckRoot_;
     std::vector<double> contourLevels_;
     std::vector<FeatureInfo> objects_;
     std::vector<NavSymbol> navSymbols_;
+    std::vector<CompiledWreck> wrecks_;
     double navReach96_ = 0;
 };
 
