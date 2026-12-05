@@ -31,4 +31,7 @@ struct DayChart {
 DayChart readDayChart(const std::filesystem::path& file,
                       const std::function<bool()>& cancelled = {});
 
+// 从目录选中单元时核对索引所用的整条更新链，来源变化后要求重新扫描目录。
+DayChart readDayChart(const Cell& cell, const std::function<bool()>& cancelled = {});
+
 } // namespace enc

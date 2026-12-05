@@ -149,7 +149,7 @@ void MapView::setDayChart(int cellIndex, const enc::DayChart* chart)
     update();
 }
 
-void MapView::setCatalog(const enc::Catalog* catalog)
+void MapView::setCatalog(const enc::Catalog* catalog, bool keepManualView)
 {
     dayChart_.reset();
     dayIndex_ = -1;
@@ -169,10 +169,15 @@ void MapView::setCatalog(const enc::Catalog* catalog)
     }
     catalogBounds_ = catalogBounds(paths_);
     awaitingFirstFrame_ = !catalogBounds_.isEmpty();
-    fitAll();
+    if (keepManualView && !autoFit_) {
+        fitIndex_ = -1;
+        update();
+    } else {
+        fitAll();
+    }
 }
 
-void MapView::focusCell(int index)
+void MapView::focusCell(int index, bool keepManualView)
 {
     if (index < 0) {
         selected_ = -1;
@@ -183,7 +188,10 @@ void MapView::focusCell(int index)
         return;
     selected_ = index;
     fitIndex_ = index;
-    fitBounds(paths_[index].boundingRect());
+    if (keepManualView && !autoFit_)
+        update();
+    else
+        fitBounds(paths_[index].boundingRect());
 }
 
 void MapView::fitAll()

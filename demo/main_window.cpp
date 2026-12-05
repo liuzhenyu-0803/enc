@@ -35,6 +35,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     bar->setMovable(false);
     auto* open = bar->addAction(style()->standardIcon(QStyle::SP_DirOpenIcon), tr("打开海图目录"));
     open->setShortcut(QKeySequence::Open);
+    refreshAction_ = bar->addAction(tr("刷新目录"));
+    refreshAction_->setObjectName("refreshDirectoryAction");
+    refreshAction_->setShortcut(Qt::Key_F5);
+    refreshAction_->setEnabled(false);
     auto* fit = bar->addAction(tr("显示全部"));
     dayAction_ = bar->addAction(tr("日间海图"));
     dayAction_->setObjectName("dayChartAction");
@@ -42,6 +46,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     dayAction_->setChecked(true);
     dayAction_->setToolTip(tr("显示所选单元的日间岸线、陆地和水深区"));
     errorsAction_ = bar->addAction(tr("查看读取问题"));
+    errorsAction_->setObjectName("catalogErrorsAction");
     errorsAction_->setEnabled(false);
 
     auto* splitter = new QSplitter(this);
@@ -55,6 +60,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     list_->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     panel->addWidget(list_);
     details_ = new QLabel(tr("点选覆盖区域或列表中的单元，查看属性。"), side);
+    details_->setObjectName("cellDetails");
     details_->setTextFormat(Qt::PlainText);
     details_->setWordWrap(true);
     details_->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -82,6 +88,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         if (!path.isEmpty())
             openDirectory(path);
     });
+    connect(refreshAction_, &QAction::triggered, this, [this] { openDirectory(currentDirectory_); });
     connect(fit, &QAction::triggered, this, [this] {
         selectCell(-1, false);
         details_->setText(tr("点选覆盖区域或列表中的单元，查看属性。"));
@@ -116,9 +123,15 @@ MainWindow::~MainWindow()
     workers_.waitForDone();
 }
 
-// 清除上一目录的选择，在后台扫描，旧目录迟到的结果不会回写界面。
+// 同目录刷新按单元标识恢复选择。扫描期间移除旧版图层、摘要和错误。
 void MainWindow::openDirectory(const QString& path)
 {
+    const QDir requested(path);
+    const bool sameDirectory = !currentDirectory_.isEmpty() && requested == QDir(currentDirectory_);
+    if (!sameDirectory)
+        selectedCellId_.clear();
+    currentDirectory_ = requested.absolutePath();
+    refreshAction_->setEnabled(true);
     if (cancellation_)
         cancellation_->store(true);
     const auto token = std::make_shared<std::atomic_bool>(false);
@@ -126,21 +139,22 @@ void MainWindow::openDirectory(const QString& path)
     elapsed_.start();
     awaitingFrame_ = false;
     clearDayChart();
-    map_->setCatalog(nullptr);
+    map_->setCatalog(nullptr, sameDirectory);
     catalog_.reset();
     list_->clear();
     details_->clear();
-    directory_->setText(QDir::toNativeSeparators(path));
+    directory_->setText(QDir::toNativeSeparators(currentDirectory_));
     directory_->setToolTip(directory_->text());
     summary_->setText(tr("正在读取覆盖边界…"));
     errorsAction_->setEnabled(false);
-    const auto dir = std::filesystem::u8path(path.toUtf8().toStdString());
+    errorsAction_->setText(tr("查看读取问题"));
+    const auto dir = std::filesystem::u8path(currentDirectory_.toUtf8().toStdString());
     using Result = std::shared_ptr<enc::Catalog>;
     auto* watcher = new QFutureWatcher<Result>(this);
-    connect(watcher, &QFutureWatcher<Result>::finished, this, [this, token, watcher] {
+    connect(watcher, &QFutureWatcher<Result>::finished, this, [this, token, sameDirectory, watcher] {
         watcher->deleteLater();
         if (token == cancellation_)
-            showCatalog(watcher->result());
+            showCatalog(watcher->result(), sameDirectory);
     });
     watcher->setFuture(QtConcurrent::run(&workers_, [dir, token] {
         return std::make_shared<enc::Catalog>(enc::readCatalog(dir, [token] { return token->load(); }));
@@ -148,7 +162,7 @@ void MainWindow::openDirectory(const QString& path)
 }
 
 // 一次发布已完成的边界与摘要，空目录及失败单元的原因可直接查看。
-void MainWindow::showCatalog(std::shared_ptr<enc::Catalog> catalog)
+void MainWindow::showCatalog(std::shared_ptr<enc::Catalog> catalog, bool keepManualView)
 {
     residentAfterScan_ = enc::residentDatasetCount();
     catalog_ = std::move(catalog);
@@ -159,12 +173,26 @@ void MainWindow::showCatalog(std::shared_ptr<enc::Catalog> catalog)
     errorsAction_->setEnabled(errorCount > 0);
     errorsAction_->setText(errorCount ? tr("读取问题（%1）").arg(errorCount) : tr("查看读取问题"));
     awaitingFrame_ = !catalog_->cells.empty();
-    if (!awaitingFrame_)
+    if (awaitingFrame_)
+        summary_->setText(tr("%1 个单元已就绪").arg(catalog_->cells.size()));
+    else
         summary_->setText(errorCount ? tr("海图读取失败，请查看读取问题") : tr("目录中没有 S-57 基础单元（.000）"));
     details_->setText(tr("点选覆盖区域或列表中的单元，查看属性。"));
-    map_->setCatalog(catalog_.get());
-    if (catalog_->cells.size() == 1)
-        selectCell(0, true);
+    map_->setCatalog(catalog_.get(), keepManualView);
+    if (!selectedCellId_.isEmpty()) {
+        const auto matches = list_->findItems(selectedCellId_, Qt::MatchExactly);
+        if (!matches.isEmpty()) {
+            selectCell(list_->indexOfTopLevelItem(matches.front()), true, keepManualView);
+        } else {
+            details_->setText(tr("%1 本次未加载，当前未显示该单元。").arg(selectedCellId_));
+        }
+    } else if (catalog_->cells.size() == 1) {
+        selectCell(0, true, keepManualView);
+    } else if (catalog_->cells.empty()) {
+        details_->setText(tr("当前没有显示海图单元。"));
+    }
+    if (errorCount == 1 && !list_->currentItem())
+        dayStatus_->setText(QString::fromStdString(catalog_->errors.front()));
 }
 
 // 用实际首个覆盖帧的完成时间和 SDK 的活动数据集计数记录目录加载结果。
@@ -178,10 +206,11 @@ void MainWindow::recordFirstFrame()
 }
 
 // 在同一份目录摘要上联动列表与视口，地图点击只改变选中状态。
-void MainWindow::selectCell(int index, bool locate)
+void MainWindow::selectCell(int index, bool locate, bool keepManualView)
 {
     const QSignalBlocker blocker(list_);
     if (!catalog_ || index < 0 || static_cast<std::size_t>(index) >= catalog_->cells.size()) {
+        selectedCellId_.clear();
         list_->setCurrentItem(nullptr);
         map_->focusCell(-1);
         clearDayChart();
@@ -189,11 +218,12 @@ void MainWindow::selectCell(int index, bool locate)
         return;
     }
     const auto& cell = catalog_->cells[static_cast<std::size_t>(index)];
+    selectedCellId_ = QString::fromStdString(cell.id);
     list_->setCurrentItem(list_->topLevelItem(index));
-    details_->setText(tr("单元  %1\n编图比例尺  1:%2\n已应用更新号  %3")
-                      .arg(QString::fromStdString(cell.id)).arg(cell.scale).arg(cell.update));
+    details_->setText(tr("单元  %1\n编图比例尺  1:%2\n版次  %3\n已应用更新号  %4")
+                      .arg(selectedCellId_).arg(cell.scale).arg(cell.edition).arg(cell.update));
     if (locate)
-        map_->focusCell(index);
+        map_->focusCell(index, keepManualView);
     requestDayChart(index);
 }
 
@@ -222,9 +252,8 @@ void MainWindow::requestDayChart(int index)
     dayIndex_ = index;
     const auto token = std::make_shared<std::atomic_bool>(false);
     dayCancellation_ = token;
-    const auto& cell = catalog_->cells[static_cast<std::size_t>(index)];
-    const auto file = cell.sourcePath;
-    const auto id = QString::fromStdString(cell.id);
+    const auto catalog = catalog_;
+    const auto id = QString::fromStdString(catalog->cells[static_cast<std::size_t>(index)].id);
     dayStatus_->setText(tr("正在读取 %1 的日间要素…").arg(id));
     using Result = std::shared_ptr<enc::DayChart>;
     auto* watcher = new QFutureWatcher<Result>(this);
@@ -235,7 +264,8 @@ void MainWindow::requestDayChart(int index)
         const auto chart = watcher->result();
         if (!chart->error.empty()) {
             dayIndex_ = -1;
-            dayStatus_->setText(tr("%1 读取失败\n%2").arg(id, QString::fromStdString(chart->error)));
+            dayStatus_->setText(tr("%1 日间海图未显示\n%2\n可按 F5 刷新目录重试。")
+                                .arg(id, QString::fromStdString(chart->error)));
             return;
         }
         map_->setDayChart(index, chart.get());
@@ -243,8 +273,9 @@ void MainWindow::requestDayChart(int index)
             ? tr("%1 未包含可绘制的岸线、陆地面或水深面。").arg(id)
             : tr("正在显示 %1 的日间海图。").arg(id));
     });
-    watcher->setFuture(QtConcurrent::run(&workers_, [file, token] {
-        return std::make_shared<enc::DayChart>(enc::readDayChart(file, [token] { return token->load(); }));
+    watcher->setFuture(QtConcurrent::run(&workers_, [catalog, index, token] {
+        const auto& cell = catalog->cells[static_cast<std::size_t>(index)];
+        return std::make_shared<enc::DayChart>(enc::readDayChart(cell, [token] { return token->load(); }));
     }));
 }
 

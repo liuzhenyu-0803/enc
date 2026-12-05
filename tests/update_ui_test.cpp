@@ -1,0 +1,162 @@
+// 用真实交换文件操作 Qt 主窗口，核对目录刷新、当前版本及日间详图的发布时机。
+#include "main_window.h"
+#include <enc/qt/map_view.h>
+
+#include <QAction>
+#include <QDir>
+#include <QFile>
+#include <QFutureWatcher>
+#include <QImage>
+#include <QLabel>
+#include <QTemporaryDir>
+#include <QTreeWidget>
+#include <QWheelEvent>
+#include <QtTest>
+
+namespace {
+
+// 所有文件操作仅针对临时工作副本；三个原始文件由版本库提供。
+bool addFile(const QDir& source, const QTemporaryDir& target, const QString& extension)
+{
+    const QString name = "US5BALBA." + extension;
+    return QFile::copy(source.filePath(name), target.filePath(name));
+}
+
+// 800 × 600 全图的 (667,42) 位于两个时期的水深区内部，对应西经 76.575348、北纬 39.223290。
+QColor depthAtHarbor(const QImage& image)
+{
+    return image.pixelColor(qRound(667 * image.devicePixelRatio()), qRound(42 * image.devicePixelRatio()));
+}
+
+} // namespace
+
+// 刷新、开关图层和切换目录均使用正式窗口入口，后台结果通过 Qt 事件队列发布。
+class UpdateUiTest : public QObject
+{
+    Q_OBJECT
+    const QDir samples_{QStringLiteral(ENC_UPDATE_FIXTURE_DIR)};
+
+private slots:
+    // 将缺少样本视为错误，确保更新链总是参与测试。
+    void initTestCase()
+    {
+        QVERIFY(samples_.exists("US5BALBA.000"));
+    }
+
+    // 按顺序加入更新、制造缺号、修复并移除更新，核对同一单元的目录版本和画面。
+    void refreshAndRepair()
+    {
+        QTemporaryDir working;
+        QVERIFY(working.isValid());
+        QVERIFY(addFile(samples_, working, "000"));
+        MainWindow window;
+        auto* refresh = window.findChild<QAction*>("refreshDirectoryAction");
+        auto* errors = window.findChild<QAction*>("catalogErrorsAction");
+        auto* details = window.findChild<QLabel*>("cellDetails");
+        auto* status = window.findChild<QLabel*>("dayChartStatus");
+        auto* list = window.findChild<QTreeWidget*>();
+        auto* map = window.findChild<enc::qt::MapView*>();
+        QVERIFY(refresh && errors && details && status && list && map);
+        QCOMPARE(refresh->shortcut(), QKeySequence(Qt::Key_F5));
+        QVERIFY(!refresh->isEnabled());
+        map->setFixedSize(800, 600);
+        window.show();
+        window.openDirectory(working.path());
+        const QString shown = QStringLiteral("正在显示 US5BALBA 的日间海图。");
+        // 在发布详图后才观察版本及像素，避免只测到目录摘要。
+        const auto showingVersion = [&](int update) {
+            QTest::qWaitFor([&] { return status->text() == shown || errors->isEnabled()
+                                          || status->text().contains(QStringLiteral("日间海图未显示")); }, 15000);
+            return status->text() == shown && !errors->isEnabled() && list->topLevelItemCount() == 1
+                && list->currentItem() && list->currentItem()->text(0) == QStringLiteral("US5BALBA")
+                && details->text().contains(QStringLiteral("版次  6\n"))
+                && details->text().endsWith(QStringLiteral("已应用更新号  %1").arg(update));
+        };
+        QVERIFY2(showingVersion(0), qPrintable(details->text() + '\n' + status->text()));
+        const QImage original = map->grab().toImage();
+        QCOMPARE(depthAtHarbor(original), QColor("#98C5F2"));
+
+        QVERIFY(addFile(samples_, working, "001"));
+        refresh->trigger();
+        QVERIFY2(showingVersion(1), qPrintable(details->text() + '\n' + status->text()));
+        QCOMPARE(depthAtHarbor(map->grab().toImage()), QColor("#98C5F2"));
+        QVERIFY(addFile(samples_, working, "002"));
+        refresh->trigger();
+        QVERIFY2(showingVersion(2), qPrintable(details->text() + '\n' + status->text()));
+        const QImage updated = map->grab().toImage();
+        QCOMPARE(depthAtHarbor(updated), QColor("#BAD5E1"));
+
+        QVERIFY(QFile::remove(working.filePath("US5BALBA.001")));
+        refresh->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(errors->isEnabled(), 15000);
+        QCOMPARE(list->topLevelItemCount(), 0);
+        QVERIFY(details->text().contains(QStringLiteral("当前未显示该单元")));
+        QVERIFY(status->text().contains(QStringLiteral("US5BALBA")));
+        QVERIFY(status->text().contains(QStringLiteral("001")));
+        QVERIFY(map->grab().toImage() != updated);
+
+        QVERIFY(addFile(samples_, working, "001"));
+        refresh->trigger();
+        QVERIFY2(showingVersion(2), qPrintable(details->text() + '\n' + status->text()));
+        QCOMPARE(map->grab().toImage(), updated);
+        QVERIFY(QFile::remove(working.filePath("US5BALBA.002")));
+        QVERIFY(QFile::remove(working.filePath("US5BALBA.001")));
+        refresh->trigger();
+        QVERIFY2(showingVersion(0), qPrintable(details->text() + '\n' + status->text()));
+        QCOMPARE(map->grab().toImage(), original);
+    }
+
+    // 目录索引完成后再改磁盘，验证错误与覆盖图一致；切走时丢弃已完成但待发布的详图。
+    void staleDetailAndDirectorySwitch()
+    {
+        QTemporaryDir working, empty;
+        QVERIFY(working.isValid() && empty.isValid());
+        QVERIFY(addFile(samples_, working, "000"));
+        MainWindow window;
+        auto* toggle = window.findChild<QAction*>("dayChartAction");
+        auto* refresh = window.findChild<QAction*>("refreshDirectoryAction");
+        auto* details = window.findChild<QLabel*>("cellDetails");
+        auto* status = window.findChild<QLabel*>("dayChartStatus");
+        auto* map = window.findChild<enc::qt::MapView*>();
+        QVERIFY(toggle && refresh && details && status && map);
+        map->setFixedSize(800, 600);
+        window.show();
+        toggle->setChecked(false);
+        window.openDirectory(working.path());
+        QTRY_VERIFY_WITH_TIMEOUT(details->text().endsWith(QStringLiteral("已应用更新号  0")), 15000);
+        const QImage coverage = map->grab().toImage();
+        QVERIFY(addFile(samples_, working, "001"));
+        toggle->setChecked(true);
+        QTRY_VERIFY_WITH_TIMEOUT(status->text().contains(QStringLiteral("日间海图未显示")), 15000);
+        QCOMPARE(map->grab().toImage(), coverage);
+
+        refresh->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US5BALBA 的日间海图。"), 15000);
+        QVERIFY(details->text().endsWith(QStringLiteral("已应用更新号  1")));
+        QVERIFY(map->grab().toImage() != coverage);
+
+        // 在东北角放大后原位刷新，已完成读取的同一版本应逐像素相等。
+        const QImage full = map->grab().toImage();
+        const QPoint harbor(667, 42);
+        QWheelEvent zoom(harbor, map->mapToGlobal(harbor), {}, QPoint(0, 360),
+                         Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(map, &zoom);
+        const QImage closeup = map->grab().toImage();
+        QVERIFY(closeup != full);
+        refresh->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US5BALBA 的日间海图。"), 15000);
+        QCOMPARE(map->grab().toImage(), closeup);
+
+        toggle->setChecked(false);
+        toggle->setChecked(true);
+        const auto watchers = window.findChildren<QFutureWatcherBase*>();
+        QVERIFY(!watchers.empty());
+        watchers.last()->waitForFinished();
+        window.openDirectory(empty.path());
+        QTRY_COMPARE_WITH_TIMEOUT(details->text(), QStringLiteral("当前没有显示海图单元。"), 15000);
+        QVERIFY(status->text().isEmpty());
+    }
+};
+
+QTEST_MAIN(UpdateUiTest)
+#include "update_ui_test.moc"

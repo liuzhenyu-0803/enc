@@ -26,10 +26,10 @@ public:
     ~MapView() override;
     // 展示一个单元的日间详图；传入空指针可返回覆盖概览。控件不保留外部指针。
     void setDayChart(int cellIndex, const enc::DayChart* chart);
-    // 从目录建立绘图路径，调用返回后不保留目录指针。
-    void setCatalog(const enc::Catalog* catalog);
-    // 定位并高亮侧栏中选择的单元；传入负数清除选择并保留当前视野。
-    void focusCell(int index);
+    // 重建覆盖路径；刷新目录时可保留用户手动平移、缩放后的视野。
+    void setCatalog(const enc::Catalog* catalog, bool keepManualView = false);
+    // 定位并高亮所选单元；刷新时可原位恢复高亮，传入负数只清除选择。
+    void focusCell(int index, bool keepManualView = false);
     // 调整中心和缩放以展示目录的整体范围。
     void fitAll();
 

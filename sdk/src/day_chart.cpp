@@ -202,15 +202,18 @@ void readCoastlines(GDALDataset& dataset, DayChart& result, const CancelCheck& c
     }
 }
 
-} // namespace
-
 // 仅当全部目标图层读取完成时才发布单元，避免半幅图和过期请求上屏。
-DayChart readDayChart(const std::filesystem::path& file, const CancelCheck& cancelled)
+DayChart readChart(const std::filesystem::path& file, const Cell* indexed, const CancelCheck& cancelled)
 {
     if (cancelled && cancelled())
         return {};
     try {
-        auto dataset = s57::openDataset(file, true);
+        auto opened = s57::openCell(s57::findCellFiles(file), true);
+        const auto& cell = opened.cell;
+        if (indexed && (cell.sourceFingerprints != indexed->sourceFingerprints ||
+                        cell.edition != indexed->edition || cell.update != indexed->update))
+            throw std::runtime_error("单元来源已发生变化，请重新加载目录");
+        auto& dataset = opened.dataset;
         if (!dataset->GetLayerByName("M_COVR"))
             throw std::runtime_error("缺少海图覆盖图层，请检查单元和 S-57 对象字典");
         DayChart result;
@@ -223,6 +226,20 @@ DayChart readDayChart(const std::filesystem::path& file, const CancelCheck& canc
     } catch (const std::runtime_error& failure) {
         return {{}, file.u8string() + "：" + failure.what()};
     }
+}
+
+} // namespace
+
+// 直接读取调用时目录中的完整单元版本。
+DayChart readDayChart(const std::filesystem::path& file, const CancelCheck& cancelled)
+{
+    return readChart(file, nullptr, cancelled);
+}
+
+// 与目录索引比对基础文件和每一个实际应用的更新，避免新图叠在旧覆盖上。
+DayChart readDayChart(const Cell& cell, const CancelCheck& cancelled)
+{
+    return readChart(cell.sourcePath, &cell, cancelled);
 }
 
 } // namespace enc

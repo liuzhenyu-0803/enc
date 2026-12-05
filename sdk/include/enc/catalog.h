@@ -33,6 +33,9 @@ struct Cell {
     std::vector<Polygon> exclusions;
     // 被选中时从同一基础文件读取详细要素。
     std::filesystem::path sourcePath;
+    // 目录索引所依据的版次及各实际输入文件的内容指纹，供详细读取核对。
+    int edition = 0;
+    std::vector<std::size_t> sourceFingerprints;
 };
 
 // 成功读取的单元与带文件路径的错误说明均按 UTF-8 传递。

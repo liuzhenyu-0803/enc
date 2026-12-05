@@ -30,21 +30,34 @@ void DatasetCloser::operator()(GDALDataset* dataset) const noexcept
     openDatasets.fetch_sub(1, std::memory_order_relaxed);
 }
 
-// 目录和详细读取均从同一 GDAL 配置打开数据，包括同版配套更新。
-Dataset openDataset(const fs::path& file, bool topology)
+// 应用更新时保存打开期间的首个 GDAL 诊断，避免后续更新清空前面的错误。
+static void CPL_STDCALL collectDiagnostic(CPLErr severity, CPLErrorNum, const char* message)
+{
+    auto& diagnostic = *static_cast<std::string*>(CPLGetErrorHandlerUserData());
+    if (severity >= CE_Warning && diagnostic.empty())
+        diagnostic = message;
+}
+
+// 目录和详细读取使用相同的更新应用规则；文件头可独立按原始版次读取。
+Dataset openDataset(const std::string& path, bool topology, bool applyUpdates)
 {
     static std::once_flag driversRegistered;
     std::call_once(driversRegistered, GDALAllRegister);
     const char* drivers[] = {"S57", nullptr};
-    const char* options[] = {"UPDATES=APPLY", "PRESERVE_EMPTY_NUMBERS=OFF",
+    const char* options[] = {applyUpdates ? "UPDATES=APPLY" : "UPDATES=IGNORE",
+                             "PRESERVE_EMPTY_NUMBERS=OFF",
                              topology ? "RETURN_PRIMITIVES=ON" : "RETURN_PRIMITIVES=OFF",
                              topology ? "RETURN_LINKAGES=ON" : "RETURN_LINKAGES=OFF", nullptr};
     CPLErrorReset();
+    std::string diagnostic;
+    CPLErrorHandlerPusher capture(collectDiagnostic, &diagnostic);
     Dataset dataset(static_cast<GDALDataset*>(
-        GDALOpenEx(file.u8string().c_str(), GDAL_OF_VECTOR | GDAL_OF_VERBOSE_ERROR,
+        GDALOpenEx(path.c_str(), GDAL_OF_VECTOR | GDAL_OF_VERBOSE_ERROR,
                    drivers, options, nullptr)));
     if (dataset)
         openDatasets.fetch_add(1, std::memory_order_relaxed);
+    if (!diagnostic.empty())
+        throw std::runtime_error("读取 S-57 数据失败：" + diagnostic);
     if (!dataset || CPLGetLastErrorType() >= CE_Failure)
         throw readError("无法打开 S-57 单元");
     return dataset;
@@ -108,12 +121,8 @@ void appendPolygons(const OGRGeometry* geometry, std::vector<Polygon>& polygons)
     polygons.push_back(std::move(polygon));
 }
 
-} // namespace s57
-
-namespace {
-
 // 字段必须有明确值，避免把缺失的更新号解释为零。
-std::string_view requiredField(const OGRFeature& feature, const char* name)
+static std::string_view requiredField(const OGRFeature& feature, const char* name)
 {
     const int field = feature.GetFieldIndex(name);
     if (field < 0 || !feature.IsFieldSetAndNotNull(field)) {
@@ -139,30 +148,18 @@ int numericField(const OGRFeature& feature, const char* name)
     return number;
 }
 
-// 完整读取一个基础单元的摘要后才发布。离开函数时即释放整个 GDAL 数据集。
-std::optional<Cell> readCell(const fs::path& file, const CancelCheck& cancelled)
-{
-    auto dataset = s57::openDataset(file);
-    OGRLayer* metadata = dataset->GetLayerByName("DSID");
-    OGRLayer* coverageLayer = dataset->GetLayerByName("M_COVR");
-    if (!metadata || !coverageLayer) {
-        throw std::runtime_error("缺少 DSID 或 M_COVR 图层，请检查海图和 GDAL 的 S-57 对象字典");
-    }
-    OGRFeatureUniquePtr header(metadata->GetNextFeature());
-    if (!header) {
-        throw s57::readError("无法读取 DSID 元数据");
-    }
+} // namespace s57
 
-    Cell cell;
-    cell.sourcePath = fs::absolute(file);
-    const std::string datasetName(requiredField(*header, "DSID_DSNM"));
-    cell.id = fs::u8path(datasetName).stem().u8string();
-    cell.scale = numericField(*header, "DSPM_CSCL");
-    // GDAL 在内存中应用更新后，将实际更新号写入 DSID_UPDN。
-    cell.update = numericField(*header, "DSID_UPDN");
-    if (cell.id.empty() || cell.scale == 0) {
-        throw std::runtime_error("单元标识或编图比例尺无效");
-    }
+namespace {
+
+// 完整读取一个基础单元的摘要后才发布。离开函数时即释放整个 GDAL 数据集。
+std::optional<Cell> readCell(const s57::CellFiles& files, const CancelCheck& cancelled)
+{
+    auto opened = s57::openCell(files, false);
+    auto& cell = opened.cell;
+    OGRLayer* coverageLayer = opened.dataset->GetLayerByName("M_COVR");
+    if (!coverageLayer)
+        throw std::runtime_error("缺少 M_COVR 图层，请检查海图和 GDAL 的 S-57 对象字典");
 
     while (true) {
         if (cancelled && cancelled()) {
@@ -176,7 +173,7 @@ std::optional<Cell> readCell(const fs::path& file, const CancelCheck& cancelled)
         if (!feature) {
             break;
         }
-        const int category = numericField(*feature, "CATCOV");
+        const int category = s57::numericField(*feature, "CATCOV");
         if (category != 1 && category != 2) {
             throw std::runtime_error("M_COVR 包含无法识别的 CATCOV");
         }
@@ -186,7 +183,7 @@ std::optional<Cell> readCell(const fs::path& file, const CancelCheck& cancelled)
     if (cell.coverage.empty()) {
         throw std::runtime_error("海图没有 CATCOV=1 的有效覆盖区域");
     }
-    return cell;
+    return std::move(cell);
 }
 
 } // namespace
@@ -201,7 +198,7 @@ std::size_t residentDatasetCount() noexcept
 Catalog readCatalog(const fs::path& directory, const CancelCheck& cancelled)
 {
     Catalog catalog;
-    std::vector<fs::path> files;
+    std::map<fs::path, s57::CellFiles> groups;
     std::vector<fs::path> directories{directory};
     // 独立枚举子目录。一个子目录无法打开时，仍可继续处理同级目录。
     while (!directories.empty()) {
@@ -223,22 +220,25 @@ Catalog readCatalog(const fs::path& directory, const CancelCheck& cancelled)
                 catalog.errors.push_back(path.u8string() + "：无法读取文件状态");
             } else if (fs::is_directory(status)) {
                 directories.push_back(path);
-            } else if (fs::is_regular_file(status) && path.extension() == ".000") {
-                files.push_back(path);
+            } else if (fs::is_regular_file(status)) {
+                const int number = s57::fileNumber(path);
+                if (number >= 0)
+                    groups[s57::cellFileKey(path)].emplace(number, path);
             }
         }
         if (error) {
             catalog.errors.push_back(current.u8string() + "：无法继续枚举目录");
         }
     }
-    std::sort(files.begin(), files.end());
     std::set<std::string> identifiers;
-    for (const auto& path : files) {
+    for (const auto& group : groups) {
+        const auto& files = group.second;
+        const auto& path = files.begin()->second;
         if (cancelled && cancelled()) {
             return {};
         }
         try {
-            auto cell = readCell(path, cancelled);
+            auto cell = readCell(files, cancelled);
             if (!cell) {
                 return {};
             }

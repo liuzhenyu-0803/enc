@@ -22,8 +22,8 @@ public:
     void openDirectory(const QString& directory);
 
 private:
-    void showCatalog(std::shared_ptr<enc::Catalog> catalog);
-    void selectCell(int index, bool locate);
+    void showCatalog(std::shared_ptr<enc::Catalog> catalog, bool keepManualView);
+    void selectCell(int index, bool locate, bool keepManualView = false);
     void requestDayChart(int index);
     void clearDayChart();
     void showErrors();
@@ -34,9 +34,12 @@ private:
     QLabel* details_;
     QLabel* summary_;
     QLabel* directory_;
+    QAction* refreshAction_;
     QAction* errorsAction_;
     QAction* dayAction_;
     QLabel* dayStatus_;
+    QString currentDirectory_;
+    QString selectedCellId_;
     std::shared_ptr<enc::Catalog> catalog_;
     std::shared_ptr<std::atomic_bool> cancellation_;
     std::shared_ptr<std::atomic_bool> dayCancellation_;
