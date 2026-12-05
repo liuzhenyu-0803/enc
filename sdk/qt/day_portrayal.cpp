@@ -174,18 +174,18 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude) : objects_(c
     }
     const auto firstNavigation = items_.size();
     addNavigation(chart, longitude);
-    const auto firstWreck = items_.size();
-    addWrecks(chart, longitude);
+    const auto firstHazard = items_.size();
+    addHazards(chart, longitude);
     order_.resize(items_.size());
     std::iota(order_.begin(), order_.end(), std::size_t{0});
     if (firstSounding)
         geometryRoot_ = buildNode(0, firstSounding);
     if (firstSounding < firstNavigation)
         soundingsRoot_ = buildNode(firstSounding, firstNavigation - firstSounding);
-    if (firstNavigation < firstWreck)
-        navigationRoot_ = buildNode(firstNavigation, firstWreck - firstNavigation);
-    if (firstWreck < items_.size())
-        wreckRoot_ = buildNode(firstWreck, items_.size() - firstWreck);
+    if (firstNavigation < firstHazard)
+        navigationRoot_ = buildNode(firstNavigation, firstHazard - firstNavigation);
+    if (firstHazard < items_.size())
+        hazardRoot_ = buildNode(firstHazard, items_.size() - firstHazard);
 }
 
 std::optional<double> DayPortrayal::effectiveSafetyContour(double requested) const
@@ -260,10 +260,10 @@ std::size_t DayPortrayal::estimatedBytes() const
     auto bytes = sizeof(*this) + items_.capacity() * sizeof(Item) +
                  nodes_.capacity() * sizeof(Node) + order_.capacity() * sizeof(std::size_t)
                  + contourLevels_.capacity() * sizeof(double) + objects_.capacity() * sizeof(FeatureInfo)
-                 + navSymbols_.capacity() * sizeof(NavSymbol) + wrecks_.capacity() * sizeof(CompiledWreck);
-    for (const auto& wreck : wrecks_) {
-        bytes += wreck.edges.capacity() * sizeof(CompiledWreck::Edge);
-        for (const auto& edge : wreck.edges)
+                 + navSymbols_.capacity() * sizeof(NavSymbol) + hazards_.capacity() * sizeof(CompiledHazard);
+    for (const auto& hazard : hazards_) {
+        bytes += hazard.edges.capacity() * sizeof(CompiledHazard::Edge);
+        for (const auto& edge : hazard.edges)
             bytes += std::size_t(edge.path.capacity()) * sizeof(QPainterPath::Element) + 128;
     }
     for (const auto& item : items_) {
@@ -319,8 +319,8 @@ void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransfor
         drawNavSymbol(painter, navSymbols_[item.symbolIndex], transform.map(item.bounds.topLeft()), dpi, scheme);
         return;
     }
-    if (item.style == Style::Wreck) {
-        drawWreck(painter, item, transform, screen, settings, dpi, scheme);
+    if (item.style == Style::Hazard) {
+        drawHazard(painter, item, transform, screen, settings, dpi, scheme);
         return;
     }
     if (item.style == Style::Sounding) {
@@ -361,7 +361,7 @@ void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransfor
             break;
         case Style::Sounding:
         case Style::Navigation:
-        case Style::Wreck:
+        case Style::Hazard:
             break;
     }
 }

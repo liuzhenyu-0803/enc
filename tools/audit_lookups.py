@@ -45,10 +45,13 @@ EVIDENCE = {
     "32276": ("sampled", "wreck-remains"),
     "31350": ("partial", "wreck-safety"),
     "32277": ("partial", "wreck-safety"),
+    "32157": ("sampled", "floating-obstructions"),
+    "31855": ("sampled", "floating-obstructions"),
+    "31251": ("partial", "obstruction-safety"),
+    "31328": ("partial", "obstruction-safety"),
 }
 
 GAP_GROUPS = {
-    "underwater": "UWTROC OBSTRN",
     "dredging": "DRGARE SWPARE UNSARE",
     "restrictions": "ACHARE ACHBRT RESARE CTNARE PRCARE MILARE MIPARE DMPGRD CBLARE "
                     "PIPARE FSHGRD FSHZNE EXEZNE TESARE ICNARE",
@@ -121,6 +124,8 @@ def classify(entry, scope):
         return "unverified-branch", "nav-variants"
     if name == "COALNE" and geom == "Line":
         return "unverified-branch", "coast-dashed"
+    if name in {"OBSTRN", "UWTROC"}:
+        return "unverified-branch", "underwater"
     if name == "LNDARE":
         return "gap", "land-geometries"
     if name.startswith("M_"):

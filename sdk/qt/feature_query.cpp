@@ -123,10 +123,10 @@ std::vector<DayPortrayal::Candidate> DayPortrayal::visibleItems(const QRectF& ta
         return item.scaleMinimum > 0 && displayScale > item.scaleMinimum && !safety(entry);
     }), candidates.end());
     // 孤立危险的比例尺豁免取决于航海员当前设置，先按视口查询，再用实际样式筛选。
-    const auto firstWreck = candidates.size();
-    query(wreckRoot_, wreckMarginMm * dpi / 25.4 + 1.0, 0);
-    candidates.erase(std::remove_if(candidates.begin() + firstWreck, candidates.end(), [&](const Candidate& entry) {
-        return !visibleWreck(items_[entry.first], entry.second, projection, targetScreen, settings, displayScale, dpi);
+    const auto firstHazard = candidates.size();
+    query(hazardRoot_, hazardMarginMm * dpi / 25.4 + 1.0, 0);
+    candidates.erase(std::remove_if(candidates.begin() + firstHazard, candidates.end(), [&](const Candidate& entry) {
+        return !visibleHazard(items_[entry.first], entry.second, projection, targetScreen, settings, displayScale, dpi);
     }), candidates.end());
     const auto navStart = candidates.size();
     query(navigationRoot_, navReach96_ * dpi / 96.0 + 1.0, displayScale);
@@ -144,8 +144,8 @@ std::vector<DayPortrayal::Candidate> DayPortrayal::visibleItems(const QRectF& ta
         const auto& item = items_[entry.first];
         if (item.style == Style::Navigation)
             return navSymbols_[item.symbolIndex].priority;
-        if (item.style == Style::Wreck)
-            return wreckStyle(wrecks_[item.symbolIndex].rules, settings).priority;
+        if (item.style == Style::Hazard)
+            return hazardStyle(hazards_[item.symbolIndex].rules, settings).priority;
         if (item.style <= Style::Land)
             return 1;
         if (item.style == Style::Sounding)
@@ -198,15 +198,15 @@ std::vector<FeatureHit> DayPortrayal::hitTest(const QPointF& screen, const QTran
             matched = navHitInClip(navSymbols_[item.symbolIndex], placement.map(item.bounds.topLeft()),
                                    screen, dpi, radius, visibleScreen);
         } else {
-            // 空心沉船符号的标位也可点选，仅当符号确有部分在有效覆盖内时生效。
-            if (item.style == Style::Wreck && item.path.isEmpty()) {
-                const auto& wreck = wrecks_[item.symbolIndex];
-                const auto anchor = placement.map(wreck.anchor);
+            // 空心点符号及面中央的符号可在标位点选，但须确有笔迹伸入有效覆盖。
+            if (item.style == Style::Hazard) {
+                const auto& hazard = hazards_[item.symbolIndex];
+                const auto anchor = placement.map(hazard.anchor);
                 const auto offsetFromAnchor = screen - anchor;
                 if (QPointF::dotProduct(offsetFromAnchor, offsetFromAnchor) <= radius * radius) {
-                    const auto style = wreckStyle(wreck.rules, settings);
-                    matched = style.glyph != WreckGlyph::None &&
-                              hasVisibleSymbol(wreckSymbol(style.glyph), anchor, dpi, visibleScreen);
+                    const auto style = hazardStyle(hazard.rules, settings);
+                    matched = style.glyph != HazardGlyph::None &&
+                              hasVisibleSymbol(hazardSymbol(style.glyph), anchor, dpi, visibleScreen);
                 }
             }
             // 重放同一绘制命令到点击小窗，得到虚线间隙、实际字形、定位质量图案和裁剪后的墨迹。

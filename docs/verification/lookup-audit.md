@@ -8,7 +8,7 @@
 | --- | --- |
 | OpenCPN `chartsymbols.xml` | `Release_5.14.2`。本机发行包原始 SHA-256 为 `95b519c1b53e262f53a6d18ffe09aadbfd5d379e73854c98e251fb03141d046d`。脚本将 CRLF 还原为 LF 后校验 `98aa40f56ec87706aecf282730bfc90ff197f2117ea3a7f8d21e3ecdeaaa7f81`，可直接使用上游同版文件。[上游原文件](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/data/s57data/chartsymbols.xml) |
 | GDAL 3.12.3 `s57objectclasses.csv` | LF SHA-256 为 `06acd7c27d8b9cc0e02db9136aff60c9c95cfad2f5c0cbbd9cdf8aa4d07d8716`。按区分大小写的类名、类型、编号和几何做双向检查。GDAL 同时收录内河扩展。字典内的所有组合仍需依据海上 ENC 产品规范和所选显示库确定适用性。[固定版对象字典](https://github.com/OSGeo/gdal/blob/v3.12.3/ogr/ogrsf_frmts/s57/data/s57objectclasses.csv) · [GDAL S-57 驱动](https://gdal.org/en/stable/drivers/vector/s57.html) |
-| SDK 和断言 | 除岸线、陆地面、水深面或线、等深线、测深和 14 类航标点外，08.1 增加了沉船点面及其相交水域。覆盖摘要另外读取 `M_COVR`。以具体测试断言标识已抽查的分支。[读取入口](../../sdk/src/day_chart.cpp) · [绘制入口](../../sdk/qt/day_portrayal.cpp) · [沉船复验](wrecks.md) |
+| SDK 和断言 | 岸线、陆地面、水深面或线、等深线、测深和 14 类航标点已有绘制入口。08.1 和 08.2 加入了沉船、碍航物、水下岩礁及相交水域。覆盖摘要另外读取 `M_COVR`。[读取入口](../../sdk/src/day_chart.cpp) · [绘制入口](../../sdk/qt/day_portrayal.cpp) · [沉船复验](wrecks.md) · [碍航物与岩礁复验](obstructions.md) |
 
 每个条目有独立的 `row`，即 `lookups/lookup` 的一基文件顺序。XML 中 `id`、`RCID` 均有重复。例如 `Plain/LNDARE` 的 `RCID=32120` 位于第 85 和 3047 行。这里的 RCID 指桌面查找表记录，和 NOAA 海图中的要素 RCID 属于不同数据源。[查找表索引](lookup-index.csv)
 
@@ -18,11 +18,11 @@
 
 | 当前三表状态 | 行数 | 实际含义 |
 | --- | ---: | --- |
-| `sampled` | 18 | 该 lookup 至少有下表指明的断言，含分散残骸的四个直接查找条目。 |
-| `partial` | 5 | 两个陆地面条目缺名称，一个覆盖条目待核对 DATCVR01。两个沉船条件入口已核对下述场景，IHO 与桌面过程之间存在差异。 |
-| `unverified-branch` | 106 | 已有相关类和几何的代码入口。103 条航标分支、3 条岸线类别分支尚缺针对对应查找条件的独立断言。 |
+| `sampled` | 20 | 含四个分散残骸直接查找条目，以及线状浮障和面状拦浮设施各一个条目。 |
+| `partial` | 7 | 两个陆地面条目缺名称，一个覆盖条目待核对 DATCVR01。两个沉船和两个碍航物、岩礁条件入口已核对下述场景，完整过程仍待逐项复验。 |
+| `unverified-branch` | 126 | 103 条航标、3 条岸线及 20 条碍航物分支已有相关类和几何的代码入口，仍待对照相应查找条件逐项核实。 |
 | `unverified-empty` | 24 | 参考表给出空绘图指令。需验证筛选顺序和选中空指令后的实际画面；对象整类未读取不能证明这条分支正确。 |
-| `gap` | 586 | 583 条基础地理或元对象的非空规则缺少绘制入口，另有 3 个未知对象的通配回退入口。 |
+| `gap` | 562 | 559 条基础地理或元对象的非空规则缺少绘制入口，另有 3 个未知对象的通配回退入口。 |
 | `outside-input` | 355 | 304 条来自字典明示的 17xxx 内河扩展，51 条属于航海员叠加对象，如光标、自船和航线点。本阶段仅处理海上 ENC 输入。 |
 | `review` | 279 | 165 条涉及 `$AREAS` 等制图辅助类，107 条未在固定版字典找到明确来源，另有 7 条对象几何需与产品规范核对。 |
 
@@ -54,6 +54,7 @@ python tools/audit_lookups.py $symbols $classes --row 1299
 | `daymark-priority`、`topmarks` | 31155、31539、31540、31314 | `NavPortrayalTest::safetyAndDaymarkPriority` 核对 TOPSHP=19 昼标与安全线、浮标的次序；`NavSymbolsTest::lightSectorsAndTopmarks` 核对两个扫帚顶标和 TOPSHP=3 的默认空图形。 |
 | `land-name`、`coverage-boundary` | 32120、32136 | 陆地面保留内环且显示 LANDA，尚无该行所需的陆地名称。有效覆盖、孔洞和接边已通过 `CoverageTest::noDataAreas`、`ViewportUiTest::coastAndTwoHarbors`；显示覆盖界线的条件过程仍要单独复验。 |
 | `wreck-remains`、`wreck-safety` | 31348–31350、32275–32277 | `wreck_portrayal` 核对点面分散残骸在有、无 VALSOU 时的选择。`wreck_reference` 核对港图和 IHO 三处沉船的笔迹、原始对象、设置变化和优先级。普通危险圈采用 IHO 可核实的 WRECKS05 分支，保留与桌面 WRECKS02 的差异。[四处沉船复验](wrecks.md) |
+| `floating-obstructions`、`obstruction-safety` | 32157、31855、31251、31328 | `obstruction_reference` 使用五处真实记录核对浮动线面、两种出水点和 10 米水下岩礁，分别观察边界虚线、符号和深度设置的影响。默认点状条件入口保留为部分覆盖。[碍航物与岩礁](obstructions.md) |
 
 ## 缺项的复现场景
 
@@ -61,7 +62,7 @@ python tools/audit_lookups.py $symbols $classes --row 1299
 
 | 索引中的场景 | 补测或修复时的对照 |
 | --- | --- |
-| `underwater` | 剩余 24 个入口涉及 `UWTROC` 和 `OBSTRN`。按各对象允许的几何核对已知或未知水深、周边水域、派生符号、优先级和点选。 |
+| `underwater` | 08.2 的五处真实对象覆盖四个入口。其余 20 个入口仍需按各自的几何与属性组合独立核对，包括障碍地、锚系设施及普通线面条件过程。[五处原始对象](obstructions.md) |
 | `dredging` | 在疏浚、扫测、未测水域和普通水域接界处观察填色和图案。例如 `DRGARE` 32081 调用 DEPARE01。核对选中的对象类、深度区间和覆盖边缘。 |
 | `restrictions`、`traffic` | 在限制区或锚地边界两侧分别核对禁限图示，在航道和分道区域核对箭头、边界线型和方向。例：`ACHARE` 32037、`FAIRWY` 32090。 |
 | `structures`、`other-aids` | 在港池中查看岸工、桥梁或架空设施与岸线的重叠关系，另对照灯船、无线电航标和雾号的标记、文字及来源。例：`SLCONS` 32216、`LITVES` 31185。 |

@@ -19,7 +19,7 @@ endif()
 find_package(GDAL 3.10 CONFIG REQUIRED)
 find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Concurrent)
 add_library(enc_sdk STATIC sdk/src/catalog.cpp sdk/src/catalog_index.cpp sdk/src/day_chart.cpp sdk/src/feature_info.cpp
-    sdk/src/update_chain.cpp sdk/src/update_records.cpp sdk/src/wreck_reader.cpp)
+    sdk/src/update_chain.cpp sdk/src/update_records.cpp sdk/src/hazard_reader.cpp)
 target_include_directories(enc_sdk PUBLIC sdk/include)
 target_link_libraries(enc_sdk PRIVATE GDAL::GDAL)
 
@@ -27,7 +27,8 @@ target_link_libraries(enc_sdk PRIVATE GDAL::GDAL)
 add_library(enc_qt STATIC sdk/qt/map_view.cpp sdk/qt/geo_path.cpp sdk/qt/chart_quilt.cpp
     sdk/qt/chart_cache.cpp sdk/qt/viewport_charts.cpp
     sdk/qt/day_portrayal.cpp sdk/qt/depth_symbols.cpp sdk/qt/nav_symbols.cpp sdk/qt/nav_lights.cpp sdk/qt/nav_text.cpp
-    sdk/qt/feature_query.cpp sdk/qt/wreck_items.cpp sdk/qt/wreck_portrayal.cpp sdk/qt/wreck_symbols.cpp
+    sdk/qt/feature_query.cpp sdk/qt/hazard_items.cpp sdk/qt/hazard_symbols.cpp
+    sdk/qt/wreck_portrayal.cpp sdk/qt/obstruction_portrayal.cpp
     sdk/include/enc/qt/map_view.h)
 set_target_properties(enc_qt PROPERTIES AUTOMOC ON)
 target_link_libraries(enc_qt PUBLIC enc_sdk Qt5::Widgets)
@@ -73,7 +74,8 @@ if(BUILD_TESTING)
     endforeach()
     set(enc_test_suites coverage day_chart update_chain update_ui catalog_index chart_cache chart_quilt viewport_ui
         depth_reader depth_portrayal depth_ui nav_reader nav_portrayal nav_symbols nav_ui
-        reference_scene s52_reference wreck_reader wreck_reference wreck_portrayal)
+        reference_scene s52_reference wreck_reader wreck_reference wreck_portrayal
+        obstruction_reader obstruction_portrayal obstruction_reference)
     foreach(suite IN LISTS enc_test_suites)
         add_executable(${suite}_test tests/${suite}_test.cpp)
         set_target_properties(${suite}_test PROPERTIES AUTOMOC ON)
@@ -83,7 +85,7 @@ if(BUILD_TESTING)
     # 正式参考图由本地提供；直接通过 OGR 核对源记录与 SDK 实际可查询的画面。
     target_link_libraries(s52_reference_test PRIVATE GDAL::GDAL)
     target_link_libraries(wreck_reader_test PRIVATE GDAL::GDAL)
-    foreach(suite IN ITEMS s52_reference reference_scene wreck_reader wreck_reference)
+    foreach(suite IN ITEMS s52_reference reference_scene wreck_reader wreck_reference obstruction_reader obstruction_reference)
         target_compile_definitions(${suite}_test PRIVATE ENC_S64_DEFAULT_DIR="${CMAKE_CURRENT_BINARY_DIR}/iho-s64")
     endforeach()
     foreach(suite IN ITEMS update_chain update_ui catalog_index chart_cache depth_reader depth_ui nav_reader nav_ui

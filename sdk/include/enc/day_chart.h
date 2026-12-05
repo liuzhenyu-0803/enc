@@ -47,21 +47,28 @@ struct NavPoint {
     int scaleMinimum = 0;
 };
 
-// 与沉船几何相交的水域。保留两端水深和原始身份，供安全等深线改变时重新判定。
+// 与障碍几何相交的水域。保留两端水深和原始身份，供安全等深线改变时重新判定。
 struct WreckWater {
     std::string objectClass;
     int recordId = 0;
     std::optional<double> depthMin, depthMax;
-    bool underlying = false; // 水域覆盖沉船点或与沉船面内部重合，区别于只接触沉船面边界。
+    bool underlying = false; // 水域覆盖点，或其内部与障碍线、面内部相交；仅边界接触时为假。
 };
 
-// 面状沉船的一条可见空间边，定位质量取自该边的空间记录。
+// 一条可见空间边，定位质量取自该边的空间记录。
 struct WreckEdge {
     Ring points;
     int positionQuality = 0;
 };
 
-// 一个沉船点或面部件。多面的各部件共享同一源记录，每个面均有面内的符号锚点。
+using HazardWater = WreckWater;
+using HazardEdge = WreckEdge;
+
+// 三类对象共享水域判定、位置质量和拓扑，绘制规则按源类别和几何独立选择。
+enum class HazardKind { Wreck, Obstruction, Rock };
+enum class HazardGeometry { Point, Line, Area };
+
+// 一个障碍几何部件。保留原 Wreck 聚合的名称和字段次序，旧 SDK 调用方可继续按位置初始化。
 struct Wreck {
     GeoPoint position;
     std::vector<Polygon> areas;
@@ -71,6 +78,17 @@ struct Wreck {
     int positionQuality = 0, scaleMinimum = 0, objectIndex = -1;
     std::vector<int> quality, technique, status;
     std::vector<WreckWater> waters;
+    HazardKind kind = HazardKind::Wreck;
+    HazardGeometry geometry = HazardGeometry::Point;
+};
+
+// 水下障碍共用相同的数据；类别和几何字段追加于原聚合末尾。
+using UnderwaterHazard = Wreck;
+
+// 碍航物与水下岩礁使用 OBSTRN 条件规则；岩礁没有 CATOBS 属性。
+struct Obstruction : UnderwaterHazard {
+    // 单独构造碍航物时使用 OBSTRN；读取岩礁时按源图层显式选择 Rock。
+    Obstruction() { kind = HazardKind::Obstruction; }
 };
 
 // 完整的已解码单元。读取失败只返回错误，不发布部分数据。
@@ -81,6 +99,7 @@ struct DayChart {
     std::vector<FeatureInfo> objects;
     std::vector<NavPoint> navPoints;
     std::vector<Wreck> wrecks;
+    std::vector<Obstruction> obstructions;
 };
 
 // 读取指定基础单元并应用相邻更新；取消时返回空结果，调用者可复用取消标记。

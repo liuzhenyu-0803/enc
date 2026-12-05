@@ -1,5 +1,5 @@
-// 沉船的矢量图形。尺寸和定位点采用 IHO 符号附册 4.0(.3) 中的毫米值。
-#include "wreck_portrayal.h"
+// 水下危险物的矢量图形。尺寸和定位点采用 IHO 符号附册 4.0(.3) 中的毫米值。
+#include "hazard_portrayal.h"
 #include "nav_parts.h"
 #include <array>
 #include <cmath>
@@ -16,12 +16,12 @@ void line(QPainterPath& path, QPointF start, QPointF end)
 }
 
 // 有深度的危险圈有二十个黑点；水深未知的危险沉船使用十六个黑点。
-void dottedEllipse(NavSymbol& symbol, QRectF bounds, int count, bool filled)
+void dottedEllipse(NavSymbol& symbol, QRectF bounds, int count, std::optional<ChartColor> color)
 {
     QPainterPath body;
     body.addEllipse(bounds);
-    if (filled)
-        nav::fill(symbol, body, ChartColor::DEPVS);
+    if (color)
+        nav::fill(symbol, body, *color);
     QPainterPath dots;
     for (int i = 0; i < count; ++i) {
         const double angle = i * 2.0 * pi / count;
@@ -99,23 +99,84 @@ void lowAccuracy(NavSymbol& symbol)
     nav::stroke(symbol, mark, ChartColor::CHBLK, 0.30);
 }
 
+// FLTHAZ02 由圈内的交叉浮木和两道波峰构成，保留水域底色。
+void floatingHazard(NavSymbol& symbol)
+{
+    QPainterPath mark;
+    mark.addEllipse(QRectF(-3.24, -3.20, 6.48, 6.48));
+    line(mark, {-2.0, -2.05}, {2.0, -0.05});
+    line(mark, {2.0, -2.05}, {-2.0, -0.05});
+    mark.moveTo(-2.42, 1.98);
+    mark.cubicTo(-1.30, 2.16, -1.30, 0.56, 0.0, 0.75);
+    mark.cubicTo(-0.80, 1.63, -0.66, 2.20, 0.20, 1.95);
+    mark.cubicTo(1.12, 1.65, 0.94, 0.56, 2.1, 0.75);
+    mark.cubicTo(1.43, 1.60, 1.48, 1.80, 2.18, 2.18);
+    nav::stroke(symbol, mark, ChartColor::CHMGD, 0.30);
+}
+
+// UWTROC04 由三条穿过标位的线构成；UWTROC03 是浅水点圈中的正十字。
+void rockMark(NavSymbol& symbol, bool submerged)
+{
+    QPainterPath mark;
+    if (submerged) {
+        dottedEllipse(symbol, {-2.01, -2.01, 4.02, 4.02}, 16, ChartColor::DEPVS);
+        line(mark, {0.02, -1.29}, {0.02, 1.48});
+        line(mark, {-1.36, 0.05}, {1.37, 0.06});
+    } else {
+        line(mark, {-2.03, 0}, {1.97, 0});
+        line(mark, {1.14, -1.63}, {-1.21, 1.61});
+        line(mark, {-1.26, -1.64}, {1.14, 1.55});
+    }
+    nav::stroke(symbol, mark, ChartColor::CHBLK, 0.30);
+}
+
+// 出水障碍、系泊装置分别使用陆地色方块和洋红色锚标。
+void exposedObstruction(NavSymbol& symbol)
+{
+    QPainterPath square;
+    square.addRect(-1, -1.01, 2, 2);
+    nav::fill(symbol, square, ChartColor::LANDA);
+    nav::stroke(symbol, square, ChartColor::CSTLN, 0.60);
+}
+
+// ACHARE02 的锚杆、横档和锚爪保持固定的纸面尺寸。
+void anchorMark(NavSymbol& symbol)
+{
+    QPainterPath mark;
+    line(mark, {-0.03, -2.63}, {-0.03, 2.39});
+    line(mark, {-1.59, -1.14}, {1.45, -1.14});
+    mark.moveTo(-2.06, 1.36);
+    mark.lineTo(-1., 2.40);
+    mark.lineTo(0.98, 2.40);
+    mark.lineTo(1.96, 1.39);
+    nav::stroke(symbol, mark, ChartColor::CHMGD, 0.30);
+}
+
 // 从具名符号构造一次，锁定毫米到 96 DPI 的变换和精确笔迹范围。
-NavSymbol makeGlyph(WreckGlyph glyph)
+NavSymbol makeGlyph(HazardGlyph glyph)
 {
     NavSymbol symbol;
     switch (glyph) {
-    case WreckGlyph::None: break;
-    case WreckGlyph::DANGER01: dottedEllipse(symbol, {-3.95, -3.18, 8, 6.32}, 20, true); break;
-    case WreckGlyph::DANGER02: dottedEllipse(symbol, {-4.05, -3.28, 8, 6.28}, 20, false); break;
-    case WreckGlyph::WRECKS01: exposedHull(symbol); break;
-    case WreckGlyph::WRECKS04: submergedHull(symbol); break;
-    case WreckGlyph::WRECKS05:
-        dottedEllipse(symbol, {-2.97, -2.10, 5.90, 4.10}, 16, true);
+    case HazardGlyph::None: break;
+    case HazardGlyph::DANGER01: dottedEllipse(symbol, {-3.95, -3.18, 8, 6.32}, 20, ChartColor::DEPVS); break;
+    case HazardGlyph::DANGER02: dottedEllipse(symbol, {-4.05, -3.28, 8, 6.28}, 20, {}); break;
+    case HazardGlyph::DANGER03: dottedEllipse(symbol, {-3.95, -3.18, 8, 6.32}, 20, ChartColor::DEPIT); break;
+    case HazardGlyph::WRECKS01: exposedHull(symbol); break;
+    case HazardGlyph::WRECKS04: submergedHull(symbol); break;
+    case HazardGlyph::WRECKS05:
+        dottedEllipse(symbol, {-2.97, -2.10, 5.90, 4.10}, 16, ChartColor::DEPVS);
         submergedHull(symbol);
         break;
-    case WreckGlyph::ISODGR01: isolatedDanger(symbol); break;
-    case WreckGlyph::FOULGND1: foulGround(symbol); break;
-    case WreckGlyph::LOWACC01: lowAccuracy(symbol); break;
+    case HazardGlyph::ISODGR01: isolatedDanger(symbol); break;
+    case HazardGlyph::FOULGND1: foulGround(symbol); break;
+    case HazardGlyph::FLTHAZ02: floatingHazard(symbol); break;
+    case HazardGlyph::ACHARE02: anchorMark(symbol); break;
+    case HazardGlyph::OBSTRN01: dottedEllipse(symbol, {-2.05, -2.05, 4.10, 4.10}, 16, ChartColor::DEPVS); break;
+    case HazardGlyph::OBSTRN03: dottedEllipse(symbol, {-2.05, -2.05, 4.10, 4.10}, 16, ChartColor::DEPIT); break;
+    case HazardGlyph::OBSTRN11: exposedObstruction(symbol); break;
+    case HazardGlyph::UWTROC03: rockMark(symbol, true); break;
+    case HazardGlyph::UWTROC04: rockMark(symbol, false); break;
+    case HazardGlyph::LOWACC01: lowAccuracy(symbol); break;
     }
     const auto pixels = QTransform::fromScale(96.0 / 25.4, 96.0 / 25.4);
     for (auto& part : symbol.parts)
@@ -126,12 +187,12 @@ NavSymbol makeGlyph(WreckGlyph glyph)
 }
 
 // 图形只构建一次；调色、缩放和切换安全水深均复用同一组轮廓。
-const NavSymbol& wreckSymbol(WreckGlyph glyph)
+const NavSymbol& hazardSymbol(HazardGlyph glyph)
 {
     static const auto symbols = [] {
-        std::array<NavSymbol, static_cast<std::size_t>(WreckGlyph::LOWACC01) + 1> result;
+        std::array<NavSymbol, static_cast<std::size_t>(HazardGlyph::LOWACC01) + 1> result;
         for (std::size_t i = 0; i < result.size(); ++i)
-            result[i] = makeGlyph(static_cast<WreckGlyph>(i));
+            result[i] = makeGlyph(static_cast<HazardGlyph>(i));
         return result;
     }();
     return symbols[static_cast<std::size_t>(glyph)];

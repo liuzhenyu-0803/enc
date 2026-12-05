@@ -1,0 +1,188 @@
+// 从 Qt Demo 的参考场景入口读取 IHO 原图，核对对象、实际墨迹、邻近水域及参数切换。
+#include "main_window.h"
+#include <enc/qt/map_view.h>
+#include <QDir>
+#include <QDoubleSpinBox>
+#include <QFileInfo>
+#include <QLabel>
+#include <QtTest>
+#include <algorithm>
+#include <cmath>
+
+namespace {
+using enc::qt::MapView;
+using enc::qt::FeatureHit;
+constexpr QRgb water = qRgb(186, 213, 225), magenta = qRgb(197, 69, 195);
+constexpr QRgb land = qRgb(201, 185, 122), shallow = qRgb(115, 182, 239);
+
+// 物理图元由地图按设备 DPI 绘制；投影控制点使用实际视口的逻辑像素。
+QPoint pixel(const MapView& map, double lon, double lat)
+{
+    const auto view = map.viewport();
+    return {qRound((lon - view.bounds.left()) * view.pixelsPerDegree),
+            qRound((-lat - view.bounds.top()) * view.pixelsPerDegree)};
+}
+
+// 截取普通地图控件绘制的一帧，排除平台桌面缩放对截图的影响。
+QImage frame(MapView& map)
+{
+    QImage result(map.size(), QImage::Format_RGB32);
+    map.render(&result);
+    return result;
+}
+
+// 检查色名在局部是否有足够的内芯像素。
+int ink(const QImage& image, QPoint center, QRgb color, int tolerance = 6)
+{
+    int count = 0;
+    for (int y = center.y() - 16; y <= center.y() + 16; ++y) {
+        for (int x = center.x() - 16; x <= center.x() + 16; ++x) {
+            const auto actual = image.pixel(x, y);
+            if (std::abs(qRed(actual) - qRed(color)) <= tolerance &&
+                std::abs(qGreen(actual) - qGreen(color)) <= tolerance &&
+                std::abs(qBlue(actual) - qBlue(color)) <= tolerance)
+                ++count;
+        }
+    }
+    return count;
+}
+
+// 依屏幕实际叠放次序返回原始记录的位置。
+int order(const std::vector<FeatureHit>& hits, const char* name, int rcid)
+{
+    const auto it = std::find_if(hits.begin(), hits.end(), [&](const auto& hit) {
+        return hit.cellId == "AA5DBASE" && hit.feature.objectClass == name && hit.feature.recordId == rcid;
+    });
+    return it == hits.end() ? -1 : int(it - hits.begin());
+}
+
+// 沿源几何的水平直边取样，分别要求多个有墨段和无墨间隙。
+void checkDashes(const QImage& image, QPoint left, QPoint right)
+{
+    QVERIFY(image.rect().contains(left) && image.rect().contains(right));
+    int runs = 0, gaps = 0;
+    bool previous = false;
+    for (int x = left.x(); x <= right.x(); ++x) {
+        bool marked = false;
+        for (int y = left.y() - 1; y <= left.y() + 1; ++y)
+            marked |= qRed(image.pixel(x, y)) < qRed(water) - 14;
+        if (marked && !previous)
+            ++runs;
+        if (!marked)
+            ++gaps;
+        previous = marked;
+    }
+    QVERIFY2(runs >= 3 && gaps >= 3, qPrintable(QString("ink runs %1, gap pixels %2").arg(runs).arg(gaps)));
+}
+}
+
+// 每条记录独立从目录打开，以避开切场景时旧帧尚未撤销的影响。
+class ObstructionReferenceTest final : public QObject {
+    Q_OBJECT
+private slots:
+    // 以官方测试单元中四个任务对象及同页另一处已知水深的水下岩礁为控制点。
+    void scenes_data()
+    {
+        QTest::addColumn<QString>("scene");
+        QTest::addColumn<QString>("kind");
+        QTest::addColumn<int>("rcid");
+        QTest::addColumn<QPointF>("outside");
+        QTest::newRow("point obstruction") << QString("obstruction89") << QString("OBSTRN") << 89 << QPointF(9.8407, 10.0120608);
+        QTest::newRow("floating line") << QString("obstruction96") << QString("OBSTRN") << 96 << QPointF(9.879939, 10.0089);
+        QTest::newRow("floating area") << QString("obstruction74") << QString("OBSTRN") << 74 << QPointF(9.8690743, 10.0044);
+        QTest::newRow("dry rock") << QString("rock88") << QString("UWTROC") << 88 << QPointF(9.8454, 10.0120608);
+        QTest::newRow("submerged rock") << QString("rock114") << QString("UWTROC") << 114 << QPointF(9.8405, 10.0050249);
+    }
+
+    // 同一视口对照源属性、邻水、直接查找虚线及两项安全设置引起的实际变化。
+    void scenes()
+    {
+        QFETCH(QString, scene);
+        QFETCH(QString, kind);
+        QFETCH(int, rcid);
+        QFETCH(QPointF, outside);
+        const QDir root(qEnvironmentVariable("ENC_S64_DISPLAY_DIR", QStringLiteral(ENC_S64_DEFAULT_DIR)));
+        const auto dir = root.filePath("Base/ENC_ROOT");
+        if (!QFileInfo::exists(QDir(dir).filePath("AA5DBASE.000")) &&
+            !qEnvironmentVariableIsSet("ENC_S64_DISPLAY_DIR") &&
+            qEnvironmentVariableIntValue("ENC_REQUIRE_REFERENCE_PORTRAYAL") != 1)
+            QSKIP("Provide the S-64 3.1 ENC Display dataset to replay AA5DBASE");
+        QVERIFY(QFileInfo::exists(QDir(dir).filePath("AA5DBASE.000")));
+        MainWindow window;
+        auto* map = window.findChild<MapView*>();
+        auto* status = window.findChild<QLabel*>("dayChartStatus");
+        auto* depth = window.findChild<QDoubleSpinBox*>("safetyDepthInput");
+        auto* contour = window.findChild<QDoubleSpinBox*>("safetyContourInput");
+        QVERIFY(map && status && depth && contour);
+        map->setFixedSize(800, 600);
+        window.show();
+        window.openDirectory(dir, scene);
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 AA5DBASE 的海图。"), 15000);
+        QCOMPARE(contour->value(), 10.);
+        QCOMPARE(depth->value(), 10.);
+        const QPoint center(400, 300);
+        const auto hits = map->featuresAt(center);
+        const auto at = order(hits, qPrintable(kind), rcid);
+        QVERIFY2(at >= 0, qPrintable(QString("Missing %1 #%2 at scene centre").arg(kind).arg(rcid)));
+        QVERIFY(order(hits, "DEPARE", 111) > at);
+        const auto& feature = hits[at].feature;
+        const auto original = frame(*map);
+        const auto adjacent = pixel(*map, outside.x(), outside.y());
+        const auto adjacentHits = map->featuresAt(adjacent);
+        QVERIFY(order(adjacentHits, qPrintable(kind), rcid) < 0 && order(adjacentHits, "DEPARE", 111) >= 0);
+        QCOMPARE(original.pixel(adjacent), water);
+
+        if (rcid == 96 || rcid == 74) {
+            QVERIFY(feature.attribute("VALSOU").empty());
+            if (rcid == 96) {
+                QVERIFY(feature.attribute("WATLEV") == "7");
+                checkDashes(original, pixel(*map, 9.8766, 10.0102573), pixel(*map, 9.8832, 10.0102573));
+            } else {
+                QVERIFY(feature.attribute("CATOBS") == "10");
+                QVERIFY(ink(original, center, magenta, 24) > 2);
+                QCOMPARE(original.pixel(pixel(*map, 9.86735, 10.00575)), water);
+                checkDashes(original, pixel(*map, 9.8666, 10.0051167), pixel(*map, 9.8715, 10.0051167));
+            }
+        } else if (rcid == 114) {
+            QVERIFY(feature.attribute("VALSOU") == "10" && feature.attribute("WATLEV") == "3");
+            QVERIFY(ink(original, center, magenta) > 10);
+            contour->setValue(5);
+            const auto ordinary = frame(*map);
+            QCOMPARE(ink(ordinary, center, magenta), 0);
+            QVERIFY(ink(ordinary, center, shallow) > 10);
+            depth->setValue(9);
+            QCOMPARE(ink(frame(*map), center, shallow), 0);
+            depth->setValue(10);
+            contour->setValue(15);
+            QCOMPARE(ink(frame(*map), center, magenta), 0);
+        } else {
+            QCOMPARE(ink(original, center, magenta), 0);
+            if (rcid == 89) {
+                QVERIFY(feature.attribute("VALSOU") == "10" && feature.attribute("WATLEV") == "1");
+                QVERIFY(ink(original, center, land, 12) > 2);
+                depth->setValue(9);
+                QCOMPARE(ink(frame(*map), center, land, 12), 0);
+            } else {
+                QVERIFY(feature.attribute("VALSOU").empty() && feature.attribute("WATLEV") == "2");
+                QVERIFY(ink(original, center, qRgb(7, 7, 7), 32) > 3);
+            }
+        }
+        depth->setValue(10);
+        contour->setValue(10);
+        QCOMPARE(frame(*map), original);
+        if (rcid == 89) {
+            // 在同一张官方图、同一帧内同时看到 10 米等深线两侧的真实水深面。
+            map->setView({9.844, 10.017}, 60000);
+            const auto deepSide = pixel(*map, 9.8407, 10.0120608);
+            const auto shallowSide = pixel(*map, 9.8400, 10.0240);
+            QTRY_VERIFY_WITH_TIMEOUT(order(map->featuresAt(shallowSide), "DEPARE", 117) >= 0, 15000);
+            QVERIFY(order(map->featuresAt(deepSide), "DEPARE", 111) >= 0);
+            const auto both = frame(*map);
+            QCOMPARE(both.pixel(shallowSide), shallow);
+            QCOMPARE(both.pixel(deepSide), water);
+        }
+    }
+};
+
+QTEST_MAIN(ObstructionReferenceTest)
+#include "obstruction_reference_test.moc"

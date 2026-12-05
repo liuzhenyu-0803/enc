@@ -1,0 +1,108 @@
+// 简化点、普通边界查找表和 OBSTRN07 条件规则。水下岩礁与普通碍航物共用危险判定。
+#include "hazard_portrayal.h"
+
+namespace enc::qt {
+
+// 直接查找行不调用 UDWHAZ。浮障、障碍地及系泊装置的图示保持自身优先级。
+std::optional<HazardStyle> obstructionLookup(const HazardRules& rules)
+{
+    if (rules.kind != HazardKind::Obstruction)
+        return {};
+    const bool line = rules.geometry == HazardGeometry::Line;
+    HazardStyle style;
+    style.boundaryWidth = 1;
+    style.boundaryStyle = Qt::DashLine;
+    style.useEdgeQuality = false;
+    if (rules.category == 7 && !line) {
+        style.glyph = HazardGlyph::FOULGND1;
+        style.boundaryColor = ChartColor::CHGRD;
+    } else if (rules.category == 9) {
+        style.glyph = HazardGlyph::ACHARE02;
+        style.boundaryColor = ChartColor::CHMGD;
+        style.displayBase = rules.geometry != HazardGeometry::Point;
+    } else if (rules.category == 8 || rules.category == 10) {
+        style.glyph = HazardGlyph::FLTHAZ02;
+        style.displayBase = rules.geometry != HazardGeometry::Point;
+    } else if (rules.waterLevel == 7 && !(rules.geometry == HazardGeometry::Area && rules.category == 6)) {
+        // 面状 CATOBS=6 自有较早的查找行，即使兼有 WATLEV=7 仍调用条件过程。
+        style.glyph = HazardGlyph::FLTHAZ02;
+        style.displayBase = true;
+    } else {
+        return {};
+    }
+    if (line)
+        style.glyph = HazardGlyph::None;
+    return style;
+}
+
+namespace {
+// 点状风险未达孤立危险显示条件时，依真实水深、水面状态与类别选取标位符号。
+HazardGlyph ordinaryPoint(const HazardRules& rules, double safetyDepth, bool& showDepth)
+{
+    const bool rock = rules.kind == HazardKind::Rock;
+    const bool foul = !rock && rules.category == 6;
+    const bool dry = rules.waterLevel == 1 || rules.waterLevel == 2;
+    const bool tidal = rules.waterLevel == 4 || rules.waterLevel == 5;
+    if (!rules.depth) {
+        if (rock)
+            return rules.waterLevel == 3 ? HazardGlyph::UWTROC03 : HazardGlyph::UWTROC04;
+        if (!foul && dry)
+            return HazardGlyph::OBSTRN11;
+        return !foul && tidal ? HazardGlyph::OBSTRN03 : HazardGlyph::OBSTRN01;
+    }
+    if (*rules.depth > safetyDepth) {
+        showDepth = true;
+        return HazardGlyph::DANGER02;
+    }
+    if (rock && tidal)
+        return HazardGlyph::UWTROC04;
+    if (!rock && !foul && dry)
+        return HazardGlyph::OBSTRN11;
+    showDepth = true;
+    return !rock && !foul && tidal ? HazardGlyph::DANGER03 : HazardGlyph::DANGER01;
+}
+}
+
+// 实测值控制标深及边线。推定的水深仅决定孤立危险，透明面保留海底水域的颜色。
+void selectObstruction(const HazardRules& rules, const DepthDisplaySettings& settings, HazardStyle& style)
+{
+    const bool isolated = style.glyph == HazardGlyph::ISODGR01;
+    if (rules.geometry == HazardGeometry::Point) {
+        if (!isolated)
+            style.glyph = ordinaryPoint(rules, settings.safetyDepth, style.showDepth);
+        return;
+    }
+
+    style.boundaryColor = ChartColor::CHBLK;
+    const bool deep = rules.depth && *rules.depth > settings.safetyDepth;
+    style.showDepth = rules.depth.has_value() && !isolated;
+    if (rules.geometry == HazardGeometry::Line) {
+        style.lowAccuracy = false; // 线定位质量逐空间边表达。
+        style.boundaryStyle = !isolated && deep ? Qt::DashLine : Qt::DotLine;
+        return;
+    }
+    // 面的定位质量通过中心标记表达；OBSTRN07 C 另行选择各边界的简单线型。
+    style.useEdgeQuality = false;
+    style.foulPattern = isolated || rules.category == 6;
+    if (isolated) {
+        style.fill = ChartColor::DEPVS;
+    } else if (rules.depth) {
+        if (deep && rules.category != 6) {
+            style.boundaryStyle = Qt::DashLine;
+            style.boundaryColor = ChartColor::CHGRD;
+        }
+    } else if (rules.category != 6) {
+        if (rules.waterLevel == 1 || rules.waterLevel == 2) {
+            style.fill = ChartColor::CHBRN;
+            style.boundaryStyle = Qt::SolidLine;
+            style.boundaryColor = ChartColor::CSTLN;
+        } else if (rules.waterLevel == 4) {
+            style.fill = ChartColor::DEPIT;
+            style.boundaryStyle = Qt::DashLine;
+            style.boundaryColor = ChartColor::CSTLN;
+        } else {
+            style.fill = ChartColor::DEPVS;
+        }
+    }
+}
+}

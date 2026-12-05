@@ -1,5 +1,5 @@
 // 独立核对真实四条记录之外的沉船分支，区分源水深、推定深度和直接查找规则。
-#include "../sdk/qt/wreck_portrayal.h"
+#include "../sdk/qt/hazard_portrayal.h"
 #include <enc/day_chart.h>
 #include <QtTest>
 
@@ -22,8 +22,8 @@ private slots:
                     w.depth = 0;
                 w.waterLevel = 3;
                 w.waters.push_back({"DEPARE", 2, 10., 30., true});
-                const auto style = wreckStyle(prepareWreck(w), {10, 10, true});
-                QCOMPARE(style.glyph, area ? WreckGlyph::None : WreckGlyph::FOULGND1);
+                const auto style = hazardStyle(prepareHazard(w), {10, 10, true});
+                QCOMPARE(style.glyph, area ? HazardGlyph::None : HazardGlyph::FOULGND1);
                 QCOMPARE(style.priority, 4);
                 QVERIFY(!style.showDepth && !style.fill && !style.ignoreScaleMinimum);
                 if (area) {
@@ -43,20 +43,20 @@ private slots:
         w.waterLevel = 3;
         w.exposition = 1;
         w.waters = {{"DRGARE", 7, 12., 25., true}, {"DEPARE", 8, 40., 60., false}};
-        const auto rules = prepareWreck(w);
+        const auto rules = prepareHazard(w);
         QVERIFY(!rules.depth && rules.dangerDepth == 12);
-        const auto hazard = wreckStyle(rules, {15, 5, false});
-        QCOMPARE(hazard.glyph, WreckGlyph::ISODGR01);
+        const auto hazard = hazardStyle(rules, {15, 5, false});
+        QCOMPARE(hazard.glyph, HazardGlyph::ISODGR01);
         QVERIFY(hazard.ignoreScaleMinimum && !hazard.showDepth);
-        const auto normal = wreckStyle(rules, {10, 5, false});
-        QCOMPARE(normal.glyph, WreckGlyph::WRECKS04);
+        const auto normal = hazardStyle(rules, {10, 5, false});
+        QCOMPARE(normal.glyph, HazardGlyph::WRECKS04);
         QVERIFY(!normal.showDepth);
         w.waters.push_back({"UNSARE", 9, {}, {}, true});
-        QCOMPARE(prepareWreck(w).dangerDepth, 20.1);
+        QCOMPARE(prepareHazard(w).dangerDepth, 20.1);
         w.depth = 0;
         w.positionQuality = 4;
         w.technique = {6};
-        const auto zero = prepareWreck(w);
+        const auto zero = prepareHazard(w);
         QVERIFY(zero.depth == 0 && zero.dangerDepth == 0 && zero.lowAccuracy && zero.swept && zero.unreliable);
     }
 };

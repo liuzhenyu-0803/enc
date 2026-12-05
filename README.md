@@ -6,7 +6,7 @@ SDK 提供 S-57 读取库 `enc_sdk` 和 Qt 绘图控件库 `enc_qt`。打开海�
 
 ## 在本机编译并运行
 
-使用 x64 MSVC、CMake 3.22 或更高版本、Qt 5.15 和 GDAL 3.10 或更高版本开发包。GDAL 需要 S-57 驱动和 GEOS 支持，以便判断沉船与水深区的真实交集。在仓库根目录通过 PowerShell 执行以下命令。两条依赖路径可替换为实际安装位置。
+使用 x64 MSVC、CMake 3.22 或更高版本、Qt 5.15 和 GDAL 3.10 或更高版本开发包。GDAL 需要 S-57 驱动和 GEOS 支持，以便判断沉船、碍航物和岩礁与周围水域的交集。在仓库根目录通过 PowerShell 执行以下命令。两条依赖路径可替换为实际安装位置。
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH=D:/Qt/5.15.2/msvc2019_64 -DGDAL_DIR=D:/OSGeo4W/lib/cmake/gdal
@@ -77,6 +77,12 @@ cmake --build build --config Release --parallel
 ```
 
 四条沉船的来源、符号和复验条件见[沉船验收](docs/verification/wrecks.md)。其他要素的绘制缺项见[任务 08 首轮核查](docs/verification/s52-review.md)。
+
+同一菜单也可定位点状碍航物 #89、浮动碍航物线 #96、面状碍航物 #74、出水岩礁 #88 和 10 米水下岩礁 #114。选择 #114 后把安全等深线从 10 米改为 5 米，洋红色孤立危险标志应变成浅水色点圈和 10 米数字。保持安全等深线为 5 米，把安全水深调到 9 米，点圈内应透出底下的水色。[碍航物和岩礁的预期画面](docs/verification/obstructions.md)
+
+```powershell
+.\build\task082\Release\run-demo.cmd --scene rock114 ".\build\task082\iho-s64\Base\ENC_ROOT"
+```
 
 ## 验收
 

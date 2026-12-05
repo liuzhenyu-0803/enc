@@ -6,12 +6,13 @@ Lines,Line,geo-meta,gap,other-aids,2,LNDMRK,763-764
 Lines,Line,geo-meta,gap,other-line,62,CANALS CAUSWY CONVYR DAMCON DYKCON FLODOC FNCLNE FORSTC FSHFAC GATCON LAKSHR LNDELV LOCMAG MAGVAR MARCUL NEWOBJ OILBAR RADLNE RAILWY RAPIDS RDOCAL RIVERS ROADWY RUNWAY SBDARE SLOTOP SNDWAV STSLNE TIDEWY TUNNEL VEGATN WATFAL WATTUR,698-700 718-728 744-745 749-760 762 765-767 775-776 782 793-795 809-813 827-830 835-843 846-851
 Lines,Line,geo-meta,gap,structures,33,BERTHS BRIDGE CBLOHD CBLSUB MORFAC PIPOHD PIPSOL PONTON SLCONS,690-697 701-711 768-770 783-792 831
 Lines,Line,geo-meta,gap,traffic,48,ASLXIS DWRTCL FERYRT NAVLNE RCRTCL RECTRC TSELNE TSSBND,689 731-743 746-748 772-774 796-808 814-826 844-845
-Lines,Line,geo-meta,gap,underwater,5,OBSTRN,777-781
 Lines,Line,geo-meta,sampled,coast-dashed,1,COALNE,716
 Lines,Line,geo-meta,sampled,coast-quality,1,COALNE,717
 Lines,Line,geo-meta,sampled,contour,1,DEPCNT,730
 Lines,Line,geo-meta,sampled,depth-line,1,DEPARE,729
+Lines,Line,geo-meta,sampled,floating-obstructions,1,OBSTRN,780
 Lines,Line,geo-meta,unverified-branch,coast-dashed,3,COALNE,713-715
+Lines,Line,geo-meta,unverified-branch,underwater,4,OBSTRN,777-779 781
 Lines,Line,geometry-review,review,catalog-geometry,4,M_SREL SLOGRD,771 832-834
 Lines,Line,inland,outside-input,other-input,32,berths bridge canbnk cblohd feryrt rdocal rivbnk wtwaxs wtwprf,853-870 879-881 897-905 910-911
 Lines,Line,mariner-overlay,outside-input,other-input,12,clrlin dnghlt ebline leglin marfea mnufea pastrk poslin rngrng vrmark wholin,871 877-878 887-890 895-896 906 908-909
@@ -32,13 +33,14 @@ Plain,Area,geo-meta,gap,other-area,121,ADMARE AIRARE BUAARE BUISGL CANALS CAUSWY
 Plain,Area,geo-meta,gap,restrictions,23,ACHARE ACHBRT CBLARE CTNARE DMPGRD EXEZNE FSHGRD FSHZNE ICNARE MIPARE PIPARE PRCARE RESARE TESARE,2-4 26 35 42-43 54 71-72 82 98 132-135 137 165-168 196 3045
 Plain,Area,geo-meta,gap,structures,16,BERTHS BRIDGE HRBARE HRBFAC MORFAC PONTON SLCONS,9-16 75-79 99 136 182
 Plain,Area,geo-meta,gap,traffic,39,ARCSLN DWRTPT FAIRWY FERYRT ISTZNE RECTRC SUBTLN TSEZNE TSSCRS TSSLPT TSSRON TWRTPT,8 48-52 55-61 83 152-164 194 198-203 214-218
-Plain,Area,geo-meta,gap,underwater,8,OBSTRN,121-128
 Plain,Area,geo-meta,partial,coverage-boundary,1,M_COVR,101
 Plain,Area,geo-meta,partial,land-name,2,LNDARE,85 3047
 Plain,Area,geo-meta,partial,wreck-safety,1,WRECKS,243
 Plain,Area,geo-meta,sampled,depth-fill,1,DEPARE,41
 Plain,Area,geo-meta,sampled,depth-unknown,1,DEPARE,40
+Plain,Area,geo-meta,sampled,floating-obstructions,1,OBSTRN,122
 Plain,Area,geo-meta,sampled,wreck-remains,2,WRECKS,241-242
+Plain,Area,geo-meta,unverified-branch,underwater,7,OBSTRN,121 123-128
 Plain,Area,geo-meta,unverified-empty,empty-rule,9,M_ACCY M_HOPA M_NPUB M_SDAT M_SREL M_VDAT SBDARE SLOGRD VEGATN,100 103-104 116-118 178 190 238
 Plain,Area,inland,outside-input,other-input,57,achare achbrt berths bridge bunsta depare feryrt hrbare hrbbsn hrbfac lkbspt lokbsn resare termnl trnbsn,244-251 254 257-258 261-273 275-276 280 282-311
 Plain,Area,mariner-overlay,outside-input,other-input,3,dnghlt marfea mnufea,255 277-278
@@ -50,7 +52,7 @@ Simplified,Point,geo-meta,gap,other-aids,51,DISMAR FOGSIG LITFLT LITVES LNDMRK P
 Simplified,Point,geo-meta,gap,other-point,122,AIRARE BUAARE BUISGL CGUSTA CRANES CTRPNT CTSARE CURENT DAMCON FORSTC FSHFAC GATCON HULKES LNDELV LNDRGN LOCMAG MAGVAR MARCUL NEWOBJ OFSPLF PILBOP PRDARE PYLONS RCTLPT RDOCAL RSCSTA SBDARE SEAARE SILTNK SISTAT SISTAW SLOGRD SNDWAV SPLARE SPRING TS_FEB TS_PAD TS_PNH TS_PRH TS_TIS T_HMON T_NHMN T_TIMS VEGATN WATTUR WEDKLP,965 1067 1069-1093 1095 1097-1100 1102 1114-1124 1130 1136 1175-1176 1178-1179 1189-1190 1201-1202 1207-1219 1221 1226-1232 1237 1240-1253 1255 1259 1261-1262 1265-1272 1274-1276 1278-1292 1295-1296
 Simplified,Point,geo-meta,gap,restrictions,8,ACHARE ACHBRT CTNARE DMPGRD ICNARE MIPARE PIPARE PRCARE,962-963 1096 1112 1131 1180 1204 1206
 Simplified,Point,geo-meta,gap,structures,12,BERTHS HRBFAC MORFAC SLCONS,1022 1126-1129 1182-1187 1254
-Simplified,Point,geo-meta,gap,underwater,11,OBSTRN UWTROC,1191-1200 1277
+Simplified,Point,geo-meta,partial,obstruction-safety,2,OBSTRN UWTROC,1200 1277
 Simplified,Point,geo-meta,partial,wreck-safety,1,WRECKS,1299
 Simplified,Point,geo-meta,sampled,daymark-priority,1,DAYMAR,1104
 Simplified,Point,geo-meta,sampled,lateral-marks,2,BOYLAT,1043-1044
@@ -59,6 +61,7 @@ Simplified,Point,geo-meta,sampled,sounding,1,SOUNDG,1260
 Simplified,Point,geo-meta,sampled,topmarks,3,TOPMAR,1263 3055-3056
 Simplified,Point,geo-meta,sampled,wreck-remains,2,WRECKS,1297-1298
 Simplified,Point,geo-meta,unverified-branch,nav-variants,103,BCNCAR BCNISD BCNLAT BCNSAW BCNSPP BOYCAR BOYINB BOYISD BOYLAT BOYSAW BOYSPP DAYMAR,966-1021 1023-1042 1045-1065 1105-1109 3057
+Simplified,Point,geo-meta,unverified-branch,underwater,9,OBSTRN,1191-1199
 Simplified,Point,geo-meta,unverified-empty,empty-rule,15,BRIDGE CHKPNT CURENT DAMCON GRIDRN LOGPON PIPSOL PRDARE RAPIDS ROADWY RUNWAY SMCFAC TUNNEL VEGATN WATFAL,1066 1094 1101 1103 1125 1177 1205 1220 1225 1236 1239 1258 1273 1293-1294
 Simplified,Point,geometry-review,review,catalog-geometry,3,M_NPUB SLOTOP,1188 1256-1257
 Simplified,Point,inland,outside-input,other-input,215,achare achbrt bcnwtw berths boywtw bridge bunsta dismar hrbfac notmrk rdocal refdmp sistat sistaw termnl topmar trnbsn,1300-1301 1330-1331 1348-1393 1402-1410 1413-1421 1429-1529 1548-1553 1555-1564 1567-1594 1598-1599
