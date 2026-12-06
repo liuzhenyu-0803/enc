@@ -199,7 +199,7 @@ void MapView::setQuiltFrame(std::vector<QuiltLayer> layers)
             const auto index = layer.patch.index;
             if (!layer.portrayal || index < 0 || size_t(index) >= quilt_->paths().size()) continue;
             sources.push_back({index,quilt_->compilationScale(index),quilt_->usage(index),
-                               layer.patch.mask,layer.portrayal.get()});
+                                 layer.patch.drawingMask(),layer.portrayal.get()});
         }
     }
     coveragePortrayal_ = std::make_unique<CoveragePortrayal>(sources);
@@ -252,6 +252,8 @@ void MapView::setDepthDisplaySettings(const DepthDisplaySettings& settings)
 std::vector<std::pair<int, std::optional<double>>> MapView::frameSafetyContours() const
 {
     std::vector<std::pair<int, std::optional<double>>> result;
+    if (quiltFrame_ && !frameScaleMatches())
+        return result;
     if (dayChart_)
         result.emplace_back(dayIndex_, dayChart_->effectiveSafetyContour(depthSettings_.safetyContour));
     for (const auto& layer : layers_) {
@@ -327,15 +329,21 @@ QTransform MapView::mapTransform() const
     return transform;
 }
 
+bool MapView::frameScaleMatches() const
+{
+    return layers_.empty() || layers_.front().patch.scales.contains(viewport());
+}
+
 int MapView::pickCell(const QPointF& screen) const
 {
     const QPointF world = mapTransform().inverted().map(screen);
     if (!quilt_)
         return -1;
     if (quiltFrame_) {
+        if (!frameScaleMatches()) return -1;
         // 拼图中的无数据孔洞可以归属下方沿岸图；命中实际绘制的同一片掩膜。
         for (auto it = layers_.rbegin(); it != layers_.rend(); ++it) {
-            if (it->portrayal && it->patch.mask.contains(world))
+            if (it->portrayal && it->patch.drawingMask().contains(world))
                 return it->patch.index;
         }
         return -1;
@@ -379,10 +387,12 @@ std::vector<FeatureHit> MapView::featuresAt(const QPointF& screen) const
         return hits;
     };
     if (quiltFrame_) {
+        if (!frameScaleMatches()) return {};
         for (auto it = layers_.rbegin(); it != layers_.rend(); ++it) {
             const auto& patch = it->patch;
-            if (it->portrayal && patch.mask.contains(world))
-                return query(patch.index, *it->portrayal, patch.mask, patch.mask.boundingRect().intersected(area));
+            const auto& mask = patch.drawingMask();
+            if (it->portrayal && mask.contains(world))
+                return query(patch.index, *it->portrayal, mask, mask.boundingRect().intersected(area));
         }
     } else if (dayChart_) {
         const auto& mask = quilt_->paths()[dayIndex_];
@@ -425,21 +435,22 @@ void MapView::paintMap(QPainter& painter)
     const double displayScale = viewport().scale;
     const QRectF displayed = transform.inverted().mapRect(QRectF(rect()));
     int finest = 0;
-    if (quiltFrame_) {
+    if (quiltFrame_ && frameScaleMatches()) {
         if (coveragePortrayal_) finest = coveragePortrayal_->finestScale(displayed);
         for (const auto& layer : layers_) {
-            const auto visible = layer.patch.mask.boundingRect().intersected(area);
+            const auto& mask = layer.patch.drawingMask();
+            const auto visible = mask.boundingRect().intersected(area);
             if (layer.portrayal && !visible.isEmpty()) {
                 const auto overlay = [&](QPainter& target) {
                     if (coveragePortrayal_ && depthSettings_.displayCategory >= 1)
                         coveragePortrayal_->draw(target,layer.patch.index,transform,rect(),displayScale,finest,
                                                  logicalDpiX(),scheme_);
                 };
-                layer.portrayal->paint(painter,layer.patch.mask,visible,depthSettings_,displayScale,scheme_,overlay,true);
+                layer.portrayal->paint(painter,mask,visible,depthSettings_,displayScale,scheme_,overlay,true);
                 drewCoverage = true;
             }
         }
-    } else if (quilt_) {
+    } else if (!quiltFrame_ && quilt_) {
         for (int index : quilt_->overviewOrder()) {
             if (index == dayIndex_)
                 continue;

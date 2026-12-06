@@ -128,6 +128,7 @@ QuiltPlan ChartQuilt::plan(const QuiltViewport& viewport, const std::vector<int>
     const double dy = viewport.bounds.height() / 8;
     const auto buffered = viewport.bounds.adjusted(-dx, -dy, dx, dy);
     std::vector<int> order;
+    QuiltScaleBand band;
     for (int index : overviewOrder_) {
         if (cancelled && cancelled())
             return {};
@@ -139,8 +140,20 @@ QuiltPlan ChartQuilt::plan(const QuiltViewport& viewport, const std::vector<int>
         if (!buffered.intersects(box.translated(offset, 0)))
             continue;
         // 仅有细图时允许补空；缩成几个像素的港图在世界概览中无需解码。
-        if (eligible(index) || std::max(box.width(), box.height()) * ppd >= 32.0)
+        const auto scaleLimit = 2.0 * entries_[index].scale;
+        if (eligible(index)) {
+            band.maxScale = std::min(band.maxScale,scaleLimit);
             order.push_back(index);
+        } else {
+            band.minScale = std::max(band.minScale,scaleLimit);
+            const auto resolution = 32.0 / std::max(box.width(), box.height());
+            if (ppd >= resolution) {
+                band.minPixels = std::max(band.minPixels,resolution);
+                order.push_back(index);
+            } else {
+                band.maxPixels = std::min(band.maxPixels,resolution);
+            }
+        }
     }
     std::sort(order.begin(), order.end(), [&](int a, int b) {
         const bool fit = eligible(a);
@@ -173,7 +186,7 @@ QuiltPlan ChartQuilt::plan(const QuiltViewport& viewport, const std::vector<int>
         const auto visible = viewport.bounds.contains(owned.boundingRect())
             ? owned : owned.intersected(screen).simplified();
         if (!visible.boundingRect().isEmpty())
-            plan.visible.push_back({index, visible});
+            plan.visible.push_back({index, visible, owned, band});
         else if (plan.prefetch.size() < 2)
             plan.prefetch.push_back(index);
         remaining = remaining.subtracted(owned);

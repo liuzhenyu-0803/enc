@@ -1,0 +1,17 @@
+phase,round,backend,disk_index,coverage_ms,first_detail_ms,camera_ms.p50,camera_ms.p95,settled_ms.p50,settled_ms.p95,peak_working_set_mib,camera_frames_with_latest_detail,total_inputs,final_decodes,final_cached_cells,final_chart_cache_mib,slowest_settled_stop
+baseline,1,raster,cold,215.98,1799.61,6.06,167.53,119.66,214.78,138.48,0,72,3,3,31.7,coast
+baseline,1,gpu,cold,205.0,1576.23,4.26,101.32,64.6,466.04,489.24,1,72,3,3,31.7,coast
+baseline,1,gpu,reused,88.53,1657.61,3.61,101.81,61.71,499.57,479.76,0,72,3,3,31.7,coast
+baseline,1,raster,reused,47.77,1649.04,4.78,149.22,108.5,196.46,138.48,0,72,3,3,31.7,coast
+baseline,2,gpu,cold,211.16,1637.41,4.69,104.22,60.76,449.66,485.6,0,72,3,3,31.7,coast
+baseline,2,raster,cold,200.28,1773.9,6.65,152.97,109.02,211.65,137.48,3,72,3,3,31.7,coast
+baseline,2,raster,reused,49.26,1650.55,5.94,143.81,102.65,207.97,137.25,0,72,3,3,31.7,coast
+baseline,2,gpu,reused,86.91,1504.91,4.19,101.29,72.4,436.19,477.41,0,72,3,3,31.7,coast
+baseline,3,raster,cold,196.1,1654.9,6.11,140.22,106.93,197.54,138.74,1,72,3,3,31.7,coast
+baseline,3,gpu,cold,209.52,1589.26,3.56,96.11,63.13,462.63,480.16,0,72,3,3,31.7,coast
+baseline,3,gpu,reused,83.0,1503.76,4.6,99.34,63.8,450.82,484.96,0,72,3,3,31.7,coast
+baseline,3,raster,reused,57.75,1635.38,6.69,146.74,107.65,205.71,138.41,1,72,3,3,31.7,coast
+recheck,1,raster,cold,196.85,1653.15,6.32,157.49,102.36,192.75,138.3,3,72,3,3,31.7,coast
+recheck,1,gpu,cold,237.64,1660.58,4.48,104.49,62.72,450.11,486.6,2,72,3,3,31.7,coast
+recheck,1,gpu,reused,85.33,1656.53,3.95,97.87,64.98,464.76,481.21,0,72,3,3,31.7,coast
+recheck,1,raster,reused,46.38,1630.3,7.14,156.62,113.56,208.08,138.75,0,72,3,3,31.7,coast

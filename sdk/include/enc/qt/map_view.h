@@ -111,6 +111,8 @@ private:
     void fitBounds(const QRectF& bounds);
     // 当前视口中心及缩放确定的地理到屏幕变换。
     QTransform mapTransform() const;
+    // 同一拼图共享选择区间；跨档时等待新归属后再绘制或点选。
+    bool frameScaleMatches() const;
     // 以屏幕坐标寻找处于当前绘制次序最上方的命中单元。
     int pickCell(const QPointF& screen) const;
 

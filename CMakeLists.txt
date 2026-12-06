@@ -74,6 +74,12 @@ if(BUILD_TESTING)
     add_executable(wreck_scene_probe tools/wreck_scene_probe.cpp)
     target_link_libraries(wreck_scene_probe PRIVATE enc_qt)
     target_compile_definitions(wreck_scene_probe PRIVATE ENC_GPU_PROBE)
+    # 通过 Demo 实窗重放跨图幅路线，工作集与帧计时需独占实机测量。
+    add_executable(viewport_route_probe tools/viewport_route_probe.cpp)
+    target_link_libraries(viewport_route_probe PRIVATE enc_ui)
+    if(WIN32)
+        target_link_libraries(viewport_route_probe PRIVATE psapi)
+    endif()
     add_executable(lookup_probe tools/probe_lookups.cpp)
     target_link_libraries(lookup_probe PRIVATE enc_qt)
     # 保留原始交换集；两个更新测试只操作从这里复制的独立临时目录。
@@ -87,6 +93,7 @@ if(BUILD_TESTING)
         file(ARCHIVE_EXTRACT INPUT "${quilt_archive}" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/fixtures/${cell}")
     endforeach()
     set(enc_test_suites coverage day_chart update_chain update_ui catalog_index chart_cache chart_quilt viewport_ui
+        viewport_edge viewport_residency viewport_transition
         depth_reader depth_portrayal depth_ui nav_reader nav_portrayal nav_symbols nav_ui
         reference_scene s52_reference wreck_reader wreck_reference wreck_portrayal
         obstruction_reader obstruction_portrayal obstruction_reference traffic_reference seabed_reference lookup_engine lookup_atlas display_reference)
@@ -110,7 +117,7 @@ if(BUILD_TESTING)
         target_compile_definitions(${suite}_test PRIVATE
             ENC_UPDATE_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures/ENC_ROOT/US5BALBA")
     endforeach()
-    foreach(suite IN ITEMS viewport_ui depth_reader nav_reader chart_quilt)
+    foreach(suite IN ITEMS viewport_ui viewport_residency depth_reader nav_reader chart_quilt)
         target_compile_definitions(${suite}_test PRIVATE ENC_QUILT_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures")
     endforeach()
     # 逐条用独立构造的属性输入核对 SDK 选中的 RCID。仅构建测试时查找 Python。

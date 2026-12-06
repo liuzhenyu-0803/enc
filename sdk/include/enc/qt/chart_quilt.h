@@ -3,6 +3,7 @@
 
 #include <QPainterPath>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -20,10 +21,27 @@ struct QuiltViewport {
     double pixelsPerDegree = 0;
 };
 
+// 同一次附近覆盖分配可复用的选择区间，边界分别遵循 2 倍编图比例尺和 32 像素规则。
+struct QuiltScaleBand {
+    double minScale = 0, maxScale = std::numeric_limits<double>::infinity();
+    double minPixels = 0, maxPixels = std::numeric_limits<double>::infinity();
+    // 进入另一档后必须等后台重新决定港图、沿岸图等的优先级。
+    bool contains(const QuiltViewport& view) const
+    {
+        return view.scale > minScale && view.scale <= maxScale &&
+               view.pixelsPerDegree >= minPixels && view.pixelsPerDegree < maxPixels;
+    }
+};
+
 // 当前视口归属一个单元的部分，mask 已展开到视口所在经度，可包括多个世界副本。
 struct QuiltPatch {
     int index;
     QPainterPath mask;
+    // 仅已选可见图持有四周各 1/8 视口内的实际归属；不包含相邻单元或无资料孔洞。
+    QPainterPath bufferedMask;
+    QuiltScaleBand scales;
+    // 手工提供的图层可以只指定屏内掩膜；规划器生成的图层支持连续平移。
+    const QPainterPath& drawingMask() const { return bufferedMask.isEmpty() ? mask : bufferedMask; }
 };
 
 // visible 按选用优先级排列，prefetch 是只与附近缓冲带相交的单元下标。

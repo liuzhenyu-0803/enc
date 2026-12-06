@@ -31,6 +31,8 @@ cmake --build build --config Release --parallel
 | 查看西经 76.575°、北纬 39.224° 附近，分别点击接缝西侧、东侧和北纬 39.225° 以北 | 西侧命中 `US5BALBA`，东侧命中 `US5BALBB`，北侧命中 `US3MD1AA`。 |
 | 等画面稳定，拖到相邻港区再拖回，随后按 F5 | 返回已缓存区域时命中数上升，解码次数保持原值。源文件未变时，底栏显示索引复用 3、重建 0。 |
 
+跨两张港图和沿岸图的固定路线可在真实窗口中自动重放。结果分别记录地图响应、完整详图到达时间、内存及缓存命中。[任务 09 多图幅实测与复验命令](docs/verification/viewport-performance.md)
+
 ## 在 Demo 中复验连续更新
 
 仓库附有巴尔的摩港单元 `US5BALBA` 第 6 版的 NOAA 原始交换集。启用测试时，CMake 将其解到构建目录的 `fixtures/ENC_ROOT/US5BALBA`。也可以手动解压 `tests/data/updates/US5BALBA.zip`。以下操作使用单独的空文件夹作工作副本，将“安全等深线”设为 10 米以复现水色对照。[样本来源和要素对照](tests/data/updates/README.md)
