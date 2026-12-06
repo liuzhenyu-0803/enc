@@ -1,5 +1,6 @@
 // 海图单元覆盖多边形的投影、显示和选取。
 #include <enc/qt/map_view.h>
+#include "portrayal_profile.h"
 #include <enc/catalog.h>
 #include "day_portrayal.h"
 #include "chart_palette.h"
@@ -420,6 +421,7 @@ void MapView::paintEvent(QPaintEvent*)
 
 void MapView::paintMap(QPainter& painter)
 {
+    if (profile::frame) profile::frame->paintStart = profile::Clock::now();
     const QTransform transform = mapTransform();
     const QRectF area = transform.inverted().mapRect(QRectF(rect()).adjusted(-2, -2, 2, 2));
     bool drewCoverage = false;

@@ -1,5 +1,6 @@
 // 对单个单元编译几何和测深索引，根据当前视口、配色及航海员设置绘制。
 #include "day_portrayal.h"
+#include "portrayal_profile.h"
 #include "coverage_portrayal.h"
 #include "chart_palette.h"
 #include "depth_symbols.h"
@@ -306,20 +307,45 @@ std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
     QPainterPath viewBox;
     viewBox.addRect(viewport);
     const auto visibleScreen = projection.map(coverage.intersected(viewBox));
+    auto* const timing = profile::frame;
+    const auto prepareStart = timing ? profile::Clock::now() : profile::Time{};
     const auto candidates = visibleItems(target, projection, settings, displayScale, dpi);
     const auto selected = effectiveSafetyContour(settings.safetyContour);
+    const auto drawStart = timing ? profile::Clock::now() : profile::Time{};
+    if (timing) timing->prepareMs += profile::milliseconds(prepareStart, drawStart);
     painter.resetTransform();
-    bool pending = bool(priorityThree);
-    for (const auto& candidate : candidates) {
-        if (pending && priorityOf(items_[candidate.first],settings,selected) > 3) {
-            priorityThree(painter);
-            pending = false;
+    const auto draw = [&](const Item& item, const QTransform& transform) {
+        drawItem(painter, item, transform, screen, settings, selected, dpi, scheme, visibleScreen);
+    };
+    // 每个图层只选择一次绘制方式，普通窗口的要素循环中不插入计时判断。
+    const auto paintCandidates = [&](const auto& paintItem) {
+        bool pending = bool(priorityThree);
+        for (const auto& candidate : candidates) {
+            const auto& item = items_[candidate.first];
+            if (pending && priorityOf(item,settings,selected) > 3) {
+                priorityThree(painter);
+                pending = false;
+            }
+            QTransform transform = projection;
+            transform.translate(candidate.second * geo::period, 0);
+            paintItem(item,transform);
         }
-        QTransform transform = projection;
-        transform.translate(candidate.second * geo::period, 0);
-        drawItem(painter, items_[candidate.first], transform, screen, settings, selected, dpi, scheme, visibleScreen);
+        if (pending) priorityThree(painter);
+    };
+    if (timing) {
+        paintCandidates([&](const Item& item, const QTransform& transform) {
+            const auto itemStart = profile::Clock::now();
+            draw(item,transform);
+            const double duration = profile::milliseconds(itemStart);
+            static_assert(static_cast<int>(Style::SeabedBoundary) + 1 == std::tuple_size<decltype(timing->styles)>::value);
+            timing->styles[static_cast<unsigned>(item.style)].add(duration);
+            if (item.objectIndex >= 0 && static_cast<std::size_t>(item.objectIndex) < objects_.size())
+                timing->objects[objects_[item.objectIndex].objectClass].add(duration);
+        });
+        timing->drawMs += profile::milliseconds(drawStart);
+    } else {
+        paintCandidates(draw);
     }
-    if (pending) priorityThree(painter);
     painter.restore();
     return candidates.size();
 }

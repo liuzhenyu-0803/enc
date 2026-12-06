@@ -80,6 +80,9 @@ if(BUILD_TESTING)
     if(WIN32)
         target_link_libraries(viewport_route_probe PRIVATE psapi)
     endif()
+    # 在相机停稳后比较同一后端的原始像素及固定地理位置的要素。
+    add_executable(coast_frame_probe tools/coast_frame_probe.cpp)
+    target_link_libraries(coast_frame_probe PRIVATE enc_ui)
     add_executable(lookup_probe tools/probe_lookups.cpp)
     target_link_libraries(lookup_probe PRIVATE enc_qt)
     # 保留原始交换集；两个更新测试只操作从这里复制的独立临时目录。

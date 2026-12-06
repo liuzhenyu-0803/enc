@@ -3,6 +3,7 @@
 #include <QFontMetricsF>
 #include "gpu_text.h"
 #include <QGuiApplication>
+#include <QPaintEngine>
 #include <QPainter>
 #include <QRegularExpression>
 #include <algorithm>
@@ -138,7 +139,8 @@ QStringList linesOf(const QString& value, bool wrap)
 
 // 字体指定的是大写字母高度，使用实际字体度量校正 Qt 的 em 字号。
 QRectF paintText(QPainter* painter, const Command& command, const FeatureInfo& feature,
-                 QPointF anchor, double pixelsPerMm, const lookup::Palette& palette, const QSet<int>& groups)
+                 QPointF anchor, double pixelsPerMm, const lookup::Palette& palette, const QSet<int>& groups,
+                 const QRectF* clip = nullptr)
 {
     const auto& args = command.args;
     const int pos = command.op == "TE" ? 2 : 1;
@@ -162,6 +164,10 @@ QRectF paintText(QPainter* painter, const Command& command, const FeatureInfo& f
     const double height = metrics.capHeight() + (lines.size()-1) * metrics.lineSpacing();
     double baseline = anchor.y() + metrics.capHeight() - (vertical == 1 ? height : vertical == 2 ? height/2 : 0);
     QRectF bounds;
+    // 避免为屏外标签生成 OpenGL 纹理。普通绘制和点选缓冲直接使用 Qt 原有的裁剪。
+    const bool clipLabels = painter && clip && painter->paintEngine()->type() == QPaintEngine::OpenGL2 &&
+                            painter->worldTransform().type() <= QTransform::TxTranslate;
+    const qreal padding = clipLabels ? 3. + 1. / painter->device()->devicePixelRatioF() : 0.;
     if (painter) {
         painter->save();
         painter->setFont(font);
@@ -170,8 +176,15 @@ QRectF paintText(QPainter* painter, const Command& command, const FeatureInfo& f
     for (const auto& line : lines) {
         const double width = metrics.horizontalAdvance(line);
         const double x = anchor.x() - (horizontal == 2 ? width : horizontal == 1 ? width/2 : 0);
-        if (painter) drawChartLabel(*painter, QPointF(x,baseline), line);
-        else bounds = bounds.united(metrics.boundingRect(line).translated(x,baseline));
+        const QPointF origin(x,baseline);
+        if (!painter) {
+            bounds = bounds.united(metrics.boundingRect(line).translated(origin));
+        } else if (!clipLabels || clip->contains(origin) ||
+                   clip->intersects(metrics.boundingRect(line).translated(origin)
+                                    .adjusted(-padding,-padding,padding,padding))) {
+            // 锚点的候选范围包含四个方向；排字后只提交伸入视口的行，留出取整和字形纹理边距。
+            drawChartLabel(*painter, origin, line);
+        }
         baseline += metrics.lineSpacing();
     }
     if (painter) painter->restore();
@@ -267,7 +280,7 @@ void LookupEngine::draw(QPainter& painter, const QString& instructions, const Fe
         } else if (cmd.op == "SY") {
             if (const auto* graphic = displayGraphic(name,false))
                 lookup::paintGraphic(painter,*graphic,palette,anchor,scale,number(feature,cmd.args.value(1)));
-        } else if (cmd.op == "TX" || cmd.op == "TE") paintText(&painter,cmd,feature,anchor,scale,palette,groups);
+        } else if (cmd.op == "TX" || cmd.op == "TE") paintText(&painter,cmd,feature,anchor,scale,palette,groups,&clip);
     }
     painter.restore();
 }

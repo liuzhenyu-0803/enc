@@ -33,6 +33,8 @@ cmake --build build --config Release --parallel
 
 跨两张港图和沿岸图的固定路线可在真实窗口中自动重放。结果分别记录地图响应、完整详图到达时间、内存及缓存命中。[任务 09 多图幅实测与复验命令](docs/verification/viewport-performance.md)
 
+在批量测量命令中加入 `--profile`，可查看每个停靠点的选图、可见要素准备、绘制和 GPU 等待时间，以及各类要素的绘制次数与耗时。[沿岸总览的耗时与优化前后对照](docs/verification/coast-performance.md)
+
 ## 在 Demo 中复验连续更新
 
 仓库附有巴尔的摩港单元 `US5BALBA` 第 6 版的 NOAA 原始交换集。启用测试时，CMake 将其解到构建目录的 `fixtures/ENC_ROOT/US5BALBA`。也可以手动解压 `tests/data/updates/US5BALBA.zip`。以下操作使用单独的空文件夹作工作副本，将“安全等深线”设为 10 米以复现水色对照。[样本来源和要素对照](tests/data/updates/README.md)

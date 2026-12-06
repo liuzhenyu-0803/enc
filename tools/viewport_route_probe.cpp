@@ -103,7 +103,7 @@ void panAndZoom(FrameClock& trace, QJsonObject& output)
         const auto a = turns[leg-1], b = turns[leg];
         for (int step = 1; step <= 12; ++step) {
             const double t = step/12.;
-            const auto start = trace.begin();
+            const auto start = trace.begin(step == 12);
             trace.map.setView({a.lon+(b.lon-a.lon)*t, a.lat+(b.lat-a.lat)*t},
                               a.scale * std::pow(b.scale/a.scale,t));
             trace.wait([&] { return trace.firstAt >= 0; });
@@ -113,7 +113,10 @@ void panAndZoom(FrameClock& trace, QJsonObject& output)
                 trace.wait([&] { return trace.detailAt >= 0; });
                 settled.push_back(trace.detailAt-start);
                 // 保留每段实际完整绘制时间，复验时可定位慢帧发生在进港、接缝还是缩回沿岸。
-                stops.append(QJsonObject{{"to", destinations[leg-1]}, {"detail_ms", settled.back()}});
+                QJsonObject stop{{"to", destinations[leg-1]}, {"detail_ms", settled.back()}};
+                const auto frames = trace.frameProfile();
+                if (!frames.isEmpty()) stop["frames"] = frames;
+                stops.append(stop);
             }
         }
     }
@@ -138,7 +141,7 @@ void reportMemory(QJsonObject& output)
 }
 
 // 每个进程只启动一个正式窗口，冷/热索引对照使用其他条件相同的新进程。
-QJsonObject run(const QString& directory, const QString& index, bool gpu)
+QJsonObject run(const QString& directory, const QString& index, bool gpu, bool profile)
 {
     require(QDir().mkpath(index), "cannot create catalog index directory");
     qputenv("ENC_CATALOG_CACHE_DIRECTORY", QDir(index).absolutePath().toUtf8());
@@ -147,7 +150,7 @@ QJsonObject run(const QString& directory, const QString& index, bool gpu)
     const auto* list = window.findChild<QTreeWidget*>();
     const auto* stats = window.findChild<QLabel*>("viewportStats");
     require(map && list && stats, "Demo controls not found");
-    FrameClock trace(*map);
+    FrameClock trace(*map,profile);
     map->setFixedSize(800,600);
     window.show();
     QApplication::processEvents();
@@ -207,6 +210,7 @@ int main(int argc, char** argv)
     QCommandLineParser parser;
     parser.addHelpOption();
     parser.addOption({"gpu","Measure hardware OpenGL"});
+    parser.addOption({"profile","Profile selection, preparation, drawing and GPU completion at each route stop"});
     parser.addOption({"index","Persist or reuse the catalog index","directory"});
     parser.addPositionalArgument("fixtures","Directory containing three Baltimore charts");
     parser.process(app);
@@ -215,7 +219,7 @@ int main(int argc, char** argv)
         QTemporaryDir scratch;
         require(scratch.isValid(), "cannot allocate temporary index directory");
         const auto index = parser.isSet("index") ? parser.value("index") : scratch.path();
-        const auto report = run(parser.positionalArguments().front(),index,parser.isSet("gpu"));
+        const auto report = run(parser.positionalArguments().front(),index,parser.isSet("gpu"),parser.isSet("profile"));
         std::cout << QJsonDocument(report).toJson(QJsonDocument::Compact).constData() << '\n';
         return 0;
     } catch (const std::exception& error) {

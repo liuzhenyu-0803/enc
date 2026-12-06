@@ -1,5 +1,6 @@
 // 在后台规划和读取，在 GUI 线程仅发布仍对应当前目录、比例尺和视口的结果。
 #include "main_window.h"
+#include "../sdk/qt/portrayal_profile.h"
 #include <enc/qt/map_view.h>
 #include <enc/qt/viewport_charts.h>
 
@@ -48,9 +49,10 @@ void MainWindow::startViewport()
     const auto quilt = quilt_;
     const auto view = map_->viewport();
     const auto cache = chartCache_;
+    const auto timing = profile::frame ? std::make_shared<profile::Read>() : nullptr;
     drawing_ = true;
     auto* watcher = new QFutureWatcher<std::shared_ptr<ViewportCharts>>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, token, view, catalog, quilt, cache] {
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, token, view, catalog, quilt, cache, timing] {
         watcher->deleteLater();
         drawing_ = false;
         if (token != dayCancellation_) {
@@ -65,10 +67,15 @@ void MainWindow::startViewport()
         for (const auto& error : frame->errors)
             errors.append(QString::fromStdString(error));
         // 有效单元继续显示；只有错误且无法补图时可在覆盖概览中查看位置。
+        const auto publishStart = timing ? profile::Clock::now() : profile::Time{};
         if (ids.isEmpty() && !errors.isEmpty())
             map_->clearQuiltFrame();
         else
             map_->setQuiltFrame(std::move(frame->layers));
+        if (timing && profile::frame) {
+            profile::frame->read = *timing;
+            profile::frame->publishMs = profile::milliseconds(publishStart);
+        }
         QString description = ids.isEmpty() ? tr("当前视口没有可显示的海图。")
             : tr("正在显示 %1 的海图。").arg(ids.join(QStringLiteral("、")));
         if (!ids.isEmpty() && !frame->hasDayFeatures)
@@ -101,9 +108,13 @@ void MainWindow::startViewport()
             }));
         });
     });
-    watcher->setFuture(QtConcurrent::run(&workers_, [token, catalog, quilt, view, cache] {
-        return std::make_shared<ViewportCharts>(readViewportCharts(*catalog, *quilt, view, *cache,
+    watcher->setFuture(QtConcurrent::run(&workers_, [token, catalog, quilt, view, cache, timing] {
+        profile::ReadingScope scope(timing.get());
+        if (timing) timing->started = profile::Clock::now();
+        auto result = std::make_shared<ViewportCharts>(readViewportCharts(*catalog, *quilt, view, *cache,
                                                                     [token] { return token->load(); }));
+        if (timing) timing->ended = profile::Clock::now();
+        return result;
     }));
 }
 

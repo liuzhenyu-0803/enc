@@ -35,6 +35,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path, help="带有 Release 探针和三图 fixtures 的 CMake 构建目录")
     parser.add_argument("--rounds", type=int, default=3, help="每种后端的冷/复用成对测量轮数")
+    parser.add_argument("--profile", action="store_true", help="为每个停靠点记录分段计时，单独用于归因")
     args = parser.parse_args()
     if args.rounds < 1:
         parser.error("--rounds 必须为正数")
@@ -52,6 +53,8 @@ def main():
                     command = [program, build / "fixtures", "--index", index]
                     if backend == "gpu":
                         command.append("--gpu")
+                    if args.profile:
+                        command.append("--profile")
                     result = subprocess.run(command, env=env, stdout=subprocess.PIPE,
                                             timeout=180, check=True)
                     run = json.loads(result.stdout)

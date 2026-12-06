@@ -1,6 +1,7 @@
 // 用单个标签的 RGB 字形覆盖率在 GPU 上合成，不读取地图像素。
 #include "gpu_text.h"
 #include "gpu_map_canvas.h"
+#include "portrayal_profile.h"
 
 #include <QCache>
 #include <QFontMetricsF>
@@ -20,6 +21,7 @@ namespace {
 struct LabelMasks {
     QImage background;
     QImage ink;
+    QPoint offset; // 两张纹理相对文字基线的左上角。
 };
 
 // 以 Qt 的普通光栅引擎将相同字体分别合成到白底和黑底，获取彩色子像素笔迹。
@@ -73,29 +75,37 @@ bool drawSubpixelLabel(QPainter& painter, QPointF baseline, const QString& text)
     const QFont font = painter.font();
     const QColor color = painter.pen().color();
     const qreal ratio = painter.device()->devicePixelRatioF();
-    const QRect bounds = QFontMetricsF(font).boundingRect(text).toAlignedRect().adjusted(-2,-2,2,2);
-    const QSize pixels(qCeil(bounds.width()*ratio), qCeil(bounds.height()*ratio));
-    // 限制整个缓存以及单个标签；异常长的属性值仍交给 Qt 的逐字形渲染。
-    constexpr int cacheKiB = 8192;
-    const qint64 bytes = qint64(pixels.width()) * pixels.height() * 2 * sizeof(QRgb);
-    if (pixels.isEmpty() || pixels.width() > 4096 || pixels.height() > 4096 || bytes > cacheKiB * 1024)
-        return false;
+    // 实测沿岸视口中的可见标签约需 24 MiB；预算覆盖相邻帧，并保留原有单标签限制。
+    constexpr int cacheKiB = 32 * 1024;
+    constexpr qint64 maxLabelBytes = 8 * 1024 * 1024;
     static thread_local QCache<QString,LabelMasks> cache(cacheKiB);
     const QString key = font.key() + QChar(0x1f) + color.name(QColor::HexArgb) + QChar(0x1f)
                       + QString::number(ratio,'g',16) + QChar(0x1f) + text;
     auto* masks = cache.object(key);
+    auto* sample = profile::frame;
     if (!masks) {
+        const auto buildStart = sample ? profile::Clock::now() : profile::Time{};
+        const QRect bounds = QFontMetricsF(font).boundingRect(text).toAlignedRect().adjusted(-2,-2,2,2);
+        const QSize pixels(qCeil(bounds.width()*ratio), qCeil(bounds.height()*ratio));
+        const qint64 bytes = qint64(pixels.width()) * pixels.height() * 2 * sizeof(QRgb);
+        if (pixels.isEmpty() || pixels.width() > 4096 || pixels.height() > 4096 || bytes > maxLabelBytes)
+            return false;
         auto built = buildMasks(pixels, ratio, -bounds.topLeft(), text, font, color);
-        if (!built || !cache.insert(key, built.release(), int((bytes+1023)/1024)))
+        if (!built) return false;
+        built->offset = bounds.topLeft();
+        if (!cache.insert(key, built.release(), int((bytes+1023)/1024)))
             return false;
         masks = cache.object(key);
+        if (sample) sample->labelBuilds.add(profile::milliseconds(buildStart));
+    } else if (sample) {
+        ++sample->labelHits;
     }
     const QPointF origin(std::round(baseline.x()*ratio)/ratio, std::round(baseline.y()*ratio)/ratio);
     painter.save();
     painter.setCompositionMode(QPainter::CompositionMode_Multiply);
-    painter.drawImage(origin + bounds.topLeft(), masks->background);
+    painter.drawImage(origin + masks->offset, masks->background);
     painter.setCompositionMode(QPainter::CompositionMode_Plus);
-    painter.drawImage(origin + bounds.topLeft(), masks->ink);
+    painter.drawImage(origin + masks->offset, masks->ink);
     painter.restore();
     return true;
 }

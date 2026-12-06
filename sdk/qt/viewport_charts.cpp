@@ -1,5 +1,6 @@
 // 联结覆盖规划与单元绘制缓存，在有局部读取错误时仍发布可用海图。
 #include <enc/qt/viewport_charts.h>
+#include "portrayal_profile.h"
 #include <enc/catalog.h>
 
 #include <map>
@@ -14,7 +15,9 @@ ViewportCharts readViewportCharts(const Catalog& catalog, const ChartQuilt& quil
     std::vector<int> unavailable;
     std::map<int, ChartLoad> loaded;
     while (!cancelled || !cancelled()) {
+        const auto planStart = profile::reading ? profile::Clock::now() : profile::Time{};
         auto plan = quilt.plan(viewport, unavailable, cancelled);
+        if (profile::reading) profile::reading->planMs += profile::milliseconds(planStart);
         const auto previousFailures = unavailable.size();
         for (const auto& patch : plan.visible) {
             if (cancelled && cancelled())
@@ -22,7 +25,9 @@ ViewportCharts readViewportCharts(const Catalog& catalog, const ChartQuilt& quil
             if (loaded.count(patch.index))
                 continue;
             const auto& cell = catalog.cells.at(patch.index);
+            const auto loadStart = profile::reading ? profile::Clock::now() : profile::Time{};
             auto data = cache.load(cell, quilt.referenceLongitude(patch.index), cancelled);
+            if (profile::reading) profile::reading->loadMs += profile::milliseconds(loadStart);
             if (cancelled && cancelled())
                 return {};
             if (!data.portrayal) {
