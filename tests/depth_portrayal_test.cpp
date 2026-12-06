@@ -117,6 +117,46 @@ enc::DayChart paletteChart()
 class DepthPortrayalTest : public QObject {
     Q_OBJECT
 private slots:
+    // 未测水域与实际零米分开，缺少一端和无效上下界保持原来的水域分带。
+    void portableDepthAreaBounds()
+    {
+        enc::DayFeature feature;
+        QVERIFY(enc::prepareDepthArea(feature).unsurveyed);
+        feature.depthMax = 0;
+        auto range = enc::prepareDepthArea(feature);
+        QVERIFY(!range.unsurveyed);
+        QCOMPARE(range.lower, -1.0);
+        QCOMPARE(range.upper, 0.0);
+
+        feature.depthMin = 5;
+        for (const std::optional<double> upper : {std::optional<double>{}, std::optional<double>{4},
+                                                  std::optional<double>{5}, std::optional<double>{10}}) {
+            feature.depthMax = upper;
+            range = enc::prepareDepthArea(feature);
+            QVERIFY(!range.unsurveyed);
+            QCOMPARE(range.lower, 5.0);
+            QCOMPARE(range.upper, upper == 10 ? 10.0 : 5.01);
+        }
+    }
+
+    // 相同的地理对象在任何后端都应选中同一填色、线宽与优先级。
+    void portableDepthRules()
+    {
+        const std::vector<double> contours{5, 20};
+        const auto selected = enc::selectSafetyContour(contours, 10);
+        QVERIFY(selected && *selected == 20);
+        const auto line = enc::depthContourStyle(enc::prepareDepthContour(contour(20, 32, 4)), 10, selected);
+        QVERIFY(line.safety && line.lowAccuracy);
+        QCOMPARE(line.color(), enc::ChartColor::DEPSC);
+        QCOMPARE(line.width(), 2);
+        QCOMPARE(line.priority(), 8);
+        const auto water = enc::depthAreaStyle(10, 20, 10);
+        QCOMPARE(water.color, enc::ChartColor::DEPMD);
+        QVERIFY(water.priority < line.priority());
+        QVERIFY(enc::showSeabedSafetyEdge(5, 20, 5, 10, selected));
+        QVERIFY(!enc::showSeabedSafetyEdge(5, 20, 20, 10, selected));
+    }
+
     // 固定阈值、几何、像素密度和相机，以对照色表的独立数值检查每种笔色。
     void colorsAtFixedViewport()
     {

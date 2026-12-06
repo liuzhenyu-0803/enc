@@ -1,0 +1,46 @@
+// 水下危险物的绘制决策。调用方按返回的优先级、具名符号及边界样式绘制源几何。
+#pragma once
+
+#include <enc/day_chart.h>
+#include <enc/depth_display.h>
+#include <enc/portrayal_style.h>
+#include <array>
+
+namespace enc {
+
+// 标识与显示库的具体符号一一对应，None 表示无需中心符号。
+enum class HazardGlyph { None, DANGER01, DANGER02, DANGER03, WRECKS01, WRECKS04, WRECKS05, ISODGR01,
+                         FOULGND1, FLTHAZ02, ACHARE02, OBSTRN01, OBSTRN03, OBSTRN11, UWTROC03, UWTROC04, LOWACC01 };
+
+// 解码后即可确定的测深、符号属性与邻接水域阈值。推定深度只用来判断危险。
+struct HazardRules {
+    std::optional<double> depth, deepestWaterMinimum;
+    double dangerDepth = 0;
+    int category = 0, waterLevel = 0;
+    HazardKind kind = HazardKind::Wreck;
+    HazardGeometry geometry = HazardGeometry::Point;
+    bool lowAccuracy = false, swept = false, unreliable = false;
+};
+
+// 同一份动态选择同时控制绘制、比例尺过滤和点选排序。
+struct HazardStyle {
+    HazardGlyph glyph = HazardGlyph::None;
+    int priority = 4, boundaryWidth = 2; // 边宽以简单线的线宽单位表示。
+    bool showDepth = false, lowAccuracy = false, displayBase = false;
+    bool ignoreScaleMinimum = false, useEdgeQuality = true;
+    bool foulPattern = false, symbolizedBoundary = false;
+    std::optional<ChartColor> fill;
+    ChartColor boundaryColor = ChartColor::CSTLN;
+    StrokePattern boundaryStyle = StrokePattern::Dots;
+    // 简单边线沿用显示库的 0.32 mm 宽度单位，虚线的节距独立于笔宽。
+    double boundaryWidthMm() const { return boundaryWidth * 0.32; }
+    std::optional<std::array<double, 2>> dashPatternMm() const;
+    // 低精度线状碍航物使用灰色，提升为孤立危险时使用黑色。
+    ChartColor lowAccuracyEdgeColor(HazardGeometry geometry) const;
+};
+
+// 提前归纳底质水域与空间质量，避免调参或移动视口时重复遍历源几何。
+HazardRules prepareHazard(const UnderwaterHazard& hazard);
+// 优先判断是否位于安全水域，再按已知深度、外露状态和空间类型选符号。
+HazardStyle hazardStyle(const HazardRules& rules, const DepthDisplaySettings& settings);
+} // namespace enc

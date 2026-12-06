@@ -23,16 +23,17 @@ find_path(ENC_S52_DATA_DIR chartsymbols.xml HINTS ENV ENC_S52_DATA_DIR
     DOC "OpenCPN S-52 查找表与三套图集所在目录" REQUIRED)
 add_library(enc_sdk STATIC sdk/src/catalog.cpp sdk/src/catalog_index.cpp sdk/src/day_chart.cpp sdk/src/feature_info.cpp
     sdk/src/update_chain.cpp sdk/src/update_records.cpp sdk/src/hazard_reader.cpp
+    sdk/src/depth_portrayal.cpp sdk/src/hazard_portrayal.cpp sdk/src/obstruction_portrayal.cpp
     sdk/src/lookup_reader.cpp sdk/src/seabed_edges.cpp)
 target_include_directories(enc_sdk PUBLIC sdk/include)
 target_link_libraries(enc_sdk PRIVATE GDAL::GDAL)
 
 # 可复用的 Qt 视口适配层与无 Qt 依赖的目录读取分别提供。
-add_library(enc_qt STATIC sdk/qt/map_view.cpp sdk/qt/geo_path.cpp sdk/qt/chart_quilt.cpp
+add_library(enc_qt STATIC sdk/qt/map_view.cpp sdk/qt/gpu_map_canvas.cpp sdk/qt/gpu_text.cpp sdk/qt/geo_path.cpp sdk/qt/chart_quilt.cpp
     sdk/qt/chart_cache.cpp sdk/qt/viewport_charts.cpp
     sdk/qt/day_portrayal.cpp sdk/qt/depth_symbols.cpp sdk/qt/nav_symbols.cpp sdk/qt/nav_lights.cpp sdk/qt/nav_text.cpp
     sdk/qt/feature_query.cpp sdk/qt/hazard_items.cpp sdk/qt/hazard_symbols.cpp
-    sdk/qt/wreck_portrayal.cpp sdk/qt/obstruction_portrayal.cpp
+    sdk/qt/wreck_portrayal.cpp
     sdk/qt/chart_lookup_items.cpp sdk/qt/lookup_engine.cpp sdk/qt/lookup_graphics.cpp sdk/qt/lookup_paint.cpp
     sdk/qt/seabed_rules.cpp sdk/qt/traffic_rules.cpp sdk/qt/lookup_conditions.cpp sdk/qt/coverage_portrayal.cpp
     sdk/include/enc/qt/map_view.h)
@@ -69,6 +70,10 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
     find_package(Qt5 5.15 REQUIRED COMPONENTS Test)
+    # 实机对照同一条沉船浏览路线的栅格与硬件绘制；独立运行以免无显示器环境干扰测量。
+    add_executable(wreck_scene_probe tools/wreck_scene_probe.cpp)
+    target_link_libraries(wreck_scene_probe PRIVATE enc_qt)
+    target_compile_definitions(wreck_scene_probe PRIVATE ENC_GPU_PROBE)
     add_executable(lookup_probe tools/probe_lookups.cpp)
     target_link_libraries(lookup_probe PRIVATE enc_qt)
     # 保留原始交换集；两个更新测试只操作从这里复制的独立临时目录。

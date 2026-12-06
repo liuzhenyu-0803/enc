@@ -24,7 +24,7 @@ private slots:
         QVERIFY(style.displayBase && !style.fill && !style.ignoreScaleMinimum);
         QCOMPARE(style.boundaryWidth, 1);
         QCOMPARE(style.boundaryColor, ChartColor::CSTLN);
-        QCOMPARE(style.boundaryStyle, Qt::DashLine);
+        QCOMPARE(style.boundaryStyle, StrokePattern::Dashes);
         obstruction.geometry = HazardGeometry::Line;
         obstruction.category = 0;
         obstruction.waterLevel = 7;
@@ -89,7 +89,7 @@ private slots:
         obstruction.positionQuality = 4;
         obstruction.depth = 11;
         auto style = hazardStyle(prepareHazard(obstruction), {10, 10});
-        QCOMPARE(style.boundaryStyle, Qt::DashLine);
+        QCOMPARE(style.boundaryStyle, StrokePattern::Dashes);
         QCOMPARE(style.boundaryColor, ChartColor::CHBLK);
         QVERIFY(!style.lowAccuracy && style.showDepth);
         obstruction.geometry = HazardGeometry::Area;
@@ -99,7 +99,7 @@ private slots:
         obstruction.waters.push_back({"DRGARE", 17, 11., 20., true});
         style = hazardStyle(prepareHazard(obstruction), {11, 10});
         QCOMPARE(style.glyph, HazardGlyph::ISODGR01);
-        QCOMPARE(style.boundaryStyle, Qt::DotLine);
+        QCOMPARE(style.boundaryStyle, StrokePattern::Dots);
         QVERIFY(style.fill == ChartColor::DEPVS && style.foulPattern && !style.showDepth);
     }
 

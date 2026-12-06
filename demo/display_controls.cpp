@@ -7,6 +7,7 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QSignalBlocker>
+#include <QStatusBar>
 #include <functional>
 #include <algorithm>
 
@@ -23,6 +24,21 @@ void MainWindow::addDisplayControls(QToolBar* bar)
     bar->addWidget(button);
     if (!enc::qt::lookupEngine().ready())
         menu->addAction(tr("显示库不可用：%1").arg(enc::qt::lookupEngine().error()))->setEnabled(false);
+    auto* gpu = menu->addAction(tr("GPU 绘制（实验）"));
+    gpu->setObjectName("gpuRenderingAction");
+    gpu->setCheckable(true);
+    connect(gpu, &QAction::triggered, map_, &enc::qt::MapView::setGpuRenderingEnabled);
+    connect(map_, &enc::qt::MapView::gpuRenderingChanged, this, [this, gpu](bool enabled, QString detail) {
+        const QSignalBlocker lock(gpu);
+        gpu->setChecked(enabled);
+        if (enabled)
+            statusBar()->showMessage(tr("GPU 绘制：%1").arg(detail));
+        else if (!detail.isEmpty())
+            statusBar()->showMessage(tr("已切回普通绘制：%1").arg(detail));
+        else
+            statusBar()->clearMessage();
+    });
+    menu->addSeparator();
     auto bind = [&](QMenu* parent, QString title, QString id, QActionGroup* exclusive,
                     std::function<bool(const Settings&)> checked, std::function<void(Settings&,bool)> change) {
         auto* action = parent->addAction(title);

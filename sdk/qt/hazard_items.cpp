@@ -108,11 +108,6 @@ void DayPortrayal::drawHazard(QPainter& painter, const Item& item, const QTransf
     const auto& hazard = hazards_[item.symbolIndex];
     const auto style = hazardStyle(hazard.rules, settings);
     const double mm = dpi / 25.4;
-    // 固定表的四个直接面规则在符号化边界模式改用 NAVARE51，中心符号及掩蔽边不变。
-    const auto& rules = hazard.rules;
-    const bool symbolized = settings.symbolizedBoundaries && rules.geometry == HazardGeometry::Area &&
-        ((rules.kind == HazardKind::Wreck && rules.category == 3) ||
-         (rules.kind == HazardKind::Obstruction && rules.category == 7));
     if (style.fill || style.foulPattern) {
         const auto area = transform.map(item.path);
         if (style.fill)
@@ -120,13 +115,11 @@ void DayPortrayal::drawHazard(QPainter& painter, const Item& item, const QTransf
         if (style.foulPattern)
             drawFoulPattern(painter, area, screen, mm, scheme);
     }
-    const double widthMm = style.boundaryWidth * 0.32;
-    QPen boundary(chartColor(scheme, style.boundaryColor), widthMm * mm, style.boundaryStyle, Qt::FlatCap);
+    const double widthMm = style.boundaryWidthMm();
+    QPen boundary(chartColor(scheme, style.boundaryColor), widthMm * mm, Qt::SolidLine, Qt::FlatCap);
     // S-52 简单线的虚实距离与笔宽独立；Qt 的自定义间隔以笔宽为单位。
-    if (style.boundaryStyle == Qt::DashLine)
-        boundary.setDashPattern({3.6 / widthMm, 1.8 / widthMm});
-    else if (style.boundaryStyle == Qt::DotLine)
-        boundary.setDashPattern({0.6 / widthMm, 1.2 / widthMm});
+    if (const auto dash = style.dashPatternMm())
+        boundary.setDashPattern({(*dash)[0] / widthMm, (*dash)[1] / widthMm});
     const auto visible = screen.adjusted(-2 * mm, -2 * mm, 2 * mm, 2 * mm);
     for (const auto& edge : hazard.edges) {
         const auto box = transform.mapRect(edge.path.boundingRect());
@@ -134,12 +127,10 @@ void DayPortrayal::drawHazard(QPainter& painter, const Item& item, const QTransf
             box.bottom() < visible.top() || box.top() > visible.bottom())
             continue;
         const auto path = transform.map(edge.path);
-        if (symbolized) {
+        if (style.symbolizedBoundary) {
             lookupEngine().draw(painter,"LC(NAVARE51)",objects_[item.objectIndex],path,{},screen,dpi,scheme,{});
         } else if (edge.lowAccuracy && style.useEdgeQuality) {
-            const auto ink = hazard.rules.geometry == HazardGeometry::Line && style.glyph != HazardGlyph::ISODGR01
-                ? ChartColor::CHGRD : ChartColor::CHBLK;
-            drawLowAccuracy(painter, path, screen, mm, scheme, ink);
+            drawLowAccuracy(painter, path, screen, mm, scheme, style.lowAccuracyEdgeColor(hazard.rules.geometry));
         } else {
             painter.strokePath(path, boundary);
         }

@@ -22,6 +22,7 @@ namespace enc::qt {
 
 class DayPortrayal;
 class CoveragePortrayal;
+class GpuMapCanvas;
 
 // 显示 S-57 单元覆盖范围，绘制和点击查询共用同一份有效几何。
 class MapView final : public QWidget {
@@ -61,6 +62,12 @@ public:
     void focusCell(int index, bool keepManualView = false);
     // 调整中心和缩放以展示目录的整体范围。
     void fitAll();
+    // 切换同一视口的绘图设备，保留相机、已加载的单元和点选状态。
+    void setGpuRenderingEnabled(bool enabled);
+    // 首帧使用硬件 OpenGL 引擎后返回 true。
+    bool gpuRenderingEnabled() const;
+    // 返回当前硬件渲染器名称；普通 QWidget 绘图时返回空字符串。
+    QString gpuRenderer() const;
 
 signals:
     // 返回点选单元的目录下标，空白区域返回 -1。
@@ -73,6 +80,10 @@ signals:
     void viewportChanged();
     // 已发布的单元或深度设置发生变化，宿主可重新读取各单元的选线结果。
     void depthDisplayChanged();
+    // GPU 生效时提供设备名称；失败切回普通绘制时提供原因。
+    void gpuRenderingChanged(bool enabled, QString detail);
+    // 场景指令已提交给当前绘图设备；GPU 完成时间需另外同步测量。
+    void chartFramePainted();
 
 protected:
     // 根据当前视野裁剪并绘制覆盖边界。
@@ -89,6 +100,13 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
 
 private:
+    friend class GpuMapCanvas;
+    // 在当前绘图设备上画完整地图，并在结束绘制后发出帧通知。
+    void paintMap(QPainter& painter);
+    // 切换回普通绘图并报告可能的 GPU 初始化失败原因。
+    void stopGpuRendering(const QString& reason);
+    // 仅刷新当前实际显示地图的绘图设备。
+    void scheduleFrame();
     // 将指定的地理范围居中并留出屏幕边距。
     void fitBounds(const QRectF& bounds);
     // 当前视口中心及缩放确定的地理到屏幕变换。
@@ -98,6 +116,7 @@ private:
 
     std::unique_ptr<DayPortrayal> dayChart_;
     std::unique_ptr<CoveragePortrayal> coveragePortrayal_;
+    GpuMapCanvas* gpuCanvas_ = nullptr;
     int dayIndex_ = -1;
     std::shared_ptr<const ChartQuilt> quilt_;
     std::vector<QuiltLayer> layers_;

@@ -5,6 +5,7 @@
 #include "chart_palette.h"
 #include "geo_path.h"
 #include "coverage_portrayal.h"
+#include "gpu_map_canvas.h"
 
 #include <QApplication>
 #include <QMouseEvent>
@@ -105,6 +106,48 @@ MapView::MapView(QWidget* parent) : QWidget(parent)
 // 绘制缓存独立于解码结果，目录变化或清除时立刻释放。
 MapView::~MapView() = default;
 
+// 保留同一个 MapView 和帧数据，只在启用时创建可接收硬件绘图指令的子视口。
+void MapView::setGpuRenderingEnabled(bool enabled)
+{
+    if (enabled == (gpuCanvas_ != nullptr))
+        return;
+    if (!enabled) {
+        stopGpuRendering({});
+        return;
+    }
+    gpuCanvas_ = new GpuMapCanvas(*this);
+    gpuCanvas_->setGeometry(rect());
+    gpuCanvas_->show();
+}
+
+bool MapView::gpuRenderingEnabled() const
+{
+    return !gpuRenderer().isEmpty();
+}
+
+QString MapView::gpuRenderer() const
+{
+    return gpuCanvas_ ? gpuCanvas_->renderer() : QString();
+}
+
+void MapView::stopGpuRendering(const QString& reason)
+{
+    auto* previous = std::exchange(gpuCanvas_, nullptr);
+    previous->hide();
+    previous->setObjectName({});
+    previous->deleteLater();
+    update();
+    emit gpuRenderingChanged(false, reason);
+}
+
+void MapView::scheduleFrame()
+{
+    if (gpuCanvas_)
+        gpuCanvas_->update();
+    else
+        update();
+}
+
 void MapView::setDayChart(int cellIndex, const enc::DayChart* chart)
 {
     dayChart_.reset();
@@ -122,7 +165,7 @@ void MapView::setDayChart(int cellIndex, const enc::DayChart* chart)
              quilt_->paths()[cellIndex],dayChart_.get()}});
     }
     emit depthDisplayChanged();
-    update();
+    scheduleFrame();
 }
 
 void MapView::setCatalog(const enc::Catalog* catalog, bool keepManualView)
@@ -138,7 +181,7 @@ void MapView::setQuiltCatalog(std::shared_ptr<const ChartQuilt> quilt, bool keep
     awaitingFirstFrame_ = quilt_ && !quilt_->bounds().isEmpty();
     if (keepManualView && !autoFit_) {
         fitIndex_ = -1;
-        update();
+        scheduleFrame();
         emit viewportChanged();
     } else {
         fitAll();
@@ -162,7 +205,7 @@ void MapView::setQuiltFrame(std::vector<QuiltLayer> layers)
     coveragePortrayal_ = std::make_unique<CoveragePortrayal>(sources);
     quiltFrame_ = true;
     emit depthDisplayChanged();
-    update();
+    scheduleFrame();
 }
 
 void MapView::clearQuiltFrame()
@@ -173,7 +216,7 @@ void MapView::clearQuiltFrame()
     layers_.clear();
     quiltFrame_ = false;
     emit depthDisplayChanged();
-    update();
+    scheduleFrame();
 }
 
 // 切换色表只安排重绘，保持视口、解码缓存和点选状态。
@@ -182,7 +225,7 @@ void MapView::setColorScheme(ColorScheme scheme)
     if (scheme_ == scheme)
         return;
     scheme_ = scheme;
-    update();
+    scheduleFrame();
 }
 
 // 设置变化只触发本地重绘；后台发布新帧时同样使用控件的当前值。
@@ -202,7 +245,7 @@ void MapView::setDepthDisplaySettings(const DepthDisplaySettings& settings)
         return;
     depthSettings_ = settings;
     emit depthDisplayChanged();
-    update();
+    scheduleFrame();
 }
 
 // 与当前画面共享同一个选线入口，避免侧栏与地图采用不同水深。
@@ -236,7 +279,7 @@ void MapView::setView(const GeoPoint& center, double scaleDenominator)
                                   width() / (2.0 * period), maxZoom);
     autoFit_ = false;
     fitIndex_ = -1;
-    update();
+    scheduleFrame();
     emit viewportChanged();
 }
 
@@ -244,7 +287,7 @@ void MapView::focusCell(int index, bool keepManualView)
 {
     if (index < 0) {
         selected_ = -1;
-        update();
+        scheduleFrame();
         return;
     }
     if (!quilt_ || static_cast<std::size_t>(index) >= quilt_->paths().size())
@@ -252,7 +295,7 @@ void MapView::focusCell(int index, bool keepManualView)
     selected_ = index;
     fitIndex_ = index;
     if (keepManualView && !autoFit_)
-        update();
+        scheduleFrame();
     else
         fitBounds(quilt_->paths()[index].boundingRect());
 }
@@ -271,7 +314,7 @@ void MapView::fitBounds(const QRectF& bounds)
     center_ = bounds.center();
     pixelsPerDegree_ = std::min(maxZoom, 0.9 * std::min(width() / bounds.width(),
                                                         height() / bounds.height()));
-    update();
+    scheduleFrame();
     emit viewportChanged();
 }
 
@@ -359,10 +402,17 @@ std::vector<FeatureHit> MapView::featuresAt(const QPointF& screen) const
 
 void MapView::paintEvent(QPaintEvent*)
 {
+    if (gpuCanvas_)
+        return;
+    QPainter painter(this);
+    paintMap(painter);
+}
+
+void MapView::paintMap(QPainter& painter)
+{
     const QTransform transform = mapTransform();
     const QRectF area = transform.inverted().mapRect(QRectF(rect()).adjusted(-2, -2, 2, 2));
     bool drewCoverage = false;
-    QPainter painter(this);
     const auto colors = overviewColors(scheme_);
     if (quiltFrame_ || dayChart_) {
         CoveragePortrayal::noData(painter,rect(),logicalDpiX(),scheme_);
@@ -446,11 +496,14 @@ void MapView::paintEvent(QPaintEvent*)
         awaitingFirstFrame_ = false;
         emit coverageFramePainted();
     }
+    emit chartFramePainted();
 }
 
 void MapView::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
+    if (gpuCanvas_)
+        gpuCanvas_->setGeometry(rect());
     if (autoFit_) {
         if (fitIndex_ >= 0)
             fitBounds(quilt_->paths()[fitIndex_].boundingRect());
@@ -485,7 +538,7 @@ void MapView::mouseMoveEvent(QMouseEvent* event)
     center_ = pressCenter_ - delta / pixelsPerDegree_;
     center_.setX(std::remainder(center_.x(), period));
     center_.setY(std::clamp(center_.y(), -90.0, 90.0));
-    update();
+    scheduleFrame();
     emit viewportChanged();
 }
 
@@ -499,7 +552,7 @@ void MapView::mouseReleaseEvent(QMouseEvent* event)
     if (!dragging_) {
         const auto screen = mousePosition(event);
         selected_ = pickCell(screen);
-        update();
+        scheduleFrame();
         emit cellPicked(selected_);
         emit mapClicked(screen);
     }
@@ -520,7 +573,7 @@ void MapView::wheelEvent(QWheelEvent* event)
     center_ = anchor - (screen - QPointF(width() * 0.5, height() * 0.5)) / pixelsPerDegree_;
     center_.setX(std::remainder(center_.x(), period));
     center_.setY(std::clamp(center_.y(), -90.0, 90.0));
-    update();
+    scheduleFrame();
     emit viewportChanged();
     event->accept();
 }

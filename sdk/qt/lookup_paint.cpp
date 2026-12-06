@@ -1,6 +1,7 @@
 // 执行被选查找表行的显示指令。画布、离屏命中缓冲共用同一套真实墨迹。
 #include "lookup_graphics.h"
 #include <QFontMetricsF>
+#include "gpu_text.h"
 #include <QGuiApplication>
 #include <QPainter>
 #include <QRegularExpression>
@@ -169,7 +170,7 @@ QRectF paintText(QPainter* painter, const Command& command, const FeatureInfo& f
     for (const auto& line : lines) {
         const double width = metrics.horizontalAdvance(line);
         const double x = anchor.x() - (horizontal == 2 ? width : horizontal == 1 ? width/2 : 0);
-        if (painter) painter->drawText(QPointF(x,baseline),line);
+        if (painter) drawChartLabel(*painter, QPointF(x,baseline), line);
         else bounds = bounds.united(metrics.boundingRect(line).translated(x,baseline));
         baseline += metrics.lineSpacing();
     }

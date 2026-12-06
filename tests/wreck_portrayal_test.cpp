@@ -1,9 +1,8 @@
 // 独立核对真实四条记录之外的沉船分支，区分源水深、推定深度和直接查找规则。
-#include "../sdk/qt/hazard_portrayal.h"
-#include <enc/day_chart.h>
+#include <enc/hazard_portrayal.h>
 #include <QtTest>
 
-using namespace enc::qt;
+using namespace enc;
 
 // 使用独立输入检查已知值缺失、测量质量、分散残骸以及水深区边界。
 class WreckPortrayalTest final : public QObject {
@@ -26,9 +25,13 @@ private slots:
                 QCOMPARE(style.glyph, area ? HazardGlyph::None : HazardGlyph::FOULGND1);
                 QCOMPARE(style.priority, 4);
                 QVERIFY(!style.showDepth && !style.fill && !style.ignoreScaleMinimum);
+                DepthDisplaySettings symbolized;
+                symbolized.symbolizedBoundaries = true;
+                QVERIFY(!style.symbolizedBoundary);
+                QCOMPARE(hazardStyle(prepareHazard(w), symbolized).symbolizedBoundary, area);
                 if (area) {
                     QCOMPARE(style.boundaryColor, ChartColor::CHBLK);
-                    QCOMPARE(style.boundaryStyle, Qt::DashLine);
+                    QCOMPARE(style.boundaryStyle, StrokePattern::Dashes);
                     QCOMPARE(style.boundaryWidth, 1);
                 }
             }

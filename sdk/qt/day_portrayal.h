@@ -3,6 +3,7 @@
 
 #include <enc/color_scheme.h>
 #include <enc/depth_display.h>
+#include <enc/depth_portrayal.h>
 #include <enc/qt/feature_hit.h>
 #include "nav_symbols.h"
 #include "hazard_portrayal.h"
@@ -61,6 +62,8 @@ private:
         int symbolIndex = -1;
         bool textOnly = false;
         std::optional<double> sharedContour;
+        // 已编译的常规等深线保存其源数据，再交回无 Qt 规则计算当前图示。
+        DepthContourStyle contourStyle(double requested, std::optional<double> selected) const;
     };
 
     // 两种显示模式共享几何，水深条件在航海员改变设置时求值。
@@ -112,8 +115,6 @@ private:
     using Candidate = std::pair<std::size_t, int>;
     std::vector<Candidate> visibleItems(const QRectF& target, const QTransform& projection,
                                         const DepthDisplaySettings& settings, double displayScale, double dpi) const;
-    // 等深线是否达到危险物绘制优先级。
-    static bool isSafety(const Item& item, double requested, std::optional<double> selected);
     // 接边叠绘、海图图元及点选均使用同一显示优先级。
     int priorityOf(const Item&, const DepthDisplaySettings&, std::optional<double> selected) const;
     // 使用同一绘图命令处理视口和点选窗口；投影已包含本次日期线副本的位移。

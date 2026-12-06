@@ -15,21 +15,6 @@
 namespace enc::qt {
 namespace {
 
-// 四色模式默认的浅、深分界是 2、30 米，航海员改变中间分界时保持阈值有序。
-ChartColor waterColor(double lower, double upper, double safetyContour)
-{
-    const auto above = [=](double threshold) { return lower >= threshold && upper > threshold; };
-    if (above(std::max(30.0, safetyContour)))
-        return ChartColor::DEPDW;
-    if (above(safetyContour))
-        return ChartColor::DEPMD;
-    if (above(std::min(2.0, safetyContour)))
-        return ChartColor::DEPMS;
-    if (lower >= 0 && upper > 0)
-        return ChartColor::DEPVS;
-    return ChartColor::DEPIT;
-}
-
 // 在逻辑屏幕坐标中画 PRTSUR01 的交错短横和边线，缩放海图时保持图案的物理尺寸。
 void drawSurveyPattern(QPainter& painter, const QPainterPath& shape, const QRectF& screen, double mm,
                        ColorScheme scheme)
@@ -112,17 +97,16 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude) : objects_(c
             double depth = unknown, upper = unknown;
             bool areaLine = false;
             if (type == DayObject::DepthArea) {
-                style = feature.depthMin || feature.depthMax ? Style::Water : Style::Unsurveyed;
-                depth = feature.depthMin.value_or(-1.0);
-                upper = feature.depthMax.value_or(depth + 0.01);
-                if (!(upper > depth))
-                    upper = depth + 0.01;
+                const auto area = prepareDepthArea(feature);
+                style = area.unsurveyed ? Style::Unsurveyed : Style::Water;
+                depth = area.lower;
+                upper = area.upper;
             } else if (type == DayObject::DepthContour) {
-                style = feature.positionQuality >= 2 && feature.positionQuality <= 9
-                      ? Style::DashedContour : Style::Contour;
-                areaLine = !feature.contourDepth && (feature.depthMin || feature.depthMax);
-                depth = feature.contourDepth.value_or(feature.depthMin.value_or(unknown));
-                upper = feature.depthMax.value_or(depth);
+                const auto contour = prepareDepthContour(feature);
+                style = contour.lowAccuracy ? Style::DashedContour : Style::Contour;
+                areaLine = contour.areaLine;
+                depth = contour.lower;
+                upper = contour.upper;
             } else if (type == DayObject::Coastline) {
                 if (feature.coastCategory == 6 || feature.coastCategory == 7
                     || feature.coastCategory == 8 || feature.coastCategory == 10)
@@ -206,10 +190,7 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude) : objects_(c
 
 std::optional<double> DayPortrayal::effectiveSafetyContour(double requested) const
 {
-    if (!std::isfinite(requested))
-        return std::nullopt;
-    const auto it = std::lower_bound(contourLevels_.begin(), contourLevels_.end(), requested);
-    return it == contourLevels_.end() ? std::nullopt : std::optional<double>{*it};
+    return selectSafetyContour(contourLevels_, requested);
 }
 
 std::size_t DayPortrayal::buildNode(std::size_t first, std::size_t count)
@@ -369,10 +350,9 @@ void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransfor
         return;
     }
     const auto path = transform.map(item.path);
-    const bool safety = isSafety(item, settings.safetyContour, selected);
     switch (item.style) {
         case Style::Water:
-            painter.fillPath(path, chartColor(scheme, waterColor(item.depth, item.upper, settings.safetyContour)));
+            painter.fillPath(path, chartColor(scheme, depthAreaStyle(item.depth, item.upper, settings.safetyContour).color));
             break;
         case Style::Land:
             painter.fillPath(path, chartColor(scheme, ChartColor::LANDA));
@@ -395,18 +375,17 @@ void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransfor
             break;
         case Style::Contour:
         case Style::DashedContour:
-            painter.strokePath(path, QPen(chartColor(scheme, safety ? ChartColor::DEPSC : ChartColor::DEPCN),
-                               safety ? 2 : 1,
-                               item.style == Style::Contour ? Qt::SolidLine : Qt::DashLine, Qt::FlatCap));
+        case Style::SeabedBoundary: {
+            const auto line = item.style == Style::SeabedBoundary ? DepthContourStyle{true, item.unreliable}
+                : item.contourStyle(settings.safetyContour, selected);
+            painter.strokePath(path, QPen(chartColor(scheme, line.color()), line.width(),
+                               line.lowAccuracy ? Qt::DashLine : Qt::SolidLine, Qt::FlatCap));
             break;
+        }
         case Style::Sounding:
         case Style::Navigation:
         case Style::Hazard:
         case Style::Lookup:
-            break;
-        case Style::SeabedBoundary:
-            painter.strokePath(path, QPen(chartColor(scheme, ChartColor::DEPSC), 2,
-                               item.unreliable ? Qt::DashLine : Qt::SolidLine, Qt::FlatCap));
             break;
     }
 }

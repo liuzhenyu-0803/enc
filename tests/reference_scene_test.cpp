@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QLabel>
 #include <QListWidget>
+#include <QOpenGLWidget>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -109,6 +110,34 @@ private slots:
                                             "期望 WRECKS #352，VALSOU=3.1；实际命中 %1").arg(records.join(", "));
         qInfo().noquote() << message;
         QVERIFY2(hasRecord(hits, "WRECKS", 352), qPrintable(message));
+
+        // 通过真实菜单切换后端；有硬件时往返，无可用上下文时应自动回到原图。
+        auto* backend = window.findChild<QAction*>("gpuRenderingAction");
+        QVERIFY(backend && !backend->isChecked());
+        const auto raster = map->grab().toImage();
+        QSignalSpy changed(map, &MapView::gpuRenderingChanged);
+        backend->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!changed.isEmpty(), 5000);
+        QCOMPARE(backend->isChecked(), map->gpuRenderingEnabled());
+        if (map->gpuRenderingEnabled()) {
+            QVERIFY(!map->gpuRenderer().isEmpty());
+            auto* canvas = map->findChild<QOpenGLWidget*>("gpuMapCanvas");
+            auto* scheme = window.findChild<QComboBox*>("chartColorScheme");
+            QVERIFY(canvas && scheme && scheme->count() == 3);
+            const auto day = canvas->grabFramebuffer();
+            QVERIFY(!day.isNull());
+            scheme->setCurrentIndex(2);
+            const auto night = canvas->grabFramebuffer();
+            QVERIFY(!night.isNull() && day != night);
+            scheme->setCurrentIndex(0);
+            QCOMPARE(canvas->grabFramebuffer(), day);
+            QVERIFY(centered(*map, -76.5779364, 39.2159234));
+            QVERIFY(hasRecord(map->featuresAt(QPointF(400, 300)), "WRECKS", 352));
+            backend->trigger();
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!map->gpuRenderingEnabled() && !backend->isChecked(), 5000);
+        QVERIFY(centered(*map, -76.5779364, 39.2159234));
+        QCOMPARE(map->grab().toImage(), raster);
     }
 
     // 从普通窗口依次发布三个官方测试单元，检查每次命令行预设定位到新图的真实视口。

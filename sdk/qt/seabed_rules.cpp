@@ -1,7 +1,7 @@
 // 由原始水深和航海员参数生成 AC、AP、LS 及可选的限制说明。
 #include "seabed_rules.h"
 #include "traffic_rules.h"
-#include <algorithm>
+#include <enc/depth_portrayal.h>
 #include <charconv>
 #include <cmath>
 
@@ -26,14 +26,7 @@ std::optional<QString> seabedProcedure(const QString& name, const FeatureInfo& o
     if (object.objectClass != "DRGARE" && object.objectClass != "DEPARE") return std::nullopt;
     const double lower = depth(object, "DRVAL1", -1.);
     const double upper = depth(object, "DRVAL2", lower + .01);
-    const auto above = [&](double level) { return lower >= level && upper > level; };
-    const auto safety = settings.safetyContour;
-    QString commands;
-    if (above(std::max(30., safety))) commands = QStringLiteral("AC(DEPDW)");
-    else if (above(safety)) commands = QStringLiteral("AC(DEPMD)");
-    else if (above(std::min(2., safety))) commands = QStringLiteral("AC(DEPMS)");
-    else if (above(0)) commands = QStringLiteral("AC(DEPVS)");
-    else commands = QStringLiteral("AC(DEPIT)");
+    QString commands = QString::fromLatin1(depthAreaStyle(lower, upper, settings.safetyContour).fillInstruction);
     if (object.objectClass == "DRGARE") {
         commands += QStringLiteral(";AP(DRGARE01);LS(DASH,1,CHGRF)");
         if (!object.attribute("RESTRN").empty()) {

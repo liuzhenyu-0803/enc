@@ -117,24 +117,21 @@ void DayPortrayal::addNavigation(const DayChart& chart, double longitude)
     });
 }
 
-bool DayPortrayal::isSafety(const Item& item, double requested, std::optional<double> selected)
+DepthContourStyle DayPortrayal::Item::contourStyle(double requested, std::optional<double> selected) const
 {
-    if (item.style != Style::Contour && item.style != Style::DashedContour)
-        return false;
-    return (selected && item.depth == *selected)
-        || (item.depthAreaLine && item.depth <= requested && item.upper >= requested);
+    return depthContourStyle({depth, upper, depthAreaLine, style == Style::DashedContour}, requested, selected);
 }
 
 int DayPortrayal::priorityOf(const Item& item, const DepthDisplaySettings& settings, std::optional<double> selected) const
 {
     if (item.style == Style::Lookup) return item.textOnly ? 8 : lookupMode(item, settings).priority;
-    if (item.style == Style::SeabedBoundary) return 8;
+    if (item.style == Style::SeabedBoundary) return DepthContourStyle{true, item.unreliable}.priority();
     if (item.style == Style::Navigation) return navSymbols_[item.symbolIndex].priority;
     if (item.style == Style::Hazard) return hazardStyle(hazards_[item.symbolIndex].rules, settings).priority;
-    if (item.style <= Style::Land) return 1;
+    if (item.style <= Style::Land) return DepthAreaStyle::priority;
     if (item.style == Style::Sounding) return 4;
     if (item.style == Style::Contour || item.style == Style::DashedContour)
-        return isSafety(item,settings.safetyContour,selected) ? 8 : 6;
+        return item.contourStyle(settings.safetyContour, selected).priority();
     return 7;
 }
 
@@ -158,15 +155,13 @@ std::vector<DayPortrayal::Candidate> DayPortrayal::visibleItems(const QRectF& ta
         query(soundingsRoot_, soundingMarginMm * dpi / 25.4, displayScale);
     const auto targetScreen = projection.mapRect(target).adjusted(-1, -1, 1, 1);
     const auto selected = effectiveSafetyContour(settings.safetyContour);
-    const auto safety = [&](const Candidate& entry) {
-        return isSafety(items_[entry.first], settings.safetyContour, selected);
-    };
     // 安全等深线独立于 SCAMIN，普通面线用原始要素的 SCAMIN。
     candidates.erase(std::remove_if(candidates.begin(), candidates.end(), [&](const Candidate& entry) {
         const auto& item = items_[entry.first];
-        if ((item.style == Style::Contour || item.style == Style::DashedContour) &&
-            !safety(entry) && settings.displayCategory < 2) return true;
-        return item.scaleMinimum > 0 && displayScale > item.scaleMinimum && !safety(entry);
+        const bool contour = item.style == Style::Contour || item.style == Style::DashedContour;
+        const bool safety = contour && item.contourStyle(settings.safetyContour, selected).safety;
+        if (contour && !safety && settings.displayCategory < 2) return true;
+        return item.scaleMinimum > 0 && displayScale > item.scaleMinimum && !safety;
     }), candidates.end());
     // 孤立危险的比例尺豁免取决于航海员当前设置，先按视口查询，再用实际样式筛选。
     const auto firstHazard = candidates.size();
@@ -193,8 +188,7 @@ std::vector<DayPortrayal::Candidate> DayPortrayal::visibleItems(const QRectF& ta
     candidates.erase(std::remove_if(candidates.begin() + lookupStart, candidates.end(), [&](const Candidate& entry) {
         const auto& item = items_[entry.first];
         if (item.style == Style::SeabedBoundary)
-            return !(item.depth < settings.safetyContour && settings.safetyContour <= item.upper) ||
-                   (selected && selected == item.sharedContour);
+            return !showSeabedSafetyEdge(item.depth, item.upper, item.sharedContour, settings.safetyContour, selected);
         const auto& mode = lookupMode(item, settings);
         const bool empty = item.textOnly ? mode.text.isEmpty() || settings.textGroups.empty() : mode.commands.isEmpty();
         if (mode.category > settings.displayCategory ||

@@ -2,17 +2,13 @@
 #pragma once
 
 #include <enc/color_scheme.h>
+#include <enc/portrayal_style.h>
 #include <QColor>
 #include <iterator>
 
 namespace enc::qt {
 
-// 名称沿用显示库。即使日间 RGB 相同，各条绘制指令仍保留自己的色名。
-enum class ChartColor {
-    NODTA, CHBLK, CHGRD, CHRED, CHGRN, CHYLW, CHMGD, CHMGF, CHBRN, CHWHT, OUTLW,
-    LITRD, LITGN, LITYW, LANDA, LANDF, CSTLN, SNDG1, SNDG2, DEPSC, DEPCN,
-    DEPDW, DEPMD, DEPMS, DEPVS, DEPIT, UIBCK, UIBDR, UINFD, UINFO, UINFB, ISDNG, Count
-};
+using enc::ChartColor;
 
 // 每行是一个色名在 DAY_BRIGHT、DUSK、NIGHT 的 RGB，来自 OpenCPN 5.14.2 的 chartsymbols.xml。
 inline QColor chartColor(ColorScheme scheme, ChartColor token)

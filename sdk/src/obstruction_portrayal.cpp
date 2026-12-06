@@ -1,20 +1,21 @@
 // 简化点、普通边界查找表和 OBSTRN07 条件规则。水下岩礁与普通碍航物共用危险判定。
-#include "hazard_portrayal.h"
+#include "obstruction_portrayal.h"
 
-namespace enc::qt {
+namespace enc {
 
 // 直接查找行不调用 UDWHAZ。浮障、障碍地及系泊装置的图示保持自身优先级。
-std::optional<HazardStyle> obstructionLookup(const HazardRules& rules)
+std::optional<HazardStyle> obstructionLookup(const HazardRules& rules, bool symbolizedBoundaries)
 {
     if (rules.kind != HazardKind::Obstruction)
         return {};
     const bool line = rules.geometry == HazardGeometry::Line;
     HazardStyle style;
     style.boundaryWidth = 1;
-    style.boundaryStyle = Qt::DashLine;
+    style.boundaryStyle = StrokePattern::Dashes;
     style.useEdgeQuality = false;
     if (rules.category == 7 && !line) {
         style.glyph = HazardGlyph::FOULGND1;
+        style.symbolizedBoundary = symbolizedBoundaries && rules.geometry == HazardGeometry::Area;
         style.boundaryColor = ChartColor::CHGRD;
     } else if (rules.category == 9) {
         style.glyph = HazardGlyph::ACHARE02;
@@ -78,7 +79,7 @@ void selectObstruction(const HazardRules& rules, const DepthDisplaySettings& set
     style.showDepth = rules.depth.has_value() && !isolated;
     if (rules.geometry == HazardGeometry::Line) {
         style.lowAccuracy = false; // 线定位质量逐空间边表达。
-        style.boundaryStyle = !isolated && deep ? Qt::DashLine : Qt::DotLine;
+        style.boundaryStyle = !isolated && deep ? StrokePattern::Dashes : StrokePattern::Dots;
         return;
     }
     // 面的定位质量通过中心标记表达；OBSTRN07 C 另行选择各边界的简单线型。
@@ -88,17 +89,17 @@ void selectObstruction(const HazardRules& rules, const DepthDisplaySettings& set
         style.fill = ChartColor::DEPVS;
     } else if (rules.depth) {
         if (deep && rules.category != 6) {
-            style.boundaryStyle = Qt::DashLine;
+            style.boundaryStyle = StrokePattern::Dashes;
             style.boundaryColor = ChartColor::CHGRD;
         }
     } else if (rules.category != 6) {
         if (rules.waterLevel == 1 || rules.waterLevel == 2) {
             style.fill = ChartColor::CHBRN;
-            style.boundaryStyle = Qt::SolidLine;
+            style.boundaryStyle = StrokePattern::Solid;
             style.boundaryColor = ChartColor::CSTLN;
         } else if (rules.waterLevel == 4) {
             style.fill = ChartColor::DEPIT;
-            style.boundaryStyle = Qt::DashLine;
+            style.boundaryStyle = StrokePattern::Dashes;
             style.boundaryColor = ChartColor::CSTLN;
         } else {
             style.fill = ChartColor::DEPVS;
