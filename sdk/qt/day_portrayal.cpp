@@ -86,7 +86,8 @@ void DayPortrayal::drawLowAccuracy(QPainter& painter, const QPainterPath& shape,
     }
 }
 
-DayPortrayal::DayPortrayal(const DayChart& chart, double longitude) : objects_(chart.objects)
+DayPortrayal::DayPortrayal(const DayChart& chart, double longitude, OverlayProjection projection)
+    : objects_(chart.objects)
 {
     const auto unknown = std::numeric_limits<double>::quiet_NaN();
     for (const auto type : {DayObject::DepthArea, DayObject::LandArea, DayObject::DepthContour,
@@ -129,9 +130,9 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude) : objects_(c
             };
             const auto first = items_.size();
             for (const auto& area : feature.areas)
-                append(geo::projectPolygon(area));
+                append(geo::projectPolygon(area, projection));
             for (const auto& line : feature.lines)
-                append(geo::projectLine(line));
+                append(geo::projectLine(line, projection));
             if (type == DayObject::DepthContour && !areaLine && std::isfinite(depth)
                 && items_.size() > first)
                 contourLevels_.push_back(depth);
@@ -153,20 +154,20 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude) : objects_(c
             if (!(std::abs(point.depth) < 100000.0) || !std::isfinite(point.position.lon)
                 || !std::isfinite(point.position.lat))
                 continue;
-            const double x = longitude + std::remainder(point.position.lon - longitude, geo::period);
-            items_.push_back({{}, {x, -point.position.lat, 0, 0}, Style::Sounding, point.depth, unknown,
+            const auto anchor = geo::projectAnchor(point.position, longitude, projection);
+            items_.push_back({{}, QRectF(anchor, QSizeF(0, 0)), Style::Sounding, point.depth, unknown,
                               group.scaleMinimum, swept, unreliable, false, group.objectIndex});
         }
     }
     const auto firstNavigation = items_.size();
-    addNavigation(chart, longitude);
+    addNavigation(chart, longitude, projection);
     const auto firstHazard = items_.size();
-    addHazards(chart, longitude);
+    addHazards(chart, longitude, projection);
     const auto firstLookup = items_.size();
-    addLookups(chart, longitude);
-    scaleOverrides_ = compilationScaleAreas(chart, longitude);
+    addLookups(chart, longitude, projection);
+    scaleOverrides_ = compilationScaleAreas(chart, longitude, projection);
     for (const auto& edge : chart.seabedEdges) {
-        auto path = geo::alignTo(geo::projectLine(edge.points), longitude);
+        auto path = geo::alignTo(geo::projectLine(edge.points, projection), longitude);
         if (path.isEmpty()) continue;
         const QRectF bounds = path.boundingRect();
         Item item{std::move(path), bounds, Style::SeabedBoundary, edge.shallowLimit, edge.deepLimit};

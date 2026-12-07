@@ -1,6 +1,7 @@
 // 显示已发布图幅的真实接边、局部编图比例尺及过比例提示。
 #pragma once
 #include <enc/color_scheme.h>
+#include <enc/qt/overlay_projection.h>
 #include <QPainterPath>
 #include <QTransform>
 #include <vector>
@@ -11,7 +12,7 @@ namespace enc::qt {
 class DayPortrayal;
 using ScaleAreas = std::vector<std::pair<int,QPainterPath>>;
 // 将 M_CSCL 的 CSCALE 及地理范围保存在已解码的单元中。
-ScaleAreas compilationScaleAreas(const DayChart& chart, double longitude);
+ScaleAreas compilationScaleAreas(const DayChart& chart, double longitude, OverlayProjection projection);
 
 // mask 取本帧最终获得的面积，已对齐至视口的连续经度。
 struct CoverageSource {

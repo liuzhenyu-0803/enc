@@ -36,27 +36,27 @@ void drawFoulPattern(QPainter& painter, const QPainterPath& area, QRectF screen,
 }
 
 // 面锚点及边以同一经度副本投影，保留填充内环和掩蔽边的区别。
-void DayPortrayal::addHazards(const DayChart& chart, double longitude)
+void DayPortrayal::addHazards(const DayChart& chart, double longitude, OverlayProjection projection)
 {
     const auto add = [&](const UnderwaterHazard& hazard) {
         if (!std::isfinite(hazard.position.lon) || !std::isfinite(hazard.position.lat) ||
             hazard.objectIndex < 0 || static_cast<std::size_t>(hazard.objectIndex) >= objects_.size())
             return;
-        const double x = longitude + std::remainder(hazard.position.lon - longitude, geo::period);
-        CompiledHazard compiled{prepareHazard(hazard), {x, -hazard.position.lat}, {}};
+        const auto anchor = geo::projectAnchor(hazard.position, longitude, projection);
+        CompiledHazard compiled{prepareHazard(hazard), anchor, {}};
         Item item;
         item.style = Style::Hazard;
         item.objectIndex = hazard.objectIndex;
         item.scaleMinimum = hazard.scaleMinimum;
         item.symbolIndex = static_cast<int>(hazards_.size());
         for (const auto& area : hazard.areas)
-            item.path.addPath(geo::alignTo(geo::projectPolygon(area), x));
+            item.path.addPath(geo::alignTo(geo::projectPolygon(area, projection), anchor.x()));
         item.bounds = hazard.areas.empty() ? QRectF(compiled.anchor, QSizeF(0, 0)) : item.path.boundingRect();
         for (const auto& edge : hazard.edges) {
-            auto path = geo::projectLine(edge.points);
+            auto path = geo::projectLine(edge.points, projection);
             if (path.isEmpty())
                 continue;
-            path = geo::alignTo(std::move(path), x);
+            path = geo::alignTo(std::move(path), anchor.x());
             // 线的锚点可以远在视口外，索引仍须收纳水平、垂直及跨视口的每条边。
             if (compiled.rules.geometry == HazardGeometry::Line) {
                 const auto box = path.boundingRect();

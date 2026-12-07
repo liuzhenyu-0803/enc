@@ -77,7 +77,7 @@ bool visibleLine(const QPainterPath& path,const QRectF& view)
 }
 }
 
-ScaleAreas compilationScaleAreas(const DayChart& chart, double longitude)
+ScaleAreas compilationScaleAreas(const DayChart& chart, double longitude, OverlayProjection projection)
 {
     ScaleAreas areas;
     for (const auto& shape : chart.lookupFeatures) {
@@ -91,7 +91,7 @@ ScaleAreas compilationScaleAreas(const DayChart& chart, double longitude)
         if (parsed.ec != std::errc{} || parsed.ptr != scale.data()+scale.size() || denominator <= 0) continue;
         QPainterPath area;
         for (const auto& polygon : shape.areas)
-            area = area.united(geo::alignTo(geo::projectPolygon(polygon),longitude));
+            area = area.united(geo::alignTo(geo::projectPolygon(polygon, projection),longitude));
         if (!area.isEmpty()) areas.emplace_back(denominator,std::move(area));
     }
     return areas;

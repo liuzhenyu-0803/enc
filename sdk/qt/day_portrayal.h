@@ -5,6 +5,7 @@
 #include <enc/depth_display.h>
 #include <enc/depth_portrayal.h>
 #include <enc/qt/feature_hit.h>
+#include <enc/qt/overlay_projection.h>
 #include "nav_symbols.h"
 #include "hazard_portrayal.h"
 #include "lookup_engine.h"
@@ -24,7 +25,7 @@ namespace enc::qt {
 class DayPortrayal {
 public:
     // 编译与显示设置无关的几何和属性，以覆盖区域的经度为参照。
-    DayPortrayal(const DayChart& chart, double longitude);
+    DayPortrayal(const DayChart& chart, double longitude, OverlayProjection projection = OverlayProjection::Geographic);
     // 返回本单元确有几何的等深线中等于请求或紧邻其深侧的值。
     std::optional<double> effectiveSafetyContour(double requested) const;
     // 返回实际提交的候选图元数，含伸入视口的线宽、图案与日期线副本。
@@ -83,7 +84,7 @@ private:
         int primitive = 0, quality = 0;
         bool separateBoundary = false;
     };
-    void addLookups(const DayChart& chart, double longitude);
+    void addLookups(const DayChart& chart, double longitude, OverlayProjection projection);
     const LookupMode& lookupMode(const Item&, const DepthDisplaySettings&) const;
     QString lookupCommands(const Item&, const LookupMode&, const DepthDisplaySettings&) const;
     void drawLookup(QPainter&, const Item&, const QTransform&, const QRectF&, const QPainterPath& visibleScreen,
@@ -122,9 +123,9 @@ private:
                   const DepthDisplaySettings& settings, std::optional<double> selected, double dpi,
                   ColorScheme scheme, const QPainterPath& visibleScreen) const;
     // 编译可见航标及同位灯光、顶标的符号，再按显示优先级排列。
-    void addNavigation(const DayChart& chart, double longitude);
+    void addNavigation(const DayChart& chart, double longitude, OverlayProjection projection);
     // 预编译危险物几何和水域关系；用户设置变化时只需重新选择样式。
-    void addHazards(const DayChart& chart, double longitude);
+    void addHazards(const DayChart& chart, double longitude, OverlayProjection projection);
     // 以选中的符号外框、线与面边和当前条件下的 SCAMIN 精筛危险物候选。
     bool visibleHazard(const Item& item, int copy, const QTransform& projection, const QRectF& targetScreen,
                       const DepthDisplaySettings& settings, double displayScale, double dpi) const;

@@ -49,7 +49,7 @@ QString resolve(const LookupRule& rule, const FeatureInfo& feature, int primitiv
 }
 }
 
-void DayPortrayal::addLookups(const DayChart& chart, double longitude)
+void DayPortrayal::addLookups(const DayChart& chart, double longitude, OverlayProjection projection)
 {
     const auto& engine = lookupEngine();
     if (!engine.ready()) return;
@@ -60,7 +60,7 @@ void DayPortrayal::addLookups(const DayChart& chart, double longitude)
         data.primitive = src.primitive;
         data.quality = src.positionQuality;
         data.separateBoundary = src.separateBoundary;
-        data.anchor = {longitude + std::remainder(src.anchor.lon - longitude, geo::period), -src.anchor.lat};
+        data.anchor = geo::projectAnchor(src.anchor, longitude, projection);
         const auto compile = [&](bool alternate) {
             LookupMode mode;
             auto table = LookupTable::Lines;
@@ -109,15 +109,15 @@ void DayPortrayal::addLookups(const DayChart& chart, double longitude)
         item.symbolIndex = int(lookups_.size());
         const auto x = data.anchor.x();
         for (const auto& polygon : src.areas)
-            item.path.addPath(geo::alignTo(geo::projectPolygon(polygon), x));
+            item.path.addPath(geo::alignTo(geo::projectPolygon(polygon, projection), x));
         for (const auto& line : src.lines)
-            item.path.addPath(geo::alignTo(geo::projectLine(line), x));
+            item.path.addPath(geo::alignTo(geo::projectLine(line, projection), x));
         for (std::size_t i = 0; i < src.visibleEdges.size(); ++i) {
             const auto quality = i < src.visibleEdgeQualities.size() ? src.visibleEdgeQualities[i] : 0;
             const bool separate = quality >= 2 && quality <= 9 &&
                 (!data.normal.lowAccuracyLines.isEmpty() || !data.alternate.lowAccuracyLines.isEmpty());
             (separate ? data.lowAccuracyEdges : data.edges)
-                .addPath(geo::alignTo(geo::projectLine(src.visibleEdges[i]), x));
+                .addPath(geo::alignTo(geo::projectLine(src.visibleEdges[i], projection), x));
         }
         item.bounds = item.path.isEmpty() ? QRectF(data.anchor, QSizeF(0,0)) : item.path.boundingRect();
         lookups_.push_back(std::move(data));

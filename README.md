@@ -12,6 +12,8 @@ SDK 提供 S-57 读取库 `enc_sdk` 和 Qt 绘图控件库 `enc_qt`。打开海�
 .\build\Release\run-demo.cmd --scene overlay-wreck352
 ```
 
+在“参考场景”中选择“Web Mercator · 港图三点对照”，可核对沉船、灯浮标和安全等深线在墨卡托底图上的位置。也可用同一启动器传入 `--scene mercator-wreck352`。[控制点、操作与帧耗时](docs/verification/mercator-overlay.md)
+
 点击左侧单元可定位图幅。侧栏显示本帧使用的海图和缓存统计。取消勾选“显示海图”可在同一视口查看覆盖边界，“显示全部”返回全览。
 
 ## 在本机编译并运行

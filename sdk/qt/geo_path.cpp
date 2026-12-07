@@ -6,7 +6,25 @@
 
 namespace enc::qt::geo {
 
-QPainterPath projectLine(const Ring& points, bool closed)
+namespace {
+// 赤道为原点，南向为正。限制纬度以使墨卡托世界的纵坐标落在 [-180,180]。
+double projectedY(double latitude, OverlayProjection projection)
+{
+    if (projection == OverlayProjection::Geographic)
+        return -latitude;
+    constexpr double radiansPerDegree = 0.01745329251994329577;
+    constexpr double latitudeLimit = 85.05112877980659;
+    const double phi = std::clamp(latitude, -latitudeLimit, latitudeLimit) * radiansPerDegree;
+    return -std::asinh(std::tan(phi)) / radiansPerDegree;
+}
+}
+
+QPointF projectAnchor(const GeoPoint& point, double longitude, OverlayProjection projection)
+{
+    return {longitude + std::remainder(point.lon - longitude, period), projectedY(point.lat, projection)};
+}
+
+QPainterPath projectLine(const Ring& points, OverlayProjection projection, bool closed)
 {
     QPainterPath path;
     if (points.size() < (closed ? 3U : 2U))
@@ -16,10 +34,10 @@ QPainterPath projectLine(const Ring& points, bool closed)
         return std::abs(std::abs(p.lon) - 180.0) < 1e-9;
     });
     double x = points.front().lon;
-    path.moveTo(x, -points.front().lat);
+    path.moveTo(x, projectedY(points.front().lat, projection));
     for (std::size_t i = 1; i < points.size(); ++i) {
         x = worldSeam ? points[i].lon : x + std::remainder(points[i].lon - x, period);
-        path.lineTo(x, -points[i].lat);
+        path.lineTo(x, projectedY(points[i].lat, projection));
     }
     if (closed)
         path.closeSubpath();
@@ -33,28 +51,28 @@ QPainterPath alignTo(QPainterPath path, double longitude)
     return path;
 }
 
-QPainterPath projectPolygon(const Polygon& polygon)
+QPainterPath projectPolygon(const Polygon& polygon, OverlayProjection projection)
 {
-    QPainterPath path = projectLine(polygon.outer, true);
+    QPainterPath path = projectLine(polygon.outer, projection, true);
     const double reference = path.boundingRect().center().x();
     for (const auto& hole : polygon.holes)
-        path.addPath(alignTo(projectLine(hole, true), reference));
+        path.addPath(alignTo(projectLine(hole, projection, true), reference));
     return path;
 }
 
 // 无数据区可能在日期线的另一侧编码，要从各个相交副本扣除。
-QPainterPath coveragePath(const Cell& cell)
+QPainterPath coveragePath(const Cell& cell, OverlayProjection projection)
 {
     QPainterPath path;
     for (const auto& polygon : cell.coverage) {
-        QPainterPath part = projectPolygon(polygon);
+        QPainterPath part = projectPolygon(polygon, projection);
         if (path.isEmpty())
             path = part;
         else
             path = path.united(alignTo(part, path.boundingRect().center().x()));
     }
     for (const auto& excluded : cell.exclusions) {
-        const auto mask = alignTo(projectPolygon(excluded), path.boundingRect().center().x());
+        const auto mask = alignTo(projectPolygon(excluded, projection), path.boundingRect().center().x());
         for (int copy = -1; copy <= 1; ++copy) {
             const auto shifted = mask.translated(copy * period, 0);
             if (path.boundingRect().intersects(shifted.boundingRect()))

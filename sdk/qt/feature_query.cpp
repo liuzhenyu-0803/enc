@@ -15,12 +15,6 @@
 namespace enc::qt {
 namespace {
 
-// 返回点要素在连续经度坐标中的位置，保留原始经纬度作为同位要素的连接键。
-QPointF projectedAnchor(const GeoPoint& point, double longitude)
-{
-    return {longitude + std::remainder(point.lon - longitude, geo::period), -point.lat};
-}
-
 // 顶标或灯光可能偏离所属的海图位置。点击锚点仍可选择任何实际伸入可见覆盖的部分。
 bool hasVisibleSymbol(const NavSymbol& symbol, const QPointF& anchor, double dpi,
                       const QPainterPath& visibleScreen, const std::set<int>* groups = nullptr)
@@ -66,7 +60,7 @@ bool containsInk(const QImage& image)
 
 } // namespace
 
-void DayPortrayal::addNavigation(const DayChart& chart, double longitude)
+void DayPortrayal::addNavigation(const DayChart& chart, double longitude, OverlayProjection projection)
 {
     using Position = std::pair<double, double>;
     std::map<Position, std::map<QString,int>> textRows;
@@ -107,7 +101,7 @@ void DayPortrayal::addNavigation(const DayChart& chart, double longitude)
         item.objectIndex = point.objectIndex;
         item.scaleMinimum = point.scaleMinimum;
         item.symbolIndex = static_cast<int>(navSymbols_.size());
-        item.bounds = QRectF(projectedAnchor(point.position, longitude), QSizeF(0, 0));
+        item.bounds = QRectF(geo::projectAnchor(point.position, longitude, projection), QSizeF(0, 0));
         navSymbols_.push_back(std::move(symbol));
         items_.push_back(std::move(item));
     }

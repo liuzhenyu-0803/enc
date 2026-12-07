@@ -16,20 +16,28 @@ struct LocalFrame {
 };
 
 // 将宿主的连续经度规约到附近的世界，反复越过日期线后仍只查询本帧的副本。
-LocalFrame localFrame(const OverlayFrame& frame)
+LocalFrame localFrame(const OverlayFrame& frame, OverlayProjection space)
 {
     auto projection = frame.worldToScreen;
     const auto& screen = frame.screenRect;
+    const double worldWidth = space == OverlayProjection::WebMercator ? 1.0 : geo::period;
+    const double unitsPerDegree = worldWidth / geo::period;
     if (screen.width() < 1 || screen.height() < 1 || !std::isfinite(frame.scaleDenominator) ||
         frame.scaleDenominator <= 0 || projection.type() > QTransform::TxScale ||
-        projection.m11() < screen.width() / geo::maxViewportDegrees || projection.m22() <= 0 ||
-        projection.m11() > geo::maxPixelsPerDegree || projection.m22() > geo::maxPixelsPerDegree)
+        projection.m11() * unitsPerDegree < screen.width() / geo::maxViewportDegrees || projection.m22() <= 0 ||
+        projection.m11() * unitsPerDegree > geo::maxPixelsPerDegree ||
+        projection.m22() * unitsPerDegree > geo::maxPixelsPerDegree)
         return {};
-    const double periodPixels = geo::period * projection.m11();
+    const double periodPixels = worldWidth * projection.m11();
     const double offset = projection.dx() - screen.center().x();
     if (std::abs(offset) > periodPixels / 2) {
         const double dx = screen.center().x() + std::remainder(offset, periodPixels);
         projection = QTransform(projection.m11(), 0, 0, projection.m22(), dx, projection.dy());
+    }
+    // 单元索引用以赤道和本初子午线为原点的 360 宽度。每帧只组合一次归一化变换。
+    if (space == OverlayProjection::WebMercator) {
+        projection.translate(0.5, 0.5);
+        projection.scale(unitsPerDegree, unitsPerDegree);
     }
     bool invertible = false;
     const auto inverse = projection.inverted(&invertible);
@@ -58,9 +66,9 @@ QPainterPath visibleCoverage(const QPainterPath& coverage, const QRectF& view)
 }
 
 // 与自动接边的海图使用同一覆盖几何及参考经度，保留源要素身份和条件图示。
-ChartOverlay::ChartOverlay(const Cell& cell, const DayChart& chart)
-    : cellId_(cell.id), coverage_(geo::coveragePath(cell)),
-      portrayal_(std::make_unique<DayPortrayal>(chart, coverage_.boundingRect().center().x()))
+ChartOverlay::ChartOverlay(const Cell& cell, const DayChart& chart, OverlayProjection projection)
+    : projection_(projection), cellId_(cell.id), coverage_(geo::coveragePath(cell, projection)),
+      portrayal_(std::make_unique<DayPortrayal>(chart, coverage_.boundingRect().center().x(), projection))
 {
 }
 
@@ -72,7 +80,7 @@ void ChartOverlay::paint(QPainter& painter, const OverlayFrame& frame, const Dep
 {
     if (!painter.isActive())
         return;
-    const auto local = localFrame(frame);
+    const auto local = localFrame(frame, projection_);
     const auto mask = visibleCoverage(coverage_, local.view);
     if (mask.isEmpty())
         return;
@@ -92,7 +100,7 @@ std::vector<FeatureHit> ChartOverlay::featuresAt(const QPointF& screen, const Ov
 {
     if (!frame.screenRect.contains(screen) || !std::isfinite(logicalDpi) || logicalDpi <= 0)
         return {};
-    const auto local = localFrame(frame);
+    const auto local = localFrame(frame, projection_);
     const auto mask = visibleCoverage(coverage_, local.view);
     if (mask.isEmpty())
         return {};

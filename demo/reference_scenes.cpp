@@ -44,6 +44,7 @@ struct ReferenceScene {
 };
 
 constexpr ReferenceScene scenes[] = {
+    {"mercator-wreck352", "Web Mercator · 港图三点对照", harbor, wreck352, 12000, false},
     {"overlay-wreck352", "底图叠加 · 沉船 #352", harbor, wreck352, 12000, false},
     {"buoy12", "12 号红色灯浮标", harbor, {-76.5773056, 39.2145106}, 12000, false},
     {"safety-contour", "15.2 米安全等深线", harbor, {-76.5757471, 39.2224300}, 12000, true},
@@ -155,9 +156,13 @@ bool MainWindow::replayReferenceScene(const QString& id, bool locateSample)
                                  .arg(QLatin1String(expected.id)).arg(found.edition).arg(found.update).arg(missing));
         return false;
     }
-    if (id == QLatin1String("overlay-wreck352")) {
+    if (id == QLatin1String("overlay-wreck352") || id == QLatin1String("mercator-wreck352")) {
+        const auto projection = id == QLatin1String("mercator-wreck352") ? enc::qt::OverlayProjection::WebMercator
+                                                                        : enc::qt::OverlayProjection::Geographic;
+        if (overlayScene_ && overlayScene_->projection() != projection)
+            delete overlayScene_.data();
         if (!overlayScene_)
-            overlayScene_ = new OverlayScene(found, scene->center, scene->scale, workers_, this);
+            overlayScene_ = new OverlayScene(found, scene->center, scene->scale, projection, workers_, this);
         overlayScene_->resetView();
         overlayScene_->show();
         overlayScene_->raise();

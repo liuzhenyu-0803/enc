@@ -42,7 +42,8 @@ target_link_libraries(enc_qt PUBLIC enc_sdk Qt5::Widgets PRIVATE GDAL::GDAL)
 target_compile_definitions(enc_qt PRIVATE ENC_S52_DEFAULT_DATA_DIR="${ENC_S52_DATA_DIR}")
 
 add_library(enc_ui STATIC demo/main_window.cpp demo/viewport_charts.cpp demo/depth_controls.cpp
-    demo/feature_inspector.cpp demo/reference_scenes.cpp demo/display_controls.cpp demo/overlay_scene.cpp)
+    demo/feature_inspector.cpp demo/reference_scenes.cpp demo/display_controls.cpp demo/overlay_scene.cpp
+    demo/overlay_basemap.cpp)
 target_include_directories(enc_ui PUBLIC demo)
 target_link_libraries(enc_ui PUBLIC enc_qt PRIVATE Qt5::Concurrent)
 
@@ -74,6 +75,9 @@ if(BUILD_TESTING)
     add_executable(wreck_scene_probe tools/wreck_scene_probe.cpp)
     target_link_libraries(wreck_scene_probe PRIVATE enc_qt)
     target_compile_definitions(wreck_scene_probe PRIVATE ENC_GPU_PROBE)
+    # 在同一个 PC 栅格窗口交替测量等经纬度和 Web Mercator 叠加的完整绘制帧。
+    add_executable(mercator_route_probe tools/mercator_route_probe.cpp)
+    target_link_libraries(mercator_route_probe PRIVATE enc_qt)
     # 通过 Demo 实窗重放跨图幅路线，工作集与帧计时需独占实机测量。
     add_executable(viewport_route_probe tools/viewport_route_probe.cpp)
     target_link_libraries(viewport_route_probe PRIVATE enc_ui)
@@ -98,7 +102,7 @@ if(BUILD_TESTING)
     set(enc_test_suites coverage day_chart update_chain update_ui catalog_index chart_cache chart_quilt viewport_ui
         viewport_edge viewport_residency viewport_transition
         depth_reader depth_portrayal depth_ui nav_reader nav_portrayal nav_symbols nav_ui
-        reference_scene chart_overlay overlay_scene s52_reference wreck_reader wreck_reference wreck_portrayal
+        reference_scene chart_overlay overlay_scene mercator_overlay s52_reference wreck_reader wreck_reference wreck_portrayal
         obstruction_reader obstruction_portrayal obstruction_reference traffic_reference seabed_reference lookup_engine lookup_atlas display_reference)
     foreach(suite IN LISTS enc_test_suites)
         add_executable(${suite}_test tests/${suite}_test.cpp)
@@ -108,6 +112,7 @@ if(BUILD_TESTING)
     endforeach()
     # 正式参考图由本地提供；直接通过 OGR 核对源记录与 SDK 实际可查询的画面。
     target_link_libraries(s52_reference_test PRIVATE GDAL::GDAL)
+    target_link_libraries(mercator_overlay_test PRIVATE GDAL::GDAL)
     target_link_libraries(seabed_reference_test PRIVATE GDAL::GDAL)
     target_compile_definitions(lookup_engine_test PRIVATE ENC_S52_DEFAULT_DATA_DIR="${ENC_S52_DATA_DIR}")
     target_compile_definitions(lookup_atlas_test PRIVATE ENC_S52_TEST_DATA_DIR="${ENC_S52_DATA_DIR}")
@@ -116,7 +121,7 @@ if(BUILD_TESTING)
         target_compile_definitions(${suite}_test PRIVATE ENC_S64_DEFAULT_DIR="${CMAKE_CURRENT_BINARY_DIR}/iho-s64")
     endforeach()
     foreach(suite IN ITEMS update_chain update_ui catalog_index chart_cache depth_reader depth_ui nav_reader nav_ui
-            reference_scene chart_overlay overlay_scene s52_reference wreck_reader wreck_reference seabed_reference display_reference)
+            reference_scene chart_overlay overlay_scene mercator_overlay s52_reference wreck_reader wreck_reference seabed_reference display_reference)
         target_compile_definitions(${suite}_test PRIVATE
             ENC_UPDATE_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures/ENC_ROOT/US5BALBA")
     endforeach()
