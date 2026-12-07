@@ -42,4 +42,26 @@ QPainterPath projectPolygon(const Polygon& polygon)
     return path;
 }
 
+// 无数据区可能在日期线的另一侧编码，要从各个相交副本扣除。
+QPainterPath coveragePath(const Cell& cell)
+{
+    QPainterPath path;
+    for (const auto& polygon : cell.coverage) {
+        QPainterPath part = projectPolygon(polygon);
+        if (path.isEmpty())
+            path = part;
+        else
+            path = path.united(alignTo(part, path.boundingRect().center().x()));
+    }
+    for (const auto& excluded : cell.exclusions) {
+        const auto mask = alignTo(projectPolygon(excluded), path.boundingRect().center().x());
+        for (int copy = -1; copy <= 1; ++copy) {
+            const auto shifted = mask.translated(copy * period, 0);
+            if (path.boundingRect().intersects(shifted.boundingRect()))
+                path = path.subtracted(shifted);
+        }
+    }
+    return path;
+}
+
 } // namespace enc::qt::geo

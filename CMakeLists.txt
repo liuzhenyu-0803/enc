@@ -30,7 +30,7 @@ target_link_libraries(enc_sdk PRIVATE GDAL::GDAL)
 
 # 可复用的 Qt 视口适配层与无 Qt 依赖的目录读取分别提供。
 add_library(enc_qt STATIC sdk/qt/map_view.cpp sdk/qt/gpu_map_canvas.cpp sdk/qt/gpu_text.cpp sdk/qt/geo_path.cpp sdk/qt/chart_quilt.cpp
-    sdk/qt/chart_cache.cpp sdk/qt/viewport_charts.cpp
+    sdk/qt/chart_cache.cpp sdk/qt/viewport_charts.cpp sdk/qt/chart_overlay.cpp
     sdk/qt/day_portrayal.cpp sdk/qt/depth_symbols.cpp sdk/qt/nav_symbols.cpp sdk/qt/nav_lights.cpp sdk/qt/nav_text.cpp
     sdk/qt/feature_query.cpp sdk/qt/hazard_items.cpp sdk/qt/hazard_symbols.cpp
     sdk/qt/wreck_portrayal.cpp
@@ -42,7 +42,7 @@ target_link_libraries(enc_qt PUBLIC enc_sdk Qt5::Widgets PRIVATE GDAL::GDAL)
 target_compile_definitions(enc_qt PRIVATE ENC_S52_DEFAULT_DATA_DIR="${ENC_S52_DATA_DIR}")
 
 add_library(enc_ui STATIC demo/main_window.cpp demo/viewport_charts.cpp demo/depth_controls.cpp
-    demo/feature_inspector.cpp demo/reference_scenes.cpp demo/display_controls.cpp)
+    demo/feature_inspector.cpp demo/reference_scenes.cpp demo/display_controls.cpp demo/overlay_scene.cpp)
 target_include_directories(enc_ui PUBLIC demo)
 target_link_libraries(enc_ui PUBLIC enc_qt PRIVATE Qt5::Concurrent)
 
@@ -98,7 +98,7 @@ if(BUILD_TESTING)
     set(enc_test_suites coverage day_chart update_chain update_ui catalog_index chart_cache chart_quilt viewport_ui
         viewport_edge viewport_residency viewport_transition
         depth_reader depth_portrayal depth_ui nav_reader nav_portrayal nav_symbols nav_ui
-        reference_scene s52_reference wreck_reader wreck_reference wreck_portrayal
+        reference_scene chart_overlay overlay_scene s52_reference wreck_reader wreck_reference wreck_portrayal
         obstruction_reader obstruction_portrayal obstruction_reference traffic_reference seabed_reference lookup_engine lookup_atlas display_reference)
     foreach(suite IN LISTS enc_test_suites)
         add_executable(${suite}_test tests/${suite}_test.cpp)
@@ -116,7 +116,7 @@ if(BUILD_TESTING)
         target_compile_definitions(${suite}_test PRIVATE ENC_S64_DEFAULT_DIR="${CMAKE_CURRENT_BINARY_DIR}/iho-s64")
     endforeach()
     foreach(suite IN ITEMS update_chain update_ui catalog_index chart_cache depth_reader depth_ui nav_reader nav_ui
-            reference_scene s52_reference wreck_reader wreck_reference seabed_reference display_reference)
+            reference_scene chart_overlay overlay_scene s52_reference wreck_reader wreck_reference seabed_reference display_reference)
         target_compile_definitions(${suite}_test PRIVATE
             ENC_UPDATE_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures/ENC_ROOT/US5BALBA")
     endforeach()

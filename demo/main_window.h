@@ -5,6 +5,7 @@
 
 #include <QElapsedTimer>
 #include <QMainWindow>
+#include <QPointer>
 #include <QThreadPool>
 #include <atomic>
 #include <memory>
@@ -21,6 +22,7 @@ class QCheckBox;
 class QDoubleSpinBox;
 class QTabWidget;
 class FeatureInspector;
+class OverlayScene;
 namespace enc::qt { class MapView; class ChartCache; class ChartQuilt; struct ChartCacheStats; }
 
 // 每次打开目录对应一个可取消的任务；界面仅接收最新一次的结果。
@@ -32,6 +34,8 @@ public:
     void openDirectory(const QString& directory, const QString& scene = {});
     // 命令行与工具栏使用同一组场景标识。
     static QStringList referenceSceneIds();
+    // 可从命令行或菜单定位场景；未指定目录时可查找构建内的样本。
+    bool replayReferenceScene(const QString& id, bool locateSample = false);
 
 private:
     void showCatalog(std::shared_ptr<enc::Catalog> catalog, std::shared_ptr<const enc::qt::ChartQuilt> quilt,
@@ -48,7 +52,6 @@ private:
     void addReferenceScenes(QToolBar* bar);
     // 从工具栏按独立开关选择图示表、显示类别和文字组。
     void addDisplayControls(QToolBar* bar);
-    bool replayReferenceScene(const QString& id, bool locateSample = false);
     // 切换视口或目录后撤下原点击位置的属性。
     void clearFeaturePick();
     void showCacheStats(double scale, const enc::qt::ChartCacheStats& stats);
@@ -76,6 +79,7 @@ private:
     QString currentDirectory_;
     QString pendingScene_;
     bool pendingSceneFromMenu_ = false;
+    QPointer<OverlayScene> overlayScene_;
     QString selectedCellId_;
     std::shared_ptr<enc::Catalog> catalog_;
     std::shared_ptr<const enc::qt::ChartQuilt> quilt_;

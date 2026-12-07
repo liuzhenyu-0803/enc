@@ -1,5 +1,6 @@
 // 在 NOAA 交换集和 IHO S-64 测试单元中重放参考场景，菜单和命令行共用定位与绘制路径。
 #include "main_window.h"
+#include "overlay_scene.h"
 #include <enc/qt/map_view.h>
 
 #include <QAction>
@@ -30,6 +31,7 @@ constexpr ReferenceCell harbor{"US5BALBA", 6, 3, "fixtures/ENC_ROOT/US5BALBA"};
 constexpr ReferenceCell base{"AA5DBASE", 1, 0, "iho-s64/Base/ENC_ROOT"};
 constexpr ReferenceCell standard{"AA5STNDR", 1, 0, "iho-s64/Standard/ENC_ROOT"};
 constexpr ReferenceCell other{"AA5OTHER", 1, 0, "iho-s64/Other/ENC_ROOT"};
+constexpr enc::GeoPoint wreck352{-76.5779364, 39.2159234};
 
 // 真实海图以源要素坐标为中心；IHO 测试页定位至各自的参考视口。
 struct ReferenceScene {
@@ -42,9 +44,10 @@ struct ReferenceScene {
 };
 
 constexpr ReferenceScene scenes[] = {
+    {"overlay-wreck352", "底图叠加 · 沉船 #352", harbor, wreck352, 12000, false},
     {"buoy12", "12 号红色灯浮标", harbor, {-76.5773056, 39.2145106}, 12000, false},
     {"safety-contour", "15.2 米安全等深线", harbor, {-76.5757471, 39.2224300}, 12000, true},
-    {"wreck352", "3.1 米沉船（WRECKS #352）", harbor, {-76.5779364, 39.2159234}, 12000, true},
+    {"wreck352", "3.1 米沉船（WRECKS #352）", harbor, wreck352, 12000, true},
     {"wreck112", "上露沉船（S-64 #112）", base, {9.8542193, 10.0117818}, 12000, false},
     {"wreck113", "10 米水下沉船（S-64 #113）", base, {9.8469977, 10.0054839}, 12000, false},
     {"wreck77", "面状沉船（S-64 #77）", base, {9.8662, 10.0132}, 18000, false},
@@ -151,6 +154,15 @@ bool MainWindow::replayReferenceScene(const QString& id, bool locateSample)
         statusBar()->showMessage(tr("当前 %1 为第 %2 版、更新 %3。%4")
                                  .arg(QLatin1String(expected.id)).arg(found.edition).arg(found.update).arg(missing));
         return false;
+    }
+    if (id == QLatin1String("overlay-wreck352")) {
+        if (!overlayScene_)
+            overlayScene_ = new OverlayScene(found, scene->center, scene->scale, workers_, this);
+        overlayScene_->resetView();
+        overlayScene_->show();
+        overlayScene_->raise();
+        overlayScene_->activateWindow();
+        return true;
     }
     sidebar_->setCurrentIndex(0);
     selectCell(index, false);

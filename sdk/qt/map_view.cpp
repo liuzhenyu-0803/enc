@@ -19,7 +19,6 @@
 
 namespace {
 using enc::qt::geo::period;
-constexpr double maxZoom = 10000000.0;
 
 // 根据中心纬度和逻辑像素密度换算水平比例尺，读写相机共用同一项地面距离。
 double scaleAtOnePixelPerDegree(double latitude, int dpi)
@@ -279,7 +278,7 @@ void MapView::setView(const GeoPoint& center, double scaleDenominator)
         return;
     center_ = {std::remainder(center.lon, period), -center.lat};
     pixelsPerDegree_ = std::clamp(scaleAtOnePixelPerDegree(center.lat, logicalDpiX()) / scaleDenominator,
-                                  width() / (2.0 * period), maxZoom);
+                                  width() / geo::maxViewportDegrees, geo::maxPixelsPerDegree);
     autoFit_ = false;
     fitIndex_ = -1;
     scheduleFrame();
@@ -315,7 +314,7 @@ void MapView::fitBounds(const QRectF& bounds)
         return;
     autoFit_ = true;
     center_ = bounds.center();
-    pixelsPerDegree_ = std::min(maxZoom, 0.9 * std::min(width() / bounds.width(),
+    pixelsPerDegree_ = std::min(geo::maxPixelsPerDegree, 0.9 * std::min(width() / bounds.width(),
                                                         height() / bounds.height()));
     scheduleFrame();
     emit viewportChanged();
@@ -582,7 +581,7 @@ void MapView::wheelEvent(QWheelEvent* event)
     const QPointF anchor = mapTransform().inverted().map(screen);
     autoFit_ = false;
     pixelsPerDegree_ = std::clamp(pixelsPerDegree_ * std::pow(1.35, steps),
-                                  width() / (2.0 * period), maxZoom);
+                                  width() / geo::maxViewportDegrees, geo::maxPixelsPerDegree);
     center_ = anchor - (screen - QPointF(width() * 0.5, height() * 0.5)) / pixelsPerDegree_;
     center_.setX(std::remainder(center_.x(), period));
     center_.setY(std::clamp(center_.y(), -90.0, 90.0));

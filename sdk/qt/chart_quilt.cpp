@@ -9,31 +9,7 @@
 
 namespace enc::qt {
 namespace {
-using geo::alignTo;
-using geo::projectPolygon;
 using geo::period;
-
-// 合并有效覆盖多边形，再扣除与之相交的无数据区及其跨日界线副本。
-QPainterPath coveragePath(const enc::Cell& cell)
-{
-    QPainterPath path;
-    for (const auto& polygon : cell.coverage) {
-        QPainterPath part = projectPolygon(polygon);
-        if (path.isEmpty())
-            path = part;
-        else
-            path = path.united(alignTo(part, path.boundingRect().center().x()));
-    }
-    for (const auto& excluded : cell.exclusions) {
-        const auto mask = alignTo(projectPolygon(excluded), path.boundingRect().center().x());
-        for (int copy = -1; copy <= 1; ++copy) {
-            const auto shifted = mask.translated(copy * period, 0);
-            if (path.boundingRect().intersects(shifted.boundingRect()))
-                path = path.subtracted(shifted);
-        }
-    }
-    return path;
-}
 
 // 在经度圆上寻找最长空隙，截取它的补集作目录视野，避免跨日界线时缩到全球。
 QRectF catalogBounds(const std::vector<QPainterPath>& paths)
@@ -99,7 +75,7 @@ ChartQuilt::ChartQuilt(const Catalog& catalog)
 {
     for (const auto& cell : catalog.cells) {
         entries_.push_back({cell.id, cell.scale, cell.usage});
-        paths_.push_back(coveragePath(cell));
+        paths_.push_back(geo::coveragePath(cell));
     }
     bounds_ = catalogBounds(paths_);
     overviewOrder_.resize(paths_.size());

@@ -1,6 +1,7 @@
 // 目录扫描在工作线程串行执行；用户点选与绘图只接触已发布的覆盖摘要。
 #include "main_window.h"
 #include "feature_inspector.h"
+#include "overlay_scene.h"
 #include <enc/qt/chart_cache.h>
 #include <enc/qt/chart_quilt.h>
 #include <enc/qt/map_view.h>
@@ -174,6 +175,7 @@ void MainWindow::clearFeaturePick()
 // 关闭时让扫描尽快退出，等待工作线程释放 GDAL 资源。
 MainWindow::~MainWindow()
 {
+    delete overlayScene_.data();
     if (cancellation_)
         cancellation_->store(true);
     if (dayCancellation_)
@@ -184,6 +186,10 @@ MainWindow::~MainWindow()
 // 同目录刷新按单元标识恢复选择。扫描期间移除旧版图层、摘要和错误。
 void MainWindow::openDirectory(const QString& path, const QString& scene)
 {
+    if (overlayScene_) {
+        overlayScene_->close();
+        overlayScene_.clear();
+    }
     pendingScene_ = scene;
     pendingSceneFromMenu_ = false;
     statusBar()->clearMessage();
@@ -276,7 +282,7 @@ void MainWindow::showCatalog(std::shared_ptr<enc::Catalog> catalog,
     if (!pendingScene_.isEmpty()) {
         const auto scene = pendingScene_;
         pendingScene_.clear();
-        if (replayReferenceScene(scene, pendingSceneFromMenu_))
+        if (replayReferenceScene(scene, pendingSceneFromMenu_) && !overlayScene_)
             return;
     }
     if (!catalog_->cells.empty())

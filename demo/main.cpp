@@ -20,11 +20,13 @@ int main(int argc, char** argv)
     parser.process(app);
     const auto directory = parser.positionalArguments();
     const auto scene = parser.value(sceneOption);
-    if (parser.isSet(sceneOption) && (directory.isEmpty() || !scenes.contains(scene)))
+    if (parser.isSet(sceneOption) && !scenes.contains(scene))
         parser.showHelp(2);
     MainWindow window;
     window.show();
     if (!directory.isEmpty())
         window.openDirectory(QDir(directory.first()).absolutePath(), scene);
+    else if (!scene.isEmpty())
+        window.replayReferenceScene(scene, true);
     return app.exec();
 }
