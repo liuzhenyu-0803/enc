@@ -28,6 +28,9 @@ struct ReferenceCell {
 };
 
 constexpr ReferenceCell harbor{"US5BALBA", 6, 3, "fixtures/ENC_ROOT/US5BALBA"};
+constexpr ReferenceCell eastHarbor{"US5BALBB", 15, 12, "fixtures/US5BALBB/ENC_ROOT/US5BALBB"};
+constexpr ReferenceCell coast{"US3MD1AA", 1, 0, "fixtures/US3MD1AA/ENC_ROOT/US3MD1AA"};
+constexpr ReferenceCell quiltSamples[]{harbor, eastHarbor, coast};
 constexpr ReferenceCell base{"AA5DBASE", 1, 0, "iho-s64/Base/ENC_ROOT"};
 constexpr ReferenceCell standard{"AA5STNDR", 1, 0, "iho-s64/Standard/ENC_ROOT"};
 constexpr ReferenceCell other{"AA5OTHER", 1, 0, "iho-s64/Other/ENC_ROOT"};
@@ -44,6 +47,7 @@ struct ReferenceScene {
 };
 
 constexpr ReferenceScene scenes[] = {
+    {"mercator-quilt", "Web Mercator · 多图幅海图叠加", harbor, {-76.575, 39.222}, 120000, false},
     {"mercator-wreck352", "Web Mercator · 港图三点对照", harbor, wreck352, 12000, false},
     {"overlay-wreck352", "底图叠加 · 沉船 #352", harbor, wreck352, 12000, false},
     {"buoy12", "12 号红色灯浮标", harbor, {-76.5773056, 39.2145106}, 12000, false},
@@ -70,13 +74,16 @@ constexpr ReferenceScene scenes[] = {
 };
 
 // 同时支持单配置和多配置构建。只有在已备好相应单元时，菜单才可直接打开该样本。
-QString exampleDirectory(const ReferenceCell& cell)
+QString exampleDirectory(const ReferenceCell& cell, bool quilt)
 {
     const QDir executable(QCoreApplication::applicationDirPath());
     for (const auto& build : {executable, QDir(executable.filePath(".."))}) {
-        const QDir directory(build.filePath(QString::fromLatin1(cell.directory)));
-        if (QFileInfo(directory.filePath(QString::fromLatin1(cell.id) + ".000")).isFile())
-            return directory.absolutePath();
+        const auto hasBase = [&build](const ReferenceCell& sample) {
+            const QDir dir(build.filePath(QString::fromLatin1(sample.directory)));
+            return QFileInfo(dir.filePath(QString::fromLatin1(sample.id) + ".000")).isFile();
+        };
+        if (hasBase(cell) && (!quilt || (hasBase(eastHarbor) && hasBase(coast))))
+            return QDir(build.filePath(quilt ? QStringLiteral("fixtures") : QString::fromLatin1(cell.directory))).absolutePath();
     }
     return {};
 }
@@ -137,38 +144,49 @@ bool MainWindow::replayReferenceScene(const QString& id, bool locateSample)
         return false;
     }
     const auto& expected = scene->cell;
-    const auto missing = tr("请打开 %1 第 %2 版、更新 %3 所在目录（构建目录下 %4）。")
+    const bool quilt = id == QLatin1String("mercator-quilt");
+    const auto missing = quilt ? tr("请打开同时包含西港 US5BALBA、东港 US5BALBB 和沿岸 US3MD1AA 的目录（构建目录下 fixtures）。")
+                         : tr("请打开 %1 第 %2 版、更新 %3 所在目录（构建目录下 %4）。")
                          .arg(QLatin1String(expected.id)).arg(expected.edition).arg(expected.update)
                          .arg(QLatin1String(expected.directory));
     const int index = referenceCellIndex(catalog_.get(), expected.id);
-    if (index < 0) {
-        const auto directory = locateSample ? exampleDirectory(expected) : QString();
-        if (!directory.isEmpty()) {
-            openDirectory(directory, id);
-            return true;
+    const auto* samples = quilt ? quiltSamples : &expected;
+    const auto count = quilt ? std::size(quiltSamples) : 1;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& sample = samples[i];
+        const int cellIndex = i == 0 ? index : referenceCellIndex(catalog_.get(), sample.id);
+        if (cellIndex < 0) {
+            const auto directory = locateSample ? exampleDirectory(expected, quilt) : QString();
+            if (!directory.isEmpty()) {
+                openDirectory(directory, id);
+                return true;
+            }
+            statusBar()->showMessage(missing);
+            return false;
         }
-        statusBar()->showMessage(missing);
-        return false;
+        const auto& cell = catalog_->cells[cellIndex];
+        if (cell.edition != sample.edition || cell.update != sample.update) {
+            statusBar()->showMessage(tr("当前 %1 为第 %2 版、更新 %3；参考场景需要第 %4 版、更新 %5。")
+                .arg(QLatin1String(sample.id)).arg(cell.edition).arg(cell.update).arg(sample.edition).arg(sample.update));
+            return false;
+        }
     }
-    const auto& found = catalog_->cells[index];
-    if (found.edition != expected.edition || found.update != expected.update) {
-        statusBar()->showMessage(tr("当前 %1 为第 %2 版、更新 %3。%4")
-                                 .arg(QLatin1String(expected.id)).arg(found.edition).arg(found.update).arg(missing));
-        return false;
-    }
-    if (id == QLatin1String("overlay-wreck352") || id == QLatin1String("mercator-wreck352")) {
-        const auto projection = id == QLatin1String("mercator-wreck352") ? enc::qt::OverlayProjection::WebMercator
-                                                                        : enc::qt::OverlayProjection::Geographic;
-        if (overlayScene_ && overlayScene_->projection() != projection)
+    if (quilt || id == QLatin1String("overlay-wreck352") || id == QLatin1String("mercator-wreck352")) {
+        const auto projection = id == QLatin1String("overlay-wreck352") ? enc::qt::OverlayProjection::Geographic
+                                                                        : enc::qt::OverlayProjection::WebMercator;
+        if (overlayScene_ && (!overlayScene_->isVisible() || overlayScene_->projection() != projection || overlayScene_->isQuilt() != quilt))
             delete overlayScene_.data();
-        if (!overlayScene_)
-            overlayScene_ = new OverlayScene(found, scene->center, scene->scale, projection, workers_, this);
+        if (!overlayScene_) {
+            overlayScene_ = quilt ? new OverlayScene(catalog_, scene->center, scene->scale, overlayWorkers_, this)
+                                  : new OverlayScene(catalog_->cells[index], scene->center, scene->scale, projection, workers_, this);
+        }
         overlayScene_->resetView();
         overlayScene_->show();
         overlayScene_->raise();
         overlayScene_->activateWindow();
         return true;
     }
+    delete overlayScene_.data();
     sidebar_->setCurrentIndex(0);
     selectCell(index, false);
     // 恢复详图时由最后的相机定位统一请求一帧，避免短暂提交旧相机的请求。

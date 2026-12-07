@@ -1,0 +1,199 @@
+// 宿主独立管理相机，只在视图发生变化时请求新的多图幅帧。
+#include "overlay_canvas.h"
+#include "quilt_scene_layer.h"
+
+#include <QApplication>
+#include <QLabel>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QWheelEvent>
+#include <algorithm>
+#include <cmath>
+
+// 显示参数沿用沉船场景的设置，独立测深和可选地名默认收起。
+OverlayCanvas::OverlayCanvas(OverlayBasemap basemap, double scale, QLabel* hit, QWidget* parent)
+    : QWidget(parent), basemap_(std::move(basemap)), initialScale_(scale), hit_(hit)
+{
+    setObjectName("overlayCanvas");
+    setMinimumSize(340, 240);
+    setCursor(Qt::OpenHandCursor);
+    settings_.safetyContour = settings_.safetyDepth = 10;
+    settings_.showSoundings = false;
+    settings_.textGroups.clear();
+    resetCamera();
+}
+
+// 单幅场景的画布只持有不可变的已编译海图。
+OverlayCanvas::OverlayCanvas(std::shared_ptr<const enc::qt::ChartOverlay> overlay, enc::GeoPoint anchor, double scale,
+                             enc::qt::OverlayProjection projection, QLabel* hit, QWidget* parent)
+    : OverlayCanvas(OverlayBasemap(projection, anchor), scale, hit, parent)
+{
+    overlay_ = std::move(overlay);
+}
+
+// 多幅场景的请求和结果只属于本画布，离开后不可发布到新窗口。
+OverlayCanvas::OverlayCanvas(std::shared_ptr<const enc::Catalog> catalog, enc::GeoPoint anchor, double scale, QThreadPool& workers,
+                             QLabel* hit, QLabel* status, QWidget* parent)
+    : OverlayCanvas(OverlayBasemap(enc::qt::OverlayProjection::WebMercator, anchor, true), scale, hit, parent)
+{
+    quilt_ = new QuiltSceneLayer(std::move(catalog), workers, status, this);
+}
+
+// 关闭图层同时取消挂起的海图请求及点选。
+void OverlayCanvas::setLayerVisible(bool visible)
+{
+    layerVisible_ = visible;
+    if (quilt_ && !visible)
+        quilt_->clear();
+    changed();
+}
+
+// 用户可以从任意位置恢复指定的参考比例尺和中心。
+void OverlayCanvas::resetCamera(double scale)
+{
+    if (scale > 0)
+        initialScale_ = scale;
+    atInitialView_ = true;
+    center_ = basemap_.initialCenter();
+    pixelsPerUnit_ = basemap_.initialZoom(plotRect(), initialScale_, logicalDpiX());
+    changed();
+}
+
+// 使用窗口完成布局后的实际尺寸发起首帧请求。
+void OverlayCanvas::showEvent(QShowEvent*)
+{
+    changed();
+}
+
+// 重新布局后按实际可绘面积复位控制点，用户手动操作后保留缩放。
+void OverlayCanvas::resizeEvent(QResizeEvent*)
+{
+    if (atInitialView_)
+        resetCamera();
+    else
+        changed();
+}
+
+// 先绘制宿主底图，再调用 SDK 在可绘区域合成透明海图。
+void OverlayCanvas::paintEvent(QPaintEvent*)
+{
+    const auto view = frame();
+    QPainter painter(this);
+    basemap_.paint(painter, rect(), view);
+    if (layerVisible_) {
+        if (quilt_)
+            quilt_->paint(painter, view, settings_);
+        else
+            overlay_->paint(painter, view, settings_);
+    }
+}
+
+// 记录按下时的相机和手势原点，用于稳定的拖动。
+void OverlayCanvas::mousePressEvent(QMouseEvent* event)
+{
+    if (event->button() != Qt::LeftButton)
+        return;
+    press_ = event->localPos();
+    pressCenter_ = center_;
+    dragging_ = false;
+    setCursor(Qt::ClosedHandCursor);
+}
+
+// 小于桌面拖动阈值的轻微抖动仍按点击处理。
+void OverlayCanvas::mouseMoveEvent(QMouseEvent* event)
+{
+    if (event->buttons() & Qt::LeftButton)
+        dragTo(event->localPos());
+}
+
+// 点选和绘制读取同一份帧，拼图的每条结果附有源单元标识。
+void OverlayCanvas::mouseReleaseEvent(QMouseEvent* event)
+{
+    if (event->button() != Qt::LeftButton)
+        return;
+    setCursor(Qt::OpenHandCursor);
+    const auto screen = event->localPos();
+    dragTo(screen);
+    if (dragging_ || !layerVisible_)
+        return;
+    picked_ = screen;
+    showPick(screen);
+}
+
+// 对当前发布的图层查询与点击位置对应的源单元和记录。
+void OverlayCanvas::showPick(const QPointF& screen)
+{
+    const auto view = frame();
+    const auto hits = quilt_ ? quilt_->featuresAt(screen, view, logicalDpiX(), settings_)
+                             : overlay_->featuresAt(screen, view, logicalDpiX(), settings_);
+    QStringList records;
+    for (const auto& hit : hits) {
+        auto record = QStringLiteral("%1 #%2").arg(QString::fromStdString(hit.feature.objectClass)).arg(hit.feature.recordId);
+        if (quilt_)
+            record.prepend(QString::fromStdString(hit.cellId) + QStringLiteral(" · "));
+        records << record;
+    }
+    hit_->setText(records.isEmpty() ? tr("此处未命中海图要素") : records.join(QStringLiteral("  ·  ")));
+}
+
+// 用户可以在后台选图期间点击已画出的缓冲区域，新帧到达后用最新归属更新记录。
+void OverlayCanvas::quiltFramePublished()
+{
+    if (picked_)
+        showPick(*picked_);
+    update();
+}
+
+// 鼠标下的地理位置在滚轮缩放前后保持不动。
+void OverlayCanvas::wheelEvent(QWheelEvent* event)
+{
+    const double steps = event->pixelDelta().y() ? event->pixelDelta().y() / 80. : event->angleDelta().y() / 120.;
+    if (steps == 0)
+        return;
+    const auto screen = event->position();
+    const auto fixed = frame().worldToScreen.inverted().map(screen);
+    const double perUnit = 360. / basemap_.period();
+    pixelsPerUnit_ = std::clamp(pixelsPerUnit_ * std::pow(1.35, steps),
+                                std::max(20., plotRect().width() / 720.) * perUnit, 10000000. * perUnit);
+    moveCenter(fixed - (screen - QRectF(rect()).center()) / pixelsPerUnit_);
+    event->accept();
+}
+
+// 经纬网标签和控制点刻度位于海图绘制区外。
+QRectF OverlayCanvas::plotRect() const { return QRectF(rect()).adjusted(24, 24, -24, -24); }
+
+// 取当前画布逻辑像素的变换与实际比例尺。
+enc::qt::OverlayFrame OverlayCanvas::frame() const
+{
+    const QPointF origin = QRectF(rect()).center() - center_ * pixelsPerUnit_;
+    QTransform transform(pixelsPerUnit_, 0, 0, pixelsPerUnit_, origin.x(), origin.y());
+    return {transform, plotRect(), basemap_.scaleAt(center_.y(), logicalDpiX()) / pixelsPerUnit_};
+}
+
+// 图层或相机变化时原点选作废；普通重绘不触发后台请求。
+void OverlayCanvas::changed()
+{
+    picked_.reset();
+    hit_->clear();
+    if (quilt_ && layerVisible_ && isVisible())
+        quilt_->request(frame());
+    update();
+}
+
+// 按住左键平移可在松开时补上系统合并掉的最后一次移动。
+void OverlayCanvas::dragTo(const QPointF& screen)
+{
+    const auto delta = screen - press_;
+    if (!dragging_ && delta.manhattanLength() < QApplication::startDragDistance())
+        return;
+    dragging_ = true;
+    moveCenter(pressCenter_ - delta / pixelsPerUnit_);
+}
+
+// 限制纬度范围，并让经度沿国际日期线连续回绕。
+void OverlayCanvas::moveCenter(const QPointF& center)
+{
+    atInitialView_ = false;
+    center_ = basemap_.boundedCenter(center);
+    changed();
+}

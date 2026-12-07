@@ -41,13 +41,19 @@ void drawControl(QPainter& painter, const QRectF& plot, const QPointF& p, const 
 }
 }
 
-OverlayBasemap::OverlayBasemap(OverlayProjection projection, enc::GeoPoint wreck)
-    : projection_(projection)
+OverlayBasemap::OverlayBasemap(OverlayProjection projection, enc::GeoPoint anchor, bool quilt)
+    : projection_(projection), fitControls_(projection == OverlayProjection::WebMercator && !quilt)
 {
-    controls_.push_back({worldPoint(wreck.lon, wreck.lat), QColor("#ad2949")});
-    if (projection_ == OverlayProjection::WebMercator) {
-        controls_.push_back({worldPoint(-76.5773056, 39.2145106), QColor("#08754a")});
-        controls_.push_back({worldPoint(-76.5753935, 39.2203875), QColor("#6546ab")});
+    if (quilt) {
+        controls_.push_back({worldPoint(-76.576, 39.222), QColor("#ad2949")});
+        controls_.push_back({worldPoint(-76.574, 39.222), QColor("#08754a")});
+        controls_.push_back({worldPoint(-76.575, 39.227), QColor("#6546ab")});
+    } else {
+        controls_.push_back({worldPoint(anchor.lon, anchor.lat), QColor("#ad2949")});
+        if (fitControls_) {
+            controls_.push_back({worldPoint(-76.5773056, 39.2145106), QColor("#08754a")});
+            controls_.push_back({worldPoint(-76.5753935, 39.2203875), QColor("#6546ab")});
+        }
     }
     auto low = controls_.front().world, high = low;
     for (const auto& control : controls_) {
@@ -55,6 +61,7 @@ OverlayBasemap::OverlayBasemap(OverlayProjection projection, enc::GeoPoint wreck
         high = {std::max(high.x(), control.world.x()), std::max(high.y(), control.world.y())};
     }
     controlsBounds_ = {low, high};
+    initialCenter_ = quilt ? worldPoint(anchor.lon, anchor.lat) : controlsBounds_.center();
 }
 
 double OverlayBasemap::period() const
@@ -98,7 +105,7 @@ double OverlayBasemap::scaleAt(double worldY, int dpi) const
 double OverlayBasemap::initialZoom(const QRectF& plot, double scaleDenominator, int dpi) const
 {
     const double requested = scaleAt(initialCenter().y(), dpi) / scaleDenominator;
-    if (projection_ == OverlayProjection::Geographic)
+    if (!fitControls_)
         return requested;
     return std::min({requested, (plot.width() - 60.) / controlsBounds_.width(),
                      (plot.height() - 60.) / controlsBounds_.height()});

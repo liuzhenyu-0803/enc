@@ -45,6 +45,7 @@ ViewportCharts readViewportCharts(const Catalog& catalog, const ChartQuilt& quil
         }
         result.prefetch = std::move(plan.prefetch);
         result.stats = cache.stats();
+        result.viewport = viewport;
         return result;
     }
     return {};

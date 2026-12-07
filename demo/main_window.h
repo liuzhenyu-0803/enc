@@ -88,6 +88,7 @@ private:
     std::shared_ptr<std::atomic_bool> dayCancellation_;
     bool drawing_ = false;
     QThreadPool workers_;
+    QThreadPool overlayWorkers_;
     QElapsedTimer elapsed_;
     bool awaitingFrame_ = false;
     std::size_t residentAfterScan_ = 0;

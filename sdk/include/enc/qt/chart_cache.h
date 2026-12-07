@@ -2,6 +2,7 @@
 #pragma once
 
 #include <enc/catalog.h>
+#include <enc/qt/overlay_projection.h>
 #include <memory>
 
 namespace enc::qt {
@@ -24,8 +25,10 @@ struct ChartCacheStats {
 // 每个实例由一个后台队列串行调用；已经交给视口的画面可跨线程继续绘制。
 class ChartCache {
 public:
-    // 缓存已编译单元，显式传入字节预算可在小内存设备上限制驻留。
-    explicit ChartCache(std::size_t budgetBytes = 64U * 1024U * 1024U);
+    static constexpr std::size_t defaultBudgetBytes = 64U * 1024U * 1024U;
+    // 一个缓存内的路径共用固定投影，显式传入字节预算可限制驻留。
+    explicit ChartCache(std::size_t budgetBytes = defaultBudgetBytes,
+                        OverlayProjection projection = OverlayProjection::Geographic);
     // 释放缓存持有的共享引用。
     ~ChartCache();
     // 加载可见单元。超出单元缓存预算时仍可用于本帧，释放帧后即回收。
@@ -42,6 +45,7 @@ public:
 private:
     struct Storage;
     std::unique_ptr<Storage> storage_;
+    OverlayProjection projection_;
     // 共用同一解码流程；区分可见请求的淘汰策略与预读的剩余空间限制。
     ChartLoad fetch(const Cell& cell, double referenceLongitude,
                     const std::function<bool()>& cancelled, bool speculative);

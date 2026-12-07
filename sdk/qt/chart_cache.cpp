@@ -119,7 +119,8 @@ struct ChartCache::Storage {
     }
 };
 
-ChartCache::ChartCache(std::size_t budgetBytes) : storage_(std::make_unique<Storage>())
+ChartCache::ChartCache(std::size_t budgetBytes, OverlayProjection projection)
+    : storage_(std::make_unique<Storage>()), projection_(projection)
 {
     storage_->stats.budgetBytes = budgetBytes;
 }
@@ -210,7 +211,7 @@ ChartLoad ChartCache::fetch(const Cell& cell, double referenceLongitude,
             return {};
         if (!decoded.error.empty())
             return {{}, std::move(decoded.error), 0};
-        portrayal = std::make_shared<DayPortrayal>(decoded, referenceLongitude);
+        portrayal = std::make_shared<DayPortrayal>(decoded, referenceLongitude, projection_);
     } // 原始解码几何在发布或编译下一个单元前释放。
     if (cancelled && cancelled())
         return {};

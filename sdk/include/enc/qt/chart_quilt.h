@@ -1,6 +1,7 @@
 // SDK 的海图接边规划：视口、有效覆盖与日间绘制共用连续经度及向南的 y 轴。
 #pragma once
 
+#include <enc/qt/overlay_projection.h>
 #include <QPainterPath>
 #include <functional>
 #include <limits>
@@ -59,8 +60,8 @@ struct QuiltLayer {
 // 与一次目录发布相对应的只读覆盖数据，可在后台构造和选择，传给视口直接显示。
 class ChartQuilt {
 public:
-    // 合并每个单元的有效覆盖，扣除内环和所有显式无数据区。
-    explicit ChartQuilt(const Catalog& catalog);
+    // 按给定投影合并每个单元的有效覆盖，扣除内环和所有显式无数据区。
+    explicit ChartQuilt(const Catalog& catalog, OverlayProjection projection = OverlayProjection::Geographic);
     // 以视口和显示比例尺分配不重叠的覆盖；读取失败的单元可排除并由其他图幅补面。
     QuiltPlan plan(const QuiltViewport& viewport, const std::vector<int>& unavailable = {},
                    const std::function<bool()>& cancelled = {}) const;
@@ -84,6 +85,7 @@ private:
         int usage;
     };
     std::vector<Entry> entries_;
+    OverlayProjection projection_;
     std::vector<QPainterPath> paths_;
     std::vector<int> overviewOrder_;
     QRectF bounds_;

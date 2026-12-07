@@ -2,21 +2,14 @@
 #include <enc/qt/chart_overlay.h>
 #include "day_portrayal.h"
 #include "geo_path.h"
+#include "overlay_frame_p.h"
 
 #include <QPainter>
 #include <cmath>
 
 namespace enc::qt {
-namespace {
-
-// 内部渲染的局部世界副本及与之严格配套的屏幕变换。
-struct LocalFrame {
-    QTransform projection;
-    QRectF view;
-};
-
 // 将宿主的连续经度规约到附近的世界，反复越过日期线后仍只查询本帧的副本。
-LocalFrame localFrame(const OverlayFrame& frame, OverlayProjection space)
+detail::LocalFrame detail::localFrame(const OverlayFrame& frame, OverlayProjection space)
 {
     auto projection = frame.worldToScreen;
     const auto& screen = frame.screenRect;
@@ -48,6 +41,7 @@ LocalFrame localFrame(const OverlayFrame& frame, OverlayProjection space)
     return {projection, view};
 }
 
+namespace {
 // 只拼入本帧相交的世界副本；普通视口直接共享原路径，避免逐帧重做覆盖面的布尔运算。
 QPainterPath visibleCoverage(const QPainterPath& coverage, const QRectF& view)
 {
@@ -80,7 +74,7 @@ void ChartOverlay::paint(QPainter& painter, const OverlayFrame& frame, const Dep
 {
     if (!painter.isActive())
         return;
-    const auto local = localFrame(frame, projection_);
+    const auto local = detail::localFrame(frame, projection_);
     const auto mask = visibleCoverage(coverage_, local.view);
     if (mask.isEmpty())
         return;
@@ -100,7 +94,7 @@ std::vector<FeatureHit> ChartOverlay::featuresAt(const QPointF& screen, const Ov
 {
     if (!frame.screenRect.contains(screen) || !std::isfinite(logicalDpi) || logicalDpi <= 0)
         return {};
-    const auto local = localFrame(frame, projection_);
+    const auto local = detail::localFrame(frame, projection_);
     const auto mask = visibleCoverage(coverage_, local.view);
     if (mask.isEmpty())
         return {};

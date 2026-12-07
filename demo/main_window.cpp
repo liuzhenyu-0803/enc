@@ -44,6 +44,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     setWindowTitle(tr("海图单元浏览器"));
     resize(1100, 720);
     workers_.setMaxThreadCount(1);
+    // 拼图参考窗口与主地图有独立的串行队列；换场景时旧任务仍可安全收尾。
+    overlayWorkers_.setMaxThreadCount(1);
     chartCache_ = std::make_shared<enc::qt::ChartCache>();
 
     auto* bar = addToolBar(tr("海图"));
@@ -181,15 +183,13 @@ MainWindow::~MainWindow()
     if (dayCancellation_)
         dayCancellation_->store(true);
     workers_.waitForDone();
+    overlayWorkers_.waitForDone();
 }
 
 // 同目录刷新按单元标识恢复选择。扫描期间移除旧版图层、摘要和错误。
 void MainWindow::openDirectory(const QString& path, const QString& scene)
 {
-    if (overlayScene_) {
-        overlayScene_->close();
-        overlayScene_.clear();
-    }
+    delete overlayScene_.data();
     pendingScene_ = scene;
     pendingSceneFromMenu_ = false;
     statusBar()->clearMessage();

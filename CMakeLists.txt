@@ -30,7 +30,7 @@ target_link_libraries(enc_sdk PRIVATE GDAL::GDAL)
 
 # 可复用的 Qt 视口适配层与无 Qt 依赖的目录读取分别提供。
 add_library(enc_qt STATIC sdk/qt/map_view.cpp sdk/qt/gpu_map_canvas.cpp sdk/qt/gpu_text.cpp sdk/qt/geo_path.cpp sdk/qt/chart_quilt.cpp
-    sdk/qt/chart_cache.cpp sdk/qt/viewport_charts.cpp sdk/qt/chart_overlay.cpp
+    sdk/qt/chart_cache.cpp sdk/qt/viewport_charts.cpp sdk/qt/chart_overlay.cpp sdk/qt/quilt_overlay.cpp
     sdk/qt/day_portrayal.cpp sdk/qt/depth_symbols.cpp sdk/qt/nav_symbols.cpp sdk/qt/nav_lights.cpp sdk/qt/nav_text.cpp
     sdk/qt/feature_query.cpp sdk/qt/hazard_items.cpp sdk/qt/hazard_symbols.cpp
     sdk/qt/wreck_portrayal.cpp
@@ -43,7 +43,7 @@ target_compile_definitions(enc_qt PRIVATE ENC_S52_DEFAULT_DATA_DIR="${ENC_S52_DA
 
 add_library(enc_ui STATIC demo/main_window.cpp demo/viewport_charts.cpp demo/depth_controls.cpp
     demo/feature_inspector.cpp demo/reference_scenes.cpp demo/display_controls.cpp demo/overlay_scene.cpp
-    demo/overlay_basemap.cpp)
+    demo/overlay_basemap.cpp demo/overlay_canvas.cpp demo/quilt_scene_layer.cpp)
 target_include_directories(enc_ui PUBLIC demo)
 target_link_libraries(enc_ui PUBLIC enc_qt PRIVATE Qt5::Concurrent)
 
@@ -78,6 +78,8 @@ if(BUILD_TESTING)
     # 在同一个 PC 栅格窗口交替测量等经纬度和 Web Mercator 叠加的完整绘制帧。
     add_executable(mercator_route_probe tools/mercator_route_probe.cpp)
     target_link_libraries(mercator_route_probe PRIVATE enc_qt)
+    add_executable(mercator_quilt_probe tools/mercator_quilt_probe.cpp)
+    target_link_libraries(mercator_quilt_probe PRIVATE enc_ui)
     # 通过 Demo 实窗重放跨图幅路线，工作集与帧计时需独占实机测量。
     add_executable(viewport_route_probe tools/viewport_route_probe.cpp)
     target_link_libraries(viewport_route_probe PRIVATE enc_ui)
@@ -102,7 +104,7 @@ if(BUILD_TESTING)
     set(enc_test_suites coverage day_chart update_chain update_ui catalog_index chart_cache chart_quilt viewport_ui
         viewport_edge viewport_residency viewport_transition
         depth_reader depth_portrayal depth_ui nav_reader nav_portrayal nav_symbols nav_ui
-        reference_scene chart_overlay overlay_scene mercator_overlay s52_reference wreck_reader wreck_reference wreck_portrayal
+        reference_scene chart_overlay overlay_scene mercator_overlay mercator_quilt s52_reference wreck_reader wreck_reference wreck_portrayal
         obstruction_reader obstruction_portrayal obstruction_reference traffic_reference seabed_reference lookup_engine lookup_atlas display_reference)
     foreach(suite IN LISTS enc_test_suites)
         add_executable(${suite}_test tests/${suite}_test.cpp)
@@ -125,7 +127,7 @@ if(BUILD_TESTING)
         target_compile_definitions(${suite}_test PRIVATE
             ENC_UPDATE_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures/ENC_ROOT/US5BALBA")
     endforeach()
-    foreach(suite IN ITEMS viewport_ui viewport_residency depth_reader nav_reader chart_quilt)
+    foreach(suite IN ITEMS viewport_ui viewport_residency depth_reader nav_reader chart_quilt mercator_quilt)
         target_compile_definitions(${suite}_test PRIVATE ENC_QUILT_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures")
     endforeach()
     # 逐条用独立构造的属性输入核对 SDK 选中的 RCID。仅构建测试时查找 Python。

@@ -15,7 +15,7 @@ using geo::period;
 QRectF catalogBounds(const std::vector<QPainterPath>& paths)
 {
     std::vector<std::pair<double, double>> spans;
-    double north = 90, south = -90;
+    double north = std::numeric_limits<double>::infinity(), south = -north;
     for (const auto& path : paths) {
         const QRectF box = path.boundingRect();
         if (box.isEmpty())
@@ -71,11 +71,11 @@ QPainterPath availableCoverage(const QPainterPath& coverage, const QPainterPath&
 
 } // namespace
 
-ChartQuilt::ChartQuilt(const Catalog& catalog)
+ChartQuilt::ChartQuilt(const Catalog& catalog, OverlayProjection projection) : projection_(projection)
 {
     for (const auto& cell : catalog.cells) {
         entries_.push_back({cell.id, cell.scale, cell.usage});
-        paths_.push_back(geo::coveragePath(cell));
+        paths_.push_back(geo::coveragePath(cell, projection));
     }
     bounds_ = catalogBounds(paths_);
     overviewOrder_.resize(paths_.size());
@@ -96,9 +96,15 @@ QuiltPlan ChartQuilt::plan(const QuiltViewport& viewport, const std::vector<int>
     QuiltPlan plan;
     if (viewport.bounds.isEmpty() || !std::isfinite(viewport.scale) || viewport.scale <= 0)
         return plan;
-    const double ppd = viewport.pixelsPerDegree > 0 ? viewport.pixelsPerDegree :
-        111319.49 * std::cos(std::clamp(viewport.bounds.center().y(), -89.0, 89.0) *
-                             0.0174532925199433) * 96.0 / (0.0254 * viewport.scale);
+    double ppd = viewport.pixelsPerDegree;
+    if (ppd <= 0) {
+        constexpr double radiansPerDegree = 0.0174532925199433;
+        const double y = viewport.bounds.center().y();
+        const double cosLatitude = projection_ == OverlayProjection::WebMercator
+            ? 1.0 / std::cosh(y * radiansPerDegree)
+            : std::cos(std::clamp(y, -89.0, 89.0) * radiansPerDegree);
+        ppd = 111319.49 * cosLatitude * 96.0 / (0.0254 * viewport.scale);
+    }
     const auto eligible = [&](int index) { return viewport.scale <= 2.0 * entries_[index].scale; };
     const double dx = viewport.bounds.width() / 8;
     const double dy = viewport.bounds.height() / 8;

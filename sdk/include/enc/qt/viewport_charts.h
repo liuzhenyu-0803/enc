@@ -13,6 +13,8 @@ struct ViewportCharts {
     std::vector<std::string> errors;
     std::vector<int> prefetch;
     ChartCacheStats stats{};
+    // 掩膜所在的连续世界坐标范围，供相机跨世界平移后对齐同一批已发布图层。
+    QuiltViewport viewport;
 };
 
 // 在同一后台线程复用缓存。失败区域允许重新分配给覆盖它的其他单元。
