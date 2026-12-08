@@ -1,5 +1,6 @@
 // 将水下危险物编译进同一空间索引，按当前安全设置绘制轮廓、水深和条件符号。
 #include "day_portrayal.h"
+#include "../src/senc_coordinates.h"
 #include "depth_symbols.h"
 #include "geo_path.h"
 #include "gl_area_pattern.h"
@@ -99,7 +100,8 @@ void DayPortrayal::addHazards(const DayChart& chart, double longitude, OverlayPr
         if (!std::isfinite(hazard.position.lon) || !std::isfinite(hazard.position.lat) ||
             hazard.objectIndex < 0 || static_cast<std::size_t>(hazard.objectIndex) >= objects_.size())
             return;
-        const auto anchor = geo::projectAnchor(hazard.position, longitude, projection);
+        const auto center=hazard.sourceExtent ? senc::hazardCenter(*hazard.sourceExtent,hazard.geometry) : hazard.position;
+        const auto anchor=sencLines_ ? sencLines_->projectPoint(center) : geo::projectAnchor(center,longitude,projection);
         CompiledHazard compiled{prepareHazard(hazard), anchor, {}};
         Item item;
         item.style = Style::Hazard;
@@ -154,7 +156,7 @@ bool DayPortrayal::visibleHazard(const Item& item, int copy, const QTransform& p
     }
     const auto markBounds = [](HazardGlyph glyph) {
         const auto* bitmap = hazardBitmap(glyph, ColorScheme::Day);
-        return bitmap ? bitmap->bounds96 : hazardSymbol(glyph).bounds;
+        return bitmap ? bitmap->bounds96 : QRectF{};
     };
     auto mark = markBounds(style.glyph);
     if (style.showWreckLabel && (settings.textGroups.count(-1) || settings.textGroups.count(21)))
@@ -227,7 +229,7 @@ void DayPortrayal::drawHazard(QPainter& painter, const Item& item, const QTransf
         }
     }
     drawHazardMark(painter, hazard.rules, style, transform.map(hazard.anchor), dpi, settings.safetyDepth, scheme,
-                   &settings.textGroups);
+                   &settings.textGroups, hazard.rules.geometry==HazardGeometry::Area ? transform.mapRect(item.bounds) : QRectF{});
 }
 
 } // namespace enc::qt

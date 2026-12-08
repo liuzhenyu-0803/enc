@@ -46,7 +46,7 @@ private slots:
         auto rules = prepareHazard(rock);
         QCOMPARE(rules.dangerDepth, 4.);
         auto style = hazardStyle(rules, {10, 10});
-        QCOMPARE(style.glyph, HazardGlyph::ISODGR01);
+        QCOMPARE(style.glyph, HazardGlyph::ISODGR51);
         QVERIFY(style.ignoreScaleMinimum && !style.showDepth);
         style = hazardStyle(rules, {11, 10});
         QCOMPARE(style.glyph, HazardGlyph::UWTROC03);
@@ -114,7 +114,7 @@ private slots:
         QVERIFY(style.lowAccuracy && !style.fill);
         obstruction.waters.push_back({"DRGARE", 17, 11., 20., true});
         style = hazardStyle(prepareHazard(obstruction), {11, 10});
-        QCOMPARE(style.glyph, HazardGlyph::ISODGR01);
+        QCOMPARE(style.glyph, HazardGlyph::ISODGR51);
         QCOMPARE(style.boundaryStyle, StrokePattern::Dots);
         QVERIFY(style.fill == ChartColor::DEPVS && style.foulPattern && !style.showDepth);
     }
@@ -170,7 +170,7 @@ private slots:
             {HazardGlyph::DANGER52,"DANGER52"}, {HazardGlyph::DANGER53,"QUESMRK1"},
             {HazardGlyph::WRECKS01,"WRECKS01"}, {HazardGlyph::WRECKS04,"WRECKS04"},
             {HazardGlyph::WRECKS05,"WRECKS05"}, {HazardGlyph::WRECKS07,"WRECKS07"},
-            {HazardGlyph::ISODGR01,"ISODGR01"}, {HazardGlyph::FOULGND1,"FOULGND1"},
+            {HazardGlyph::ISODGR01,"ISODGR01"}, {HazardGlyph::ISODGR51,"ISODGR51"}, {HazardGlyph::FOULGND1,"FOULGND1"},
             {HazardGlyph::ACHARE02,"ACHARE02"}, {HazardGlyph::OBSTRN01,"OBSTRN01"},
             {HazardGlyph::OBSTRN03,"OBSTRN03"}, {HazardGlyph::OBSTRN11,"OBSTRN11"},
             {HazardGlyph::UWTROC03,"UWTROC03"}, {HazardGlyph::UWTROC04,"UWTROC04"},
@@ -184,13 +184,12 @@ private slots:
                 QCOMPARE(bitmap->bounds96.size(),QSizeF(bitmap->image.size()));
             }
             QVERIFY(!hazardBitmap(HazardGlyph::None,scheme));
-            QVERIFY(!hazardBitmap(HazardGlyph::FLTHAZ02,scheme));
+            const auto* missing=hazardBitmap(HazardGlyph::FLTHAZ02,scheme);
+            QVERIFY(missing); QCOMPARE(missing->image,lookupEngine().symbolBitmap("QUESMRK1",scheme));
         }
         QCOMPARE(hazardBitmap(HazardGlyph::OBSTRN01,ColorScheme::Day)->bounds96,QRectF(-6,-6,13,13));
         QCOMPARE(hazardBitmap(HazardGlyph::LOWACC01,ColorScheme::Day)->bounds96,QRectF(-36,-39,34,37));
         QCOMPARE(hazardBitmapBounds(QRectF(-36,-39,34,37),120.,1.5),QRectF(-67./1.5,-73./1.5,63./1.5,69./1.5));
-        const auto& floating=hazardSymbol(HazardGlyph::FLTHAZ02);
-        QVERIFY(!floating.parts.empty());
         QCOMPARE(hazardBitmap(HazardGlyph::ISODGR01,ColorScheme::Day)->image.pixelColor(10,10).alpha(),0);
     }
 

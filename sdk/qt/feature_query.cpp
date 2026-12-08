@@ -332,9 +332,6 @@ std::vector<FeatureHit> DayPortrayal::hitTest(const QPointF& screen, const QTran
                     const auto style = hazardStyle(hazard.rules, settings);
                     if (const auto* bitmap = hazardBitmap(style.glyph, ColorScheme::Day))
                         matched = bitmapInClip(*bitmap, anchor, dpi, ratio, visibleScreen);
-                    else
-                        matched = style.glyph != HazardGlyph::None &&
-                                  hasVisibleSymbol(hazardSymbol(style.glyph), anchor, dpi, visibleScreen);
                 }
             }
             // 重放同一绘制命令到点击小窗，得到虚线间隙、实际字形、定位质量图案和裁剪后的墨迹。

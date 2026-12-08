@@ -1,5 +1,6 @@
 // 按 SNDFRM02 的米制码位独立绘制数字。所有点共用字形，不依赖系统字体。
 #include "depth_symbols.h"
+#include <enc/hazard_portrayal.h>
 #include "chart_palette.h"
 #include "lookup_graphics.h"
 
@@ -158,47 +159,10 @@ QVector<const WreckSoundingGlyph*> wreckSoundingGlyphs(double depth, double safe
                                                        bool unreliable, ColorScheme scheme)
 {
     QVector<const WreckSoundingGlyph*> result;
-    if (!std::isfinite(depth) || !std::isfinite(safetyDepth)) return result;
-
-    // SNDFRM02 以米值偏移 0.01 消除源数据舍入误差，随后选择深浅色、确定码位。
-    if (depth > 40000.) depth = 99999.;
-    if (depth < -1000.) depth = 0.;
-    depth += depth > 0. ? 0.01 : -0.01;
-    const auto prefix = depth <= safetyDepth ? QStringLiteral("SOUNDS") : QStringLiteral("SOUNDG");
     const auto& glyphs = soundingAlphabet(scheme);
-    const auto append = [&](const QString& suffix) {
-        // 上游 StringToRules 取 SY 参数的前八个字符查图，极端负水深会产生额外一位。
-        const auto it = glyphs.constFind(prefix + suffix.left(2));
+    for (const auto& name : soundingSymbolNames(depth,safetyDepth,swept,unreliable)) {
+        const auto it = glyphs.constFind(QString::fromStdString(name));
         if (it != glyphs.cend()) result.append(&it.value());
-    };
-    if (swept) append(QStringLiteral("B1"));
-    if (unreliable) append(QStringLiteral("C2"));
-
-    const double magnitude = std::abs(depth);
-    const int whole = int(magnitude);
-    const int tenth = int((magnitude - whole) * 10.);
-    const auto digit = [&](int slot, int value) {
-        append(QString::number(slot) + QString::number(value));
-    };
-    if (magnitude < 10. || (magnitude < 31. && magnitude != whole)) {
-        if (whole >= 10) digit(2, whole / 10);
-        digit(1, whole % 10);
-        if (tenth > 0) digit(5, tenth);
-        if (depth < 0.) append(QStringLiteral("A1"));
-    } else if (magnitude < 100.) {
-        digit(depth < 0. ? 2 : 1, whole / 10);
-        digit(depth < 0. ? 1 : 0, whole % 10);
-        if (depth < 0.) append(QStringLiteral("A1"));
-    } else if (depth < 1000.) {
-        digit(2, whole / 100);
-        digit(1, whole / 10 % 10);
-        digit(0, whole % 10);
-    } else {
-        if (whole >= 10000) digit(3, whole / 10000);
-        digit(2, whole / 1000 % 10);
-        digit(1, whole / 100 % 10);
-        digit(0, whole / 10 % 10);
-        digit(4, whole % 10);
     }
     return result;
 }

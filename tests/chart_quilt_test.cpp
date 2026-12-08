@@ -92,7 +92,7 @@ private slots:
         const QRect coarse(10,10,80,80), fine(110,10,80,80);
         const auto threshold = frame(12000,12000,0);
         QVERIFY(threshold.copy(coarse) != white);
-        // 图示附册的重复宽 9 mm，在 96 DPI 上为 34.02 逻辑像素。
+        // 固定版 OVERSC01 源框纳入 pivot 后宽 8 mm，在 96 DPI 上为 30.24 逻辑像素。
         std::vector<int> stripes;
         bool previous = false;
         for (int x=1;x<98;++x) {
@@ -102,7 +102,7 @@ private slots:
             previous = painted;
         }
         QVERIFY(stripes.size() >= 2);
-        QVERIFY(std::abs(stripes.back() - stripes[stripes.size()-2] - 34) <= 1);
+        QVERIFY(std::abs(stripes.back() - stripes[stripes.size()-2] - 30) <= 1);
         QCOMPARE(frame(12001,12000,0).copy(coarse),white);
         QCOMPARE(frame(3000,24000,0).copy(coarse),white);
         QCOMPARE(frame(3000,12000,1).copy(fine),white);

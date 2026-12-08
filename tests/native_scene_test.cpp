@@ -7,6 +7,8 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QElapsedTimer>
+#include <QDoubleSpinBox>
+#include <QDir>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QOpenGLContext>
@@ -397,6 +399,89 @@ private slots:
         QTRY_VERIFY2_WITH_TIMEOUT(hasSeaAndLand(gl->grabFramebuffer()),qPrintable(status->text()),5000);
         QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, center);
         QVERIFY2(hit->text().contains("DEPARE #373"), qPrintable(hit->text()));
+    }
+
+    // 实图独立改变两项航海员设置，核对危险物符号、10 米标深及点选。
+    void s64SafetyWindow()
+    {
+        const auto root=qEnvironmentVariable("ENC_S64_DISPLAY_DIR");
+        if (root.isEmpty()) QSKIP("Set ENC_S64_DISPLAY_DIR to the S-64 display dataset.");
+        const auto charts=QDir(root).filePath("Base/ENC_ROOT");
+        QVERIFY(QFileInfo::exists(charts+"/AA5DBASE.000"));
+        MainWindow window;
+        window.show();
+        window.openDirectory(charts,"native-gl-s64-hazards");
+        QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QOpenGLWidget*>("nativeGlCanvas"),20000);
+        auto* gl=window.findChild<QOpenGLWidget*>("nativeGlCanvas");
+        auto* canvas=window.findChild<QWidget*>("overlayCanvas");
+        auto* contour=window.findChild<QDoubleSpinBox*>("hazardContour");
+        auto* depth=window.findChild<QDoubleSpinBox*>("hazardDepth");
+        auto* status=window.findChild<QLabel*>("nativeFrameStatus");
+        auto* hit=window.findChild<QLabel*>("overlayHit");
+        QVERIFY(canvas && contour && depth && status && hit);
+        QTRY_VERIFY_WITH_TIMEOUT(status->property("ready").toBool() || !status->property("error").toString().isEmpty(),15000);
+        if (!gl->isValid() && QGuiApplication::platformName()=="offscreen" && !qEnvironmentVariableIsSet("ENC_EXPECT_GL_API"))
+            QSKIP("The Qt platform cannot create a GL widget.");
+        QVERIFY2(status->property("ready").toBool(),qPrintable(status->text()));
+        const auto original=gl->grabFramebuffer();
+        QVERIFY(!original.isNull());
+        contour->setValue(5);
+        QTRY_VERIFY_WITH_TIMEOUT(gl->grabFramebuffer()!=original,5000);
+        const auto fiveTen=gl->grabFramebuffer();
+        depth->setValue(11);
+        QTRY_VERIFY_WITH_TIMEOUT(gl->grabFramebuffer()!=fiveTen,5000);
+        depth->setValue(10); contour->setValue(10);
+        QTRY_VERIFY_WITH_TIMEOUT(gl->grabFramebuffer()==original,5000);
+        // 用独立的地面米距估算源点在 1:12000 视口的位置，核对东西两处实际记录。
+        const double meterPixels=canvas->logicalDpiX()/(.0254*12000.);
+        const auto checkHit=[&](double lon,double lat,const QString& key) {
+            const double dx=(lon-9.84318)*111319.49*std::cos(qDegreesToRadians(10.00525));
+            const double dy=(10.00525-lat)*111319.49;
+            const auto pos=QPoint(canvas->width()/2+qRound(dx*meterPixels),canvas->height()/2+qRound(dy*meterPixels));
+            // ISODGR51 中心透明。单击源地理位置周围原版紫色圆环的实心笔迹。
+            const double ratio=gl->devicePixelRatioF();
+            const QPoint center=(QPointF(pos)*ratio).toPoint();
+            const int reach=qCeil(12.*canvas->logicalDpiX()/96.*ratio);
+            const auto bounds=QRect(center-QPoint(reach,reach),QSize(2*reach+1,2*reach+1)).intersected(original.rect());
+            QPoint mark; int strongest=0;
+            for (int y=bounds.top();y<=bounds.bottom();++y) for (int x=bounds.left();x<=bounds.right();++x) {
+                const auto rgb=original.pixel(x,y);
+                const int ink=std::min(qRed(rgb),qBlue(rgb))-qGreen(rgb);
+                if (ink>strongest) {strongest=ink;mark={x,y};}
+            }
+            QVERIFY(strongest>50);
+            QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,(QPointF(mark)/ratio).toPoint());
+            QVERIFY2(hit->text().contains(key),qPrintable(hit->text()));
+        };
+        checkHit(9.8469977,10.0054839,"WRECKS #113");
+        checkHit(9.8393611,10.0050249,"UWTROC #114");
+    }
+
+    // 完整港图可独立切换密集测深并从同一图层取回源要素。
+    void fullChartWindow()
+    {
+        MainWindow window;
+        window.show();
+        window.openDirectory(QStringLiteral(ENC_UPDATE_FIXTURE_DIR),"native-gl-chart");
+        QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QOpenGLWidget*>("nativeGlCanvas"),20000);
+        auto* gl=window.findChild<QOpenGLWidget*>("nativeGlCanvas");
+        auto* canvas=window.findChild<QWidget*>("overlayCanvas");
+        auto* soundings=window.findChild<QCheckBox*>("nativeSoundings");
+        auto* hit=window.findChild<QLabel*>("overlayHit");
+        auto* status=window.findChild<QLabel*>("nativeFrameStatus");
+        QVERIFY(canvas && hit && status && soundings);
+        QTRY_VERIFY_WITH_TIMEOUT(status->property("ready").toBool() || !status->property("error").toString().isEmpty(),15000);
+        if (!gl->isValid() && QGuiApplication::platformName()=="offscreen" && !qEnvironmentVariableIsSet("ENC_EXPECT_GL_API"))
+            QSKIP("The Qt platform cannot create a GL widget.");
+        QVERIFY2(status->property("ready").toBool(),qPrintable(status->text()));
+        const auto initial=gl->grabFramebuffer();
+        QVERIFY(!initial.isNull());
+        QTest::mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,canvas->rect().center());
+        QVERIFY2(hit->text().contains("DEPARE #373"),qPrintable(hit->text()));
+        soundings->setChecked(true);
+        QTRY_VERIFY_WITH_TIMEOUT(gl->grabFramebuffer()!=initial,5000);
+        soundings->setChecked(false);
+        QTRY_VERIFY_WITH_TIMEOUT(gl->grabFramebuffer()==initial,5000);
     }
 
     void realChartAndCamera()

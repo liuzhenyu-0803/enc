@@ -21,8 +21,11 @@ option(ENC_BUILD_PC "构建 Qt 桌面 Demo 与桌面验收程序" ON)
 if(ENC_BUILD_PC)
     find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Concurrent)
 endif()
-add_library(enc_gl STATIC sdk/gl/overlay_renderer.cpp sdk/gl/chart_base.cpp sdk/gl/chart_base_layer.cpp)
+add_library(enc_gl STATIC sdk/gl/overlay_renderer.cpp sdk/gl/map_camera.cpp sdk/gl/chart_base.cpp sdk/gl/chart_base_layer.cpp sdk/gl/chart_layer.cpp sdk/gl/chart_quilt_layer.cpp
+    sdk/gl/hazard_marks.cpp sdk/gl/hazard_symbols.cpp sdk/gl/point_symbol_geometry.cpp sdk/gl/point_marks.cpp sdk/gl/point_instructions.cpp sdk/gl/hazard_edges.cpp sdk/gl/geometry_marks.cpp sdk/gl/stroke_coverage.cpp sdk/gl/chart_strokes.cpp sdk/gl/senc_stroke_path.cpp sdk/gl/base_strokes.cpp sdk/gl/area_fill.cpp)
 set_target_properties(enc_gl PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_sources(enc_gl PRIVATE sdk/gl/chart_memory.cpp sdk/gl/area_graphics.cpp sdk/gl/area_graphics_hpgl.cpp sdk/gl/area_graphics_raster.cpp
+    sdk/gl/light_marks.cpp sdk/gl/light_flare.cpp sdk/gl/light_arcs.cpp sdk/gl/light_text.cpp)
 target_include_directories(enc_gl PUBLIC sdk/include)
 if(WIN32)
     # Windows SDK 只带旧版 GL 声明。使用独立的 Khronos 头，函数由宿主解析。
@@ -37,7 +40,9 @@ target_include_directories(enc_tess2 PUBLIC third_party/libtess2/Include)
 add_library(enc_sdk STATIC sdk/src/catalog.cpp sdk/src/catalog_index.cpp sdk/src/day_chart.cpp sdk/src/feature_info.cpp
     sdk/src/update_chain.cpp sdk/src/update_records.cpp sdk/src/hazard_reader.cpp
     sdk/src/depth_portrayal.cpp sdk/src/hazard_portrayal.cpp sdk/src/obstruction_portrayal.cpp
-    sdk/src/lookup_reader.cpp sdk/src/seabed_edges.cpp)
+    sdk/src/lookup_reader.cpp sdk/src/lookup_rules.cpp sdk/src/area_procedure.cpp sdk/src/seabed_edges.cpp
+    third_party/opencpn/geoprim/LOD_reduce.cpp third_party/opencpn/geoprim/vector_ops.cpp)
+set_target_properties(enc_sdk enc_tess2 PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(enc_sdk PUBLIC sdk/include)
 target_link_libraries(enc_sdk PRIVATE GDAL::GDAL)
 target_link_libraries(enc_gl PRIVATE enc_sdk GDAL::GDAL enc_tess2)
@@ -50,11 +55,11 @@ find_path(ENC_S52_DATA_DIR chartsymbols.xml HINTS ENV ENC_S52_DATA_DIR
     DOC "OpenCPN S-52 查找表与三套图集所在目录" REQUIRED)
 
 # 可复用的 Qt 视口适配层与无 Qt 依赖的目录读取分别提供。
-add_library(enc_qt STATIC sdk/qt/map_view.cpp sdk/qt/gpu_map_canvas.cpp sdk/qt/gpu_text.cpp sdk/qt/geo_path.cpp sdk/qt/chart_quilt.cpp
-    sdk/qt/chart_cache.cpp sdk/qt/viewport_charts.cpp sdk/qt/chart_overlay.cpp sdk/qt/quilt_overlay.cpp sdk/qt/native_objects.cpp
+add_library(enc_qt STATIC sdk/qt/map_view.cpp sdk/qt/gpu_map_canvas.cpp sdk/qt/gpu_text.cpp sdk/qt/native_sounding_font.cpp sdk/qt/geo_path.cpp sdk/qt/chart_quilt.cpp
+    sdk/qt/chart_cache.cpp sdk/qt/viewport_charts.cpp sdk/qt/chart_overlay.cpp sdk/qt/quilt_overlay.cpp sdk/qt/native_objects.cpp sdk/qt/native_resources.cpp
     sdk/qt/day_portrayal.cpp sdk/qt/depth_symbols.cpp sdk/qt/nav_symbols.cpp sdk/qt/nav_lights.cpp sdk/qt/nav_flare.cpp sdk/qt/nav_text.cpp
     sdk/qt/feature_query.cpp sdk/qt/hazard_items.cpp sdk/qt/hazard_symbols.cpp sdk/qt/boundary_marks.cpp
-    sdk/qt/wreck_portrayal.cpp sdk/qt/straight_image.cpp third_party/opencpn/geoprim/LOD_reduce.cpp third_party/opencpn/geoprim/vector_ops.cpp
+    sdk/qt/wreck_portrayal.cpp sdk/qt/straight_image.cpp
     sdk/qt/chart_lookup_items.cpp sdk/qt/lookup_engine.cpp sdk/qt/lookup_graphics.cpp sdk/qt/lookup_paint.cpp sdk/qt/gl_area_pattern.cpp sdk/qt/gl_chart_primitives.cpp sdk/qt/senc_lines.cpp
     sdk/qt/seabed_rules.cpp sdk/qt/traffic_rules.cpp sdk/qt/lookup_conditions.cpp sdk/qt/coverage_portrayal.cpp
     sdk/include/enc/qt/map_view.h)
@@ -99,6 +104,16 @@ if(BUILD_TESTING)
     # 在同一个 PC 栅格窗口交替测量等经纬度和 Web Mercator 叠加的完整绘制帧。
     add_executable(mercator_route_probe tools/mercator_route_probe.cpp)
     target_link_libraries(mercator_route_probe PRIVATE enc_qt)
+    # 仅用宿主提供的 GL 环境和原生 SDK 测量相机连续移动的实际帧时间。
+    add_executable(native_route_probe tools/native_route_probe.cpp)
+    add_executable(native_quilt_probe tools/native_quilt_probe.cpp)
+    target_link_libraries(native_quilt_probe PRIVATE enc_qt)
+    target_compile_definitions(native_quilt_probe PRIVATE ENC_S52_TEST_DATA_DIR="${ENC_S52_DATA_DIR}")
+    target_link_libraries(native_route_probe PRIVATE enc_qt)
+    if(WIN32)
+        target_link_libraries(native_route_probe PRIVATE psapi)
+        target_link_libraries(native_quilt_probe PRIVATE psapi)
+    endif()
     # 用实际参考帧的相机驱动完整 SDK 海图层，输出原尺寸桌面 OpenGL 图像。
     add_executable(render_chart_frame tools/render_chart_frame.cpp tools/portrayal_basemap.cpp)
     target_link_libraries(render_chart_frame PRIVATE enc_qt GDAL::GDAL)
@@ -137,6 +152,34 @@ if(BUILD_TESTING)
         add_test(NAME ${suite} COMMAND ${suite}_test -o -,txt)
     endforeach()
     # 正式参考图由本地提供；直接通过 OGR 核对源记录与 SDK 实际可查询的画面。
+    # 此用例的 SDK 入口只链接原生库；Qt 仅在测试宿主提供真实上下文和独立 PNG 解码。
+    add_executable(native_marks_test tests/native_marks_test.cpp)
+    set_target_properties(native_marks_test PROPERTIES AUTOMOC ON)
+    target_link_libraries(native_marks_test PRIVATE enc_gl enc_sdk Qt5::Gui Qt5::Test)
+    target_compile_definitions(native_marks_test PRIVATE ENC_S52_TEST_DATA_DIR="${ENC_S52_DATA_DIR}"
+        ENC_S64_DEFAULT_DIR="${CMAKE_CURRENT_BINARY_DIR}/iho-s64"
+        ENC_UPDATE_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures/ENC_ROOT/US5BALBA")
+    add_test(NAME native_marks COMMAND native_marks_test -o -,txt)
+    list(APPEND enc_test_suites native_marks)
+    add_executable(native_quilt_test tests/native_quilt_test.cpp)
+    set_target_properties(native_quilt_test PROPERTIES AUTOMOC ON)
+    target_link_libraries(native_quilt_test PRIVATE enc_qt Qt5::Test)
+    target_compile_definitions(native_quilt_test PRIVATE ENC_S52_TEST_DATA_DIR="${ENC_S52_DATA_DIR}"
+        ENC_QUILT_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures")
+    add_test(NAME native_quilt COMMAND native_quilt_test -o -,txt)
+    list(APPEND enc_test_suites native_quilt)
+    add_executable(native_lights_test tests/native_lights_test.cpp)
+    set_target_properties(native_lights_test PROPERTIES AUTOMOC ON)
+    target_link_libraries(native_lights_test PRIVATE enc_qt enc_gl Qt5::Test)
+    target_compile_definitions(native_lights_test PRIVATE ENC_S52_TEST_DATA_DIR="${ENC_S52_DATA_DIR}")
+    add_test(NAME native_lights COMMAND native_lights_test -o -,txt)
+    list(APPEND enc_test_suites native_lights)
+    add_executable(native_area_graphics_test tests/native_area_graphics_test.cpp)
+    set_target_properties(native_area_graphics_test PROPERTIES AUTOMOC ON)
+    target_link_libraries(native_area_graphics_test PRIVATE enc_qt Qt5::Test)
+    target_compile_definitions(native_area_graphics_test PRIVATE ENC_S52_TEST_DATA_DIR="${ENC_S52_DATA_DIR}")
+    add_test(NAME native_area_graphics COMMAND native_area_graphics_test -o -,txt)
+    list(APPEND enc_test_suites native_area_graphics)
     target_link_libraries(s52_reference_test PRIVATE GDAL::GDAL)
     target_link_libraries(mercator_overlay_test PRIVATE GDAL::GDAL)
     target_link_libraries(seabed_reference_test PRIVATE GDAL::GDAL)
@@ -168,7 +211,38 @@ if(BUILD_TESTING)
         set(enc_east_seam --probe 1470 0 1471 1203 --probe 1471 0 2122 1203)
         add_test(NAME opencpn_frame COMMAND ${enc_frame_check} ${enc_east_seam})
         add_test(NAME opencpn_east_seam COMMAND ${enc_frame_check} ${enc_east_seam} --require-probes-only)
-        list(APPEND enc_test_suites opencpn_frame opencpn_east_seam)
+        add_test(NAME opencpn_harbor_native COMMAND ${enc_frame_check} --native ${enc_east_seam})
+        set(enc_pixel_tests opencpn_frame opencpn_east_seam opencpn_harbor_native)
+        set(ENC_S64_DISPLAY_DIR "$ENV{ENC_S64_DISPLAY_DIR}" CACHE PATH "S-64 交换集的根目录，包含 Base/ENC_ROOT")
+        if(NOT ENC_S64_DISPLAY_DIR)
+            set(ENC_S64_DISPLAY_DIR "${CMAKE_CURRENT_BINARY_DIR}/iho-s64")
+        endif()
+        set(enc_s64_cells "${ENC_S64_DISPLAY_DIR}/Base/ENC_ROOT")
+        foreach(depth IN ITEMS 5 10 11 5_10 5_11)
+            set(scene aa5dbase-safety-${depth}-opencpn-gl)
+            if(depth MATCHES "^5_(10|11)$")
+                set(scene aa5dbase-contour-5-depth-${CMAKE_MATCH_1}-opencpn-source-gl)
+            endif()
+            foreach(mode IN ITEMS qt native)
+                set(case_name opencpn_aa5dbase_${depth}_${mode})
+                set(args_native)
+                if(mode STREQUAL "native")
+                    set(args_native --native)
+                endif()
+                add_test(NAME ${case_name} COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_reference_frame.py"
+                    $<TARGET_FILE:render_chart_frame> "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/portrayal-reference/${scene}.json"
+                    "${enc_s64_cells}/AA5DBASE.000" "${enc_s64_cells}" "${enc_reference_basemap}" ${args_native})
+                list(APPEND enc_pixel_tests ${case_name})
+            endforeach()
+        endforeach()
+        add_test(NAME opencpn_harbor_soundings_native COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_reference_frame.py"
+            $<TARGET_FILE:render_chart_frame> "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/portrayal-reference/us5balba-352-soundings-opencpn-gl.json"
+            "${update_archive}" "${CMAKE_CURRENT_BINARY_DIR}/fixtures/ENC_ROOT/US5BALBA" "${enc_reference_basemap}" --native)
+        add_test(NAME opencpn_s64_lights_native COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_reference_frame.py"
+            $<TARGET_FILE:render_chart_frame> "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/portrayal-reference/aa5stndr-lights-opencpn-gl.json"
+            "${ENC_S64_DISPLAY_DIR}/Standard/ENC_ROOT/AA5STNDR.000" "${ENC_S64_DISPLAY_DIR}/Standard/ENC_ROOT" "${enc_reference_basemap}" --native)
+        list(APPEND enc_pixel_tests opencpn_harbor_soundings_native opencpn_s64_lights_native)
+        list(APPEND enc_test_suites ${enc_pixel_tests})
     endif()
     find_file(enc_object_dictionary s57objectclasses.csv HINTS "${enc_gdal_data}" ENV GDAL_DATA
         PATHS /usr/share/gdal)
@@ -183,13 +257,13 @@ if(BUILD_TESTING)
         set_tests_properties(${enc_test_suites} PROPERTIES ENVIRONMENT_MODIFICATION
             "QT_QPA_FONTDIR=set:$ENV{SystemRoot}/Fonts;PATH=path_list_prepend:${gdal_root}/bin;PATH=path_list_prepend:${qt_bin};OSGEO4W_ROOT=set:${gdal_root};GDAL_DATA=set:${enc_gdal_data};S57_CSV=set:${enc_gdal_data};PROJ_DATA=set:${enc_proj_data};PROJ_LIB=set:${enc_proj_data}")
         # 字形度量和真实 GL 帧缓冲都需要 Windows 窗口系统。
-        set_property(TEST native_overlay native_scene depth_portrayal lookup_engine APPEND PROPERTY ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=set:windows")
+        set_property(TEST native_overlay native_scene native_marks native_quilt depth_portrayal lookup_engine APPEND PROPERTY ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=set:windows")
         if(ENC_TEST_OPENCPN_PIXELS)
-            set_property(TEST opencpn_frame opencpn_east_seam APPEND PROPERTY ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=set:windows" "QT_OPENGL=set:desktop")
+            set_property(TEST ${enc_pixel_tests} APPEND PROPERTY ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=set:windows" "QT_OPENGL=set:desktop")
         endif()
     elseif(APPLE OR DEFINED ENV{DISPLAY} OR DEFINED ENV{WAYLAND_DISPLAY})
         # 桌面会话或 Xvfb 下，使用宿主选择的 Qt 平台以便创建真实 GL 上下文。
-        set_tests_properties(native_overlay native_scene depth_portrayal lookup_engine PROPERTIES ENVIRONMENT
+        set_tests_properties(native_overlay native_scene native_marks native_quilt depth_portrayal lookup_engine PROPERTIES ENVIRONMENT
             "QT_FORCE_STDERR_LOGGING=1;ENC_CATALOG_CACHE_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/Testing/catalog-cache")
     endif()
 endif()

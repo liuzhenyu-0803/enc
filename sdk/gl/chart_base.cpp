@@ -1,113 +1,26 @@
 // 海图基础面线的可移植准备和剖分。裁剪在双精度连续墨卡托坐标中完成。
+#include "frame_profile.h"
+#include "chart_memory.h"
 #include <enc/gl/chart_base.h>
+#include "chart_geometry.h"
 #include <enc/gl/line_style.h>
 #include <enc/depth_portrayal.h>
 #include <cpl_conv.h>
 #include <cpl_quad_tree.h>
 #include <ogr_geometry.h>
+#include <ogr_api.h>
 #include <tesselator.h>
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <stdexcept>
 
 namespace enc::gl
 {
 namespace
 {
-using Geometry = std::unique_ptr<OGRGeometry>;
-constexpr double pi = 3.14159265358979323846;
-
-// 向同一连续世界副本投影，独立内环和跨日期线的源边沿用最短经度变化。
-void project(const Ring& points, OGRLineString& path, double reference, bool closed)
-{
-    const bool wholeWorld = closed && !points.empty() && std::all_of(points.begin(), points.end(), [](GeoPoint p) {
-                                return std::abs(p.lon) == 180.;
-                            });
-    double x = reference;
-    for (const auto p : points) {
-        if (!std::isfinite(p.lon) || !std::isfinite(p.lat))
-            throw std::runtime_error("海图路径包含无效坐标");
-        const double lon = (p.lon + 180.) / 360.;
-        x = wholeWorld ? lon : x + std::remainder(lon - x, 1.);
-        const double latitude = std::clamp(p.lat, -85.05112877980659, 85.05112877980659) * pi / 180.;
-        path.addPoint(x, .5 - std::asinh(std::tan(latitude)) / (2. * pi));
-    }
-    if (closed)
-        path.closeRings();
-}
-
-// 环自交时先取得有效的面几何，GEOS 才能一致处理孔和不同面片之间的接触。
-Geometry polygon(const Polygon& input, double reference)
-{
-    auto output = std::make_unique<OGRPolygon>();
-    if (input.outer.size() < 3)
-        return output;
-    OGRLinearRing exterior;
-    project(input.outer, exterior, reference, true);
-    output->addRing(&exterior);
-    for (const auto& part : input.holes) {
-        if (part.size() < 3)
-            continue;
-        OGRLinearRing hole;
-        project(part, hole, exterior.getX(0), true);
-        output->addRing(&hole);
-    }
-    if (output->IsValid())
-        return output;
-    Geometry valid(output->MakeValid());
-    if (!valid)
-        throw std::runtime_error("不能修复海图面");
-    return valid;
-}
-
-// 将靠近日期线的覆盖片对齐后求并，并排除 CATCOV=2 的位置。
-Geometry coverageOf(const Cell& cell, double reference)
-{
-    Geometry coverage;
-    for (const auto& area : cell.coverage) {
-        auto piece = polygon(area, reference);
-        if (piece->IsEmpty())
-            continue;
-        coverage = coverage ? Geometry(coverage->Union(piece.get())) : std::move(piece);
-        if (!coverage)
-            throw std::runtime_error("海图覆盖并集计算失败");
-    }
-    if (!coverage)
-        return std::make_unique<OGRPolygon>();
-    OGREnvelope extent;
-    coverage->getEnvelope(&extent);
-    for (const auto& excluded : cell.exclusions) {
-        auto mask = polygon(excluded, reference);
-        if (mask->IsEmpty())
-            continue;
-        OGREnvelope cut;
-        mask->getEnvelope(&cut);
-        const auto first = static_cast<int>(std::ceil(extent.MinX - cut.MaxX));
-        const auto last = static_cast<int>(std::floor(extent.MaxX - cut.MinX));
-        for (int copy = first; copy <= last; ++copy) {
-            auto shifted = copy ? polygon(excluded, reference + copy) : Geometry{};
-            coverage.reset(coverage->Difference(copy ? shifted.get() : mask.get()));
-            if (!coverage)
-                throw std::runtime_error("海图覆盖排除区计算失败");
-        }
-    }
-    return coverage;
-}
-
-// OGR 的几何操作可能返回集合；仅按请求遍历具有面积或长度的子几何。
-template <class Visit> void eachGeometry(const OGRGeometry& shape, OGRwkbGeometryType kind, const Visit& visit)
-{
-    if (shape.IsEmpty())
-        return;
-    const auto type = wkbFlatten(shape.getGeometryType());
-    if (type == kind)
-        visit(shape);
-    else if (OGR_GT_IsSubClassOf(type, wkbGeometryCollection)) {
-        for (const auto* part : *shape.toGeometryCollection())
-            eachGeometry(*part, kind, visit);
-    }
-}
+using namespace geo;
 
 // 以屏幕中心为局部原点剖分，避免单精度的全球坐标吞掉窄岸线和细小面孔。
 void triangles(const OGRGeometry& shape, const ChartBaseView& view, const std::array<std::uint8_t, 3>& color,
@@ -144,20 +57,6 @@ void triangles(const OGRGeometry& shape, const ChartBaseView& view, const std::a
                                 color[1] / 255.f, color[2] / 255.f, 1});
         }
     });
-}
-
-// 在投影中构建有序裁剪矩形，供 GEOS 对真实单元覆盖与视口求交。
-OGRPolygon rectangle(const OGREnvelope& box)
-{
-    OGRLinearRing ring;
-    ring.addPoint(box.MinX, box.MinY);
-    ring.addPoint(box.MaxX, box.MinY);
-    ring.addPoint(box.MaxX, box.MaxY);
-    ring.addPoint(box.MinX, box.MaxY);
-    ring.closeRings();
-    OGRPolygon result;
-    result.addRing(&ring);
-    return result;
 }
 
 // 沿原始几何量取全程距离，使平移视口时虚线起点稳定。只生成靠近本帧的段。
@@ -205,6 +104,8 @@ struct ChartBase::Impl {
     struct Item {
         Geometry path;
         OGREnvelope bounds;
+        bool polygonInCoverage=false;
+        int objectIndex = -1;
         DayObject object;
         DepthAreaRules depth{};
         DepthContourRules contour{};
@@ -216,6 +117,10 @@ struct ChartBase::Impl {
         std::optional<Edge> edge;
     };
     Geometry coverage;
+    OGRPreparedGeometryUniquePtr prepared;
+    bool rectangular = false;
+    std::string cellId;
+    std::map<int, FeatureInfo> features;
     OGREnvelope bounds;
     std::vector<Item> items;
     std::vector<double> levels;
@@ -223,8 +128,23 @@ struct ChartBase::Impl {
 
     // 每个世界副本分别筛选并编译当前视口，日期线可同时出现连续的两侧。
     void appendView(const ChartBaseView& view, const DepthDisplaySettings& settings, const ChartPalette& palette,
-                    std::vector<Vertex>& output) const;
+                    ChartBaseMesh& output,bool includeLines) const;
 };
+
+std::size_t ChartBase::estimatedCpuBytes() const {
+    const auto& s=*impl_;
+    auto bytes=sizeof(s)+s.cellId.capacity()+memory::storage(s.items)+memory::storage(s.levels);
+    // OGR 内部容器不公开容量，以含坐标、环头和部件头的 WKB 大小计几何负载。
+    if (s.coverage) bytes+=s.coverage->WkbSize()*(s.prepared?2:1);
+    for (const auto& item:s.items) bytes+=item.path->WkbSize()+sizeof(OGRGeometry);
+    for (const auto& entry:s.features) bytes+=sizeof(entry)+3*sizeof(void*)+memory::record(entry.second);
+    if (s.tree) {
+        int count=0,nodes=0,depth=0,bucket=0;
+        CPLQuadTreeGetStats(s.tree.get(),&count,&nodes,&depth,&bucket);
+        bytes+=std::size_t(nodes)*(sizeof(CPLRectObj)+7*sizeof(void*))+std::size_t(count)*sizeof(void*);
+    }
+    return bytes;
+}
 
 ChartBase::ChartBase(const Cell& cell, const DayChart& chart) : impl_(std::make_unique<Impl>())
 {
@@ -239,18 +159,40 @@ ChartBase::ChartBase(const Cell& cell, const DayChart& chart) : impl_(std::make_
             break;
         }
     auto& target = *impl_;
+    target.cellId = cell.id;
     target.coverage = coverageOf(cell, reference);
     if (target.coverage->IsEmpty())
         return;
     target.coverage->getEnvelope(&target.bounds);
+    target.rectangular=target.coverage->IsRectangle();
+    if (!target.rectangular)
+        target.prepared.reset(OGRCreatePreparedGeometry(OGRGeometry::ToHandle(target.coverage.get())));
     reference = (target.bounds.MinX + target.bounds.MaxX) / 2.;
     const auto add = [&](const DayFeature& feature, Geometry shape, const SeabedEdge* edge) {
         if (shape->IsEmpty())
             return;
         Impl::Item item;
+        item.objectIndex = edge ? edge->objectIndex : feature.objectIndex;
+        if (item.objectIndex >= 0 && std::size_t(item.objectIndex) < chart.objects.size())
+            target.features.try_emplace(item.objectIndex,chart.objects[item.objectIndex]);
+        else
+            item.objectIndex = -1;
         shape->getEnvelope(&item.bounds);
         if (!item.bounds.Intersects(target.bounds))
             return;
+        if (shape->getDimension()==2) {
+            // 仅一次将源面裁到本图归属，平移时只需矩形视口。孔中或已分给邻幅的部件不进空间树。
+            const bool covered=target.rectangular ? target.bounds.Contains(item.bounds) :
+                (target.prepared ? OGRPreparedGeometryContains(target.prepared.get(),OGRGeometry::ToHandle(shape.get())) :
+                                   target.coverage->Contains(shape.get()));
+            if (!covered) {
+                shape.reset(shape->Intersection(target.coverage.get()));
+                if (!shape) throw std::runtime_error("Cannot intersect source area with chart coverage");
+                if (shape->IsEmpty() || shape->getDimension()<2) return;
+                shape->getEnvelope(&item.bounds);
+            }
+            item.polygonInCoverage=true;
+        }
         item.path = std::move(shape);
         item.object = feature.object;
         item.depth = prepareDepthArea(feature);
@@ -319,12 +261,160 @@ ChartBase::ChartBase(const Cell& cell, const DayChart& chart) : impl_(std::make_
     }
 }
 
+std::vector<Vertex> ChartBase::fillArea(const ChartBaseView& view,const std::vector<Polygon>& polygons,
+                                        std::array<std::uint8_t,3> color) const
+{
+    profile::Timer frameTimer(profile::FillArea);
+    std::vector<Vertex> vertices;
+    if (impl_->coverage->IsEmpty()) return vertices;
+    const double halfX=view.width*.5/view.worldPixels,halfY=view.height*.5/view.worldPixels;
+    OGREnvelope box;
+    box.Merge(view.centerX-halfX,view.centerY-halfY);
+    box.Merge(view.centerX+halfX,view.centerY+halfY);
+    const double origin=(impl_->bounds.MinX+impl_->bounds.MaxX)*.5;
+    for (const auto& area:polygons) {
+        auto shape=polygon(area,origin);
+        OGREnvelope extent;
+        shape->getEnvelope(&extent);
+        if (extent.MaxY<box.MinY || extent.MinY>box.MaxY) continue;
+        for (double turn=std::ceil(box.MinX-extent.MaxX);turn<=std::floor(box.MaxX-extent.MinX);++turn) {
+            auto local=view;
+            local.centerX-=turn;
+            OGREnvelope window=box;
+            window.MinX-=turn; window.MaxX-=turn;
+            auto rect=rectangle(window);
+            Geometry visible(shape->Intersection(&rect));
+            if (!visible) throw std::runtime_error("Cannot clip chart polygon to viewport");
+            if (visible->IsEmpty()) continue;
+            const bool covered=impl_->rectangular ? impl_->bounds.Contains(extent) :
+                (impl_->prepared ? OGRPreparedGeometryContains(impl_->prepared.get(),OGRGeometry::ToHandle(visible.get())) :
+                                   impl_->coverage->Contains(visible.get()));
+            if (!covered)
+                visible.reset(visible->Intersection(impl_->coverage.get()));
+            if (!visible) throw std::runtime_error("Cannot clip chart polygon to coverage");
+            triangles(*visible,local,color,vertices);
+        }
+    }
+    return vertices;
+}
+
 ChartBase::~ChartBase() = default;
+
+const std::string& ChartBase::cellId() const { return impl_->cellId; }
+
+const FeatureInfo* ChartBase::feature(int objectIndex) const
+{
+    const auto it = impl_->features.find(objectIndex);
+    return it == impl_->features.end() ? nullptr : &it->second;
+}
+
+bool ChartBase::covers(double worldX, double worldY) const
+{
+    profile::Timer frameTimer(profile::CoverageTest);
+    if (impl_->coverage->IsEmpty() || !std::isfinite(worldX) || !std::isfinite(worldY)) return false;
+    const auto& box = impl_->bounds;
+    if (worldY < box.MinY || worldY > box.MaxY) return false;
+    for (double copy = std::ceil(box.MinX-worldX); copy <= std::floor(box.MaxX-worldX); ++copy) {
+        OGRPoint point(worldX+copy,worldY);
+        if (impl_->rectangular || (impl_->prepared
+            ? OGRPreparedGeometryIntersects(impl_->prepared.get(),OGRGeometry::ToHandle(&point))
+            : impl_->coverage->Intersects(&point))) return true;
+    }
+    return false;
+}
+
+std::vector<Vertex> ChartBase::clipMarks(const ChartBaseView& view, const std::vector<Vertex>& marks) const
+{
+    profile::Timer frameTimer(profile::ClipMarks);
+    std::vector<Vertex> result;
+    if (marks.empty() || impl_->coverage->IsEmpty()) return result;
+    // 多数整组笔迹都在覆盖区内部，只对真正跨边或孔洞的组逐三角形裁剪。
+    OGREnvelope bounds;
+    for (const auto& p:marks)
+        bounds.Merge(view.centerX+p.x+p.dx/view.worldPixels,view.centerY+p.y+p.dy/view.worldPixels);
+    if (bounds.MaxY<impl_->bounds.MinY || bounds.MinY>impl_->bounds.MaxY) return result;
+    const auto& domain=impl_->bounds;
+    bool intersects=false;
+    // 用一次编制的 GEOS 预处理索引筛整组符号；完全落在邻图或孔里的图元无须逐三角形求交。
+    for (double turn=std::ceil(domain.MinX-bounds.MaxX);turn<=std::floor(domain.MaxX-bounds.MinX);++turn) {
+        auto shifted=bounds;
+        shifted.MinX+=turn; shifted.MaxX+=turn;
+        if (impl_->rectangular) {
+            if (domain.Contains(shifted)) return marks;
+            intersects=true;
+        } else {
+            auto box=rectangle(shifted);
+            auto handle=OGRGeometry::ToHandle(&box);
+            if (domain.Contains(shifted) && (impl_->prepared ? OGRPreparedGeometryContains(impl_->prepared.get(),handle)
+                                                            : impl_->coverage->Contains(&box))) return marks;
+            if (impl_->prepared ? OGRPreparedGeometryIntersects(impl_->prepared.get(),handle)
+                                : impl_->coverage->Intersects(&box)) intersects=true;
+        }
+    }
+    if (!intersects) return result;
+    result.reserve(marks.size());
+    for (std::size_t i=0; i+2<marks.size(); i+=3) {
+        const auto* v = &marks[i];
+        double x[3], y[3];
+        OGREnvelope box;
+        for (int j=0; j<3; ++j) {
+            x[j]=view.centerX+v[j].x+v[j].dx/view.worldPixels;
+            y[j]=view.centerY+v[j].y+v[j].dy/view.worldPixels;
+            box.Merge(x[j],y[j]);
+        }
+        const double determinant=(x[1]-x[0])*(y[2]-y[0])-(y[1]-y[0])*(x[2]-x[0]);
+        if (determinant==0 || box.MinY>impl_->bounds.MaxY || box.MaxY<impl_->bounds.MinY) continue;
+        const auto last=std::floor(impl_->bounds.MaxX-box.MinX);
+        for (double copy=std::ceil(impl_->bounds.MinX-box.MaxX); copy<=last; ++copy) {
+            OGRLinearRing ring;
+            for (int j=0; j<3; ++j) ring.addPoint(x[j]+copy,y[j]);
+            ring.closeRings();
+            OGRPolygon triangle;
+            triangle.addRing(&ring);
+            auto handle=OGRGeometry::ToHandle(&triangle);
+            if (impl_->prepared ? OGRPreparedGeometryContains(impl_->prepared.get(),handle)
+                                : impl_->coverage->Contains(&triangle)) {
+                result.insert(result.end(),v,v+3);
+                break;
+            }
+            if (impl_->prepared && !OGRPreparedGeometryIntersects(impl_->prepared.get(),handle)) continue;
+            Geometry clipped(triangle.Intersection(impl_->coverage.get()));
+            if (!clipped) throw std::runtime_error("不能裁剪点符号与海图覆盖区");
+            if (clipped->IsEmpty()) continue;
+            auto local=view;
+            local.centerX+=copy;
+            const auto first=result.size();
+            triangles(*clipped,local,{255,255,255},result);
+            for (std::size_t j=first; j<result.size(); ++j) {
+                auto& point=result[j];
+                const double dx=view.centerX+point.x-x[0], dy=view.centerY+point.y-y[0];
+                const auto b=(dx*(y[2]-y[0])-dy*(x[2]-x[0]))/determinant;
+                const auto c=((x[1]-x[0])*dy-(y[1]-y[0])*dx)/determinant;
+                const auto value=[&](float Vertex::*field) {
+                    return float(v[0].*field + b*(v[1].*field-v[0].*field)+c*(v[2].*field-v[0].*field));
+                };
+                point.r=value(&Vertex::r); point.g=value(&Vertex::g);
+                point.b=value(&Vertex::b); point.a=value(&Vertex::a);
+                point.u=value(&Vertex::u); point.v=value(&Vertex::v);
+                point.dashX=value(&Vertex::dashX); point.dashY=value(&Vertex::dashY);
+                point.dashPeriod=v[0].dashPeriod; point.dashFraction=v[0].dashFraction;
+            }
+        }
+    }
+    return result;
+}
 
 std::vector<Vertex> ChartBase::vertices(const ChartBaseView& request, const DepthDisplaySettings& settings,
                                         const ChartPalette& palette) const
 {
-    std::vector<Vertex> output;
+    return mesh(request, settings, palette).vertices;
+}
+
+ChartBaseMesh ChartBase::mesh(const ChartBaseView& request, const DepthDisplaySettings& settings,
+                              const ChartPalette& palette,bool includeLines) const
+{
+    profile::Timer frameTimer(profile::BaseMesh);
+    ChartBaseMesh output;
     constexpr double maxViewport = std::numeric_limits<int>::max();
     if (!std::isfinite(request.centerX) || !std::isfinite(request.centerY) || !std::isfinite(request.worldPixels) ||
         request.worldPixels < 1 || !std::isfinite(request.width) || request.width <= 0 || request.width > maxViewport ||
@@ -340,13 +430,13 @@ std::vector<Vertex> ChartBase::vertices(const ChartBaseView& request, const Dept
     const double last = std::floor(impl_->bounds.MaxX - center + halfWidth);
     for (double turn = first; turn <= last; ++turn) {
         view.centerX = center + turn;
-        impl_->appendView(view, settings, palette, output);
+        impl_->appendView(view,settings,palette,output,includeLines);
     }
     return output;
 }
 
 void ChartBase::Impl::appendView(const ChartBaseView& view, const DepthDisplaySettings& settings,
-                                 const ChartPalette& palette, std::vector<Vertex>& output) const
+                                 const ChartPalette& palette, ChartBaseMesh& output,bool includeLines) const
 {
     OGREnvelope box;
     box.MinX = view.centerX - view.width / (2 * view.worldPixels);
@@ -356,11 +446,12 @@ void ChartBase::Impl::appendView(const ChartBaseView& view, const DepthDisplaySe
     if (!box.Intersects(bounds))
         return;
     auto screen = rectangle(box);
-    Geometry mask(coverage->Intersection(&screen));
-    if (!mask)
-        throw std::runtime_error("海图视口裁剪计算失败");
-    if (mask->IsEmpty())
-        return;
+    Geometry mask;
+    if (includeLines) {
+        mask.reset(coverage->Intersection(&screen));
+        if (!mask) throw std::runtime_error("海图视口裁剪计算失败");
+        if (mask->IsEmpty()) return;
+    }
     const auto selected = selectSafetyContour(levels, settings.safetyContour);
     struct Command {
         const Impl::Item* item;
@@ -390,6 +481,7 @@ void ChartBase::Impl::appendView(const ChartBaseView& view, const DepthDisplaySe
     std::sort(ordered.begin(), ordered.end());
     for (const auto* candidate : ordered) {
         const auto& item = *candidate;
+        if (!includeLines && (!item.polygonInCoverage || item.object==DayObject::DepthContour || item.object==DayObject::Coastline)) continue;
         const bool tooSmall = item.scaleMinimum > 0 && item.scaleMinimum < view.scaleDenominator;
         if (item.object == DayObject::DepthContour) {
             const auto line = item.edge ? DepthContourStyle{true, item.contour.lowAccuracy}
@@ -419,8 +511,8 @@ void ChartBase::Impl::appendView(const ChartBaseView& view, const DepthDisplaySe
     // 对完整笔迹求交，防止半线宽渗进无数据孔；平端及斜接与海图简单线几何一致。
     const char* options[] = {"ENDCAP_STYLE=FLAT", "JOIN_STYLE=MITRE", nullptr};
     auto lineClip = rectangle(padded);
-    for (const auto& group : priorities)
-        for (const auto& command : group) {
+    for (int priority = 0; priority < int(priorities.size()); ++priority)
+        for (const auto& command : priorities[priority]) {
             const auto& item = *command.item;
             Geometry strokes, pattern, shortened;
             const OGRGeometry* source = item.path.get();
@@ -442,10 +534,73 @@ void ChartBase::Impl::appendView(const ChartBaseView& view, const DepthDisplaySe
                     throw std::runtime_error("海图线宽轮廓计算失败");
                 source = strokes.get();
             }
-            Geometry clipped(source->Intersection(mask.get()));
-            if (!clipped)
-                throw std::runtime_error("海图要素裁剪计算失败");
-            triangles(*clipped, view, palette[static_cast<std::size_t>(command.color)], output);
+            Geometry clipped;
+            if (!item.polygonInCoverage || !box.Contains(item.bounds)) {
+                clipped.reset(source->Intersection(item.polygonInCoverage ? &screen : mask.get()));
+                if (!clipped) throw std::runtime_error("海图要素裁剪计算失败");
+                source=clipped.get();
+            }
+            const auto first = output.vertices.size();
+            triangles(*source, view, palette[static_cast<std::size_t>(command.color)], output.vertices);
+            if (first < output.vertices.size())
+                output.ranges.push_back({first,output.vertices.size(),item.objectIndex,priority,command.width>0 ? 2 : 3,command.width<=0});
         }
+}
+
+std::vector<int> ChartBaseMesh::objectsAt(double x, double y, int priority, double worldPixels,bool covered) const
+{
+    std::vector<int> hits;
+    // 反向检查所有真正覆盖该点的图元；同一物标跨多段或有两层笔画时只返回一次。
+    const auto xy=[&](const Vertex& p) { return std::array<double,2>{double(p.x)+p.dx/worldPixels,double(p.y)+p.dy/worldPixels}; };
+    const auto side=[](const std::array<double,2>& a,const std::array<double,2>& b,double px,double py) {
+        return (b[0]-a[0])*(py-a[1])-(b[1]-a[1])*(px-a[0]);
+    };
+    for (auto it = ranges.rbegin(); it != ranges.rend(); ++it) {
+        if (!covered && !it->exterior) continue;
+        if (priority >= 0 && priority != it->priority) continue;
+        if (it->objectIndex < 0 || std::find(hits.begin(),hits.end(),it->objectIndex) != hits.end()) continue;
+        for (std::size_t i = it->first; i+2 < it->end; i += 3) {
+            const auto& a = vertices[i]; const auto& b = vertices[i+1]; const auto& c = vertices[i+2];
+            const auto pa=xy(a),pb=xy(b),pc=xy(c);
+            const double area = side(pa,pb,pc[0],pc[1]);
+            if (area == 0) continue;
+            const double ab = side(pa,pb,x,y), bc = side(pb,pc,x,y), ca = side(pc,pa,x,y);
+            if ((area > 0 && ab >= 0 && bc >= 0 && ca >= 0) || (area < 0 && ab <= 0 && bc <= 0 && ca <= 0)) {
+                if (a.u < -1.5f) {
+                    // 灯弧矩形的透明内外侧和扇区以外的背景均可落到下层对象。
+                    const double dx=(bc*a.dx+ca*b.dx+ab*c.dx)/area;
+                    const double dy=(bc*a.dy+ca*b.dy+ab*c.dy)/area;
+                    const double tau=2*std::acos(-1.);
+                    double angle=std::atan2(dx,-dy);
+                    if (angle<0) angle+=tau;
+                    if (!((angle>a.dashPeriod && angle<a.dashFraction) ||
+                          (a.dashFraction>tau && angle<a.dashFraction-tau))) continue;
+                    const double d=std::hypot(dx,dy),halfWidth=(-2.-a.u)*.5;
+                    if (d>a.v+halfWidth || d<=a.v-halfWidth-.9) continue;
+                } else if (a.dashPeriod>0) {
+                    const double dx=(bc*a.dashX+ca*b.dashX+ab*c.dashX)/area;
+                    const double dy=(bc*a.dashY+ca*b.dashY+ab*c.dashY)/area;
+                    if (std::fmod(std::hypot(dx,dy),a.dashPeriod)>=a.dashPeriod*a.dashFraction) continue;
+                }
+                if (it->texture && a.u>=0) {
+                    const auto& tile=*it->texture;
+                    const double u=(bc*a.u+ca*b.u+ab*c.u)/area,v=(bc*a.v+ca*b.v+ab*c.v)/area;
+                    const double sx=u*tile.width-.5,sy=v*tile.height-.5;
+                    const auto alpha=[&](int col,int row) {
+                        const auto pos=[&](int i,int n) { return tile.repeat ? (i%n+n)%n : std::clamp(i,0,n-1); };
+                        return tile.rgba[(std::size_t(pos(row,tile.height))*tile.width+pos(col,tile.width))*4+3];
+                    };
+                    const int col=int(std::floor(sx)),row=int(std::floor(sy));
+                    const double fx=sx-col,fy=sy-row;
+                    const double ink=tile.nearest ? alpha(int(std::floor(sx+.5)),int(std::floor(sy+.5))) :
+                        (1-fy)*((1-fx)*alpha(col,row)+fx*alpha(col+1,row))+fy*((1-fx)*alpha(col,row+1)+fx*alpha(col+1,row+1));
+                    if (ink<.5) continue;
+                }
+                hits.push_back(it->objectIndex);
+                break;
+            }
+        }
+    }
+    return hits;
 }
 } // namespace enc::gl

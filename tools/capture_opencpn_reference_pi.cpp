@@ -20,7 +20,7 @@ namespace fs = std::filesystem;
 class ReferenceCapture final : public opencpn_plugin_118 {
 public:
     using opencpn_plugin_118::opencpn_plugin_118;
-    int Init() override { return WANTS_OPENGL_OVERLAY_CALLBACK; }
+    int Init() override { return WANTS_OPENGL_OVERLAY_CALLBACK | WANTS_PLUGIN_MESSAGING; }
     int GetAPIVersionMajor() override { return 1; }
     int GetAPIVersionMinor() override { return 18; }
     int GetPlugInVersionMajor() override { return 1; }
@@ -28,6 +28,15 @@ public:
     wxString GetCommonName() override { return "ENC Reference Capture"; }
     wxString GetShortDescription() override { return "Read the live chart framebuffer"; }
     wxString GetLongDescription() override { return GetShortDescription(); }
+
+    // 保存上游广播的有效 S52 设置；安全水深的读数独立于配置文件中的等深线。
+    void SetPluginMessage(wxString& id, wxString& body) override {
+        const auto path = _wgetenv(L"ENC_CAPTURE_DIR");
+        if (path && id == "OpenCPN Config" && body.Contains("OpenCPN S52PLIB Safety Depth")) {
+            std::ofstream state(fs::path(path) / "mariner.json");
+            state << body.utf8_string();
+        }
+    }
 
     bool RenderGLOverlayMultiCanvas(wxGLContext*, PlugIn_ViewPort* vp, int canvas, int priority) override {
         const auto path = _wgetenv(L"ENC_CAPTURE_DIR");
@@ -96,6 +105,7 @@ public:
              << ",\"displayWidthMM\":" << PlugInGetDisplaySizeMM()
              << ",\"monitorWidthPixels\":" << monitor.dmPelsWidth
              << ",\"chartScaleFactor\":" << GetOCPNChartScaleFactor_Plugin()
+             << ",\"marinerSafetyContour\":" << PI_GetPLIBMarinerSafetyContour()
              << ",\"windowsFontSmoothing\":" << enc::reference::windowsFontSmoothingJson()
              << ",\"chartFont\":\"" << configured->GetFaceName().utf8_string()
              << "\",\"specXWidth\":" << specWidth << ",\"specXHeight\":" << specHeight

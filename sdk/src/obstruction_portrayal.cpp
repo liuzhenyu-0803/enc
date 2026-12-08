@@ -70,7 +70,7 @@ HazardGlyph ordinaryPoint(const HazardRules& rules, bool& showDepth)
 // 实测值控制标深及边线。推定的水深仅决定孤立危险，透明面保留海底水域的颜色。
 void selectObstruction(const HazardRules& rules, const DepthDisplaySettings& settings, HazardStyle& style)
 {
-    const bool isolated = style.glyph == HazardGlyph::ISODGR01;
+    const bool isolated = style.glyph == HazardGlyph::ISODGR51;
     if (rules.geometry == HazardGeometry::Point) {
         if (!isolated)
             style.glyph = ordinaryPoint(rules, style.showDepth);
@@ -82,6 +82,9 @@ void selectObstruction(const HazardRules& rules, const DepthDisplaySettings& set
     style.showDepth = rules.depth.has_value() && !isolated;
     if (rules.geometry == HazardGeometry::Line) {
         style.lowAccuracy = false; // 线定位质量逐空间边表达。
+        // OBSTRN04 的线分支遇到孤立危险即提交点线边并返回；普通线仅标出不超过 20 米的实测水深。
+        if (isolated) style.glyph=HazardGlyph::None;
+        style.showDepth=rules.depth && *rules.depth<=20. && !isolated;
         style.boundaryStyle = !isolated && deep ? StrokePattern::Dashes : StrokePattern::Dots;
         return;
     }

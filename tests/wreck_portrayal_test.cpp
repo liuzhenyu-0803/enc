@@ -77,7 +77,7 @@ private slots:
         wreck.waterLevel = 3;
         wreck.waters = {{"DEPARE", 1, 15., 20., true}};
         const auto isolated = hazardStyle(prepareHazard(wreck), {10, 10, true});
-        QCOMPARE(isolated.glyph, HazardGlyph::ISODGR01);
+        QCOMPARE(isolated.glyph, HazardGlyph::ISODGR51);
         QVERIFY(isolated.ignoreScaleMinimum && !isolated.showWreckLabel && !isolated.showSafeClearance);
         wreck.quality = {6, 7};
         const auto clearance = hazardStyle(prepareHazard(wreck), {10, 10, true});
@@ -127,7 +127,7 @@ private slots:
         const auto rules = prepareHazard(w);
         QVERIFY(!rules.depth && rules.dangerDepth == 12);
         const auto hazard = hazardStyle(rules, {15, 5, false});
-        QCOMPARE(hazard.glyph, HazardGlyph::ISODGR01);
+        QCOMPARE(hazard.glyph, HazardGlyph::ISODGR51);
         QVERIFY(hazard.ignoreScaleMinimum && !hazard.showDepth);
         const auto normal = hazardStyle(rules, {10, 5, false});
         QCOMPARE(normal.glyph, HazardGlyph::WRECKS04);

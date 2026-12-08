@@ -4,6 +4,7 @@
 #include <enc/qt/native_objects.h>
 #include <enc/qt/chart_overlay.h>
 #include <enc/gl/chart_base_layer.h>
+#include <enc/gl/chart_layer.h>
 #include <QOpenGLWidget>
 
 class QLabel;
@@ -13,11 +14,14 @@ class OverlayCanvas;
 class NativeGlCanvas final : public QOpenGLWidget {
 public:
     NativeGlCanvas(OverlayCanvas& host, std::shared_ptr<const enc::qt::NativeObjects> objects,
-                   std::shared_ptr<const enc::gl::ChartBase> base, QLabel* status);
+                   std::shared_ptr<const enc::gl::ChartBase> base, QLabel* status, std::shared_ptr<enc::gl::ChartLayer> layer,
+                   std::shared_ptr<const enc::gl::HazardSymbols> symbols, std::string cellId);
     ~NativeGlCanvas() override;
     // 栅格参考路径和 GL 宿主使用相同的底色、裁剪区和已知地理标位。
     void paintReferenceBase(QPainter& painter, const enc::qt::OverlayFrame& view) const;
     void updateStatus(bool native);
+    // 完整基础图层直接查询原生上一帧。专用两要素对照场景继续使用其原始参考入口。
+    std::optional<std::vector<enc::qt::FeatureHit>> featuresAt(QPointF point) const;
 
 protected:
     void initializeGL() override;
@@ -30,6 +34,11 @@ private:
     OverlayCanvas& host_;
     std::shared_ptr<const enc::qt::NativeObjects> objects_;
     std::unique_ptr<enc::gl::ChartBaseLayer> base_;
+    std::shared_ptr<enc::gl::ChartLayer> layer_;
+    std::shared_ptr<const enc::gl::HazardSymbols> symbols_;
+    std::shared_ptr<const enc::gl::WreckLabelImage> label_;
+    std::string cellId_;
+    double labelDpi_=0, labelRatio_=0;
     QLabel* status_;
     enc::gl::OverlayRenderer renderer_;
     QMetaObject::Connection destruction_;

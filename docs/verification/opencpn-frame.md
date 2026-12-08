@@ -50,7 +50,7 @@ python -B tools/compare_chart_frames.py tests/data/portrayal-reference/us5balba-
 
 ## 原生图层与移动端
 
-在 Demo 的“参考场景”中选“原生 OpenGL · 港图水深、陆地与岸线”，可在真实窗口缩放、平移和点选。该入口用标准 C++ 和宿主提供的 OpenGL 上下文绘制水深区、陆地、岸线及等深线。完整港图对照目前还用到 Qt 绘制其他要素。Android 和 iOS 接入仍需完成其余适用要素的对照、PC 性能复验及真机宿主验证。固定版 S-52 正式显示库另由任务 08.7 核对。[原生图层接口](../../sdk/include/enc/gl/chart_base_layer.h) · [实窗用例](../../tests/native_scene_test.cpp) · [SENC 空间边核对](senc-edges.md)
+在 Demo 的“参考场景”中选“原生 OpenGL · 巴尔的摩港完整海图”，可用宿主相机缩放、平移、开关普通测深并点选。绘制和拾取由 C++ 原生图层完成，Windows 宿主提供字形、底图和当前 GPU 目标。与本页相同的港图相机已分别在开启、关闭普通测深时通过原生整幅 RGB 零差异对照。三幅图的接边和耗时有独立记录。首个移动宿主按 Android Mapbox OpenGL ES 方案接入，正式库复核维持暂停。[原生整图和实窗](native-gl-overlay.md) · [多幅路线](native-route-performance.md) · [移动端接入](../design/mapbox-android-layer.md)
 
 Windows 可单独构建 SDK 与原生绘图库，宿主提供 OpenGL 函数解析器和已绑定的帧缓冲。此配置已经在禁用 Qt5 和 wxWidgets 包查找时构建通过。
 

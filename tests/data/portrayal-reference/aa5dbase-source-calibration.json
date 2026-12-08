@@ -1,0 +1,45 @@
+{
+  "sourceBuild": {
+    "upstream": "bd6986a0854d89c662a3d3cab011e629337fcb88",
+    "configVersion": "Version 5.14.2 Build 2026-12-08",
+    "inputKey": "ENC_REFERENCE_SAFETY_DEPTH",
+    "inputs": {
+      "gui/src/navutil.cpp": {
+        "sites": 1,
+        "upstreamSha256": "40cd51131cde4f54aa728c93b6d897fe785ab249fbf82382374aad660ac3f50a",
+        "sha256": "dd5835815ca8c88380ce7953585f6ace61f008e4c7954cbffca80ab1f8a47a13"
+      },
+      "libs/s52plib/src/s52plib.cpp": {
+        "sites": 2,
+        "upstreamSha256": "12ad475b33d3724a617981dbcf4a4396f361994e056e375b42f6633aad8700a7",
+        "sha256": "efff14338ee0ec5d3c392d413256d30109760b7188b3785eedd760d6c60edd0b"
+      }
+    },
+    "sha256Application": "4b92508530575ce9ab44c54dc1cb2ca0b96d81568ab194fab041c0bf3204d1f3"
+  },
+  "releaseApplicationSha256": "1a0b1aa4e6381ea5830de30cd3eecaefbc9d99d7ef928f9725d8151a615e66dd",
+  "controls": [
+    {
+      "safetyContour": 5,
+      "safetyDepth": 5,
+      "sourceLaunches": 2,
+      "releaseLaunches": 2,
+      "releaseManifest": "aa5dbase-safety-5-opencpn-gl.json",
+      "sourceRgbSha256": "efd8cac342c4793d1a25a52224ddc952d436d4cef51d7b19a66d8992503693be",
+      "releaseRgbSha256": "efd8cac342c4793d1a25a52224ddc952d436d4cef51d7b19a66d8992503693be",
+      "pixelsCompared": 2552766,
+      "differentPixels": 0
+    },
+    {
+      "safetyContour": 10,
+      "safetyDepth": 10,
+      "sourceLaunches": 2,
+      "releaseLaunches": 2,
+      "releaseManifest": "aa5dbase-safety-10-opencpn-gl.json",
+      "sourceRgbSha256": "eda27903485b075474af59f23dc2290bc42147987feafffb6bf2b30392b57e85",
+      "releaseRgbSha256": "eda27903485b075474af59f23dc2290bc42147987feafffb6bf2b30392b57e85",
+      "pixelsCompared": 2552766,
+      "differentPixels": 0
+    }
+  ]
+}

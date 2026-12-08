@@ -47,6 +47,8 @@ struct ReferenceScene {
 };
 
 constexpr ReferenceScene scenes[] = {
+    {"native-gl-chart", "原生 OpenGL · 巴尔的摩港完整海图", harbor, wreck352, 6093, false},
+    {"native-gl-s64-hazards", "原生 OpenGL · 安全设置与水下危险物", base, {9.84318, 10.00525}, 12000, false},
     {"native-gl-harbor", "原生 OpenGL · 港图水深、陆地与岸线", harbor, wreck352, 6093, false},
     {"native-gl-wreck352", "原生 OpenGL · 水深区与沉船", harbor, wreck352, 12000, false},
     {"mercator-quilt", "Web Mercator · 多图幅海图叠加", harbor, {-76.575, 39.222}, 120000, false},
@@ -174,11 +176,13 @@ bool MainWindow::replayReferenceScene(const QString& id, bool locateSample)
         }
     }
     const bool harborBase = id == QLatin1String("native-gl-harbor");
-    const bool native = harborBase || id == QLatin1String("native-gl-wreck352");
+    const bool hazards = id == QLatin1String("native-gl-s64-hazards");
+    const bool fullChart = id == QLatin1String("native-gl-chart");
+    const bool native = fullChart || hazards || harborBase || id == QLatin1String("native-gl-wreck352");
     if (native || quilt || id == QLatin1String("overlay-wreck352") || id == QLatin1String("mercator-wreck352")) {
         const auto projection = id == QLatin1String("overlay-wreck352") ? enc::qt::OverlayProjection::Geographic
                                                                         : enc::qt::OverlayProjection::WebMercator;
-        const auto kind = harborBase ? OverlayScene::Kind::NativeBase : native ? OverlayScene::Kind::Native :
+        const auto kind = fullChart ? OverlayScene::Kind::NativeChart : hazards ? OverlayScene::Kind::NativeHazards : harborBase ? OverlayScene::Kind::NativeBase : native ? OverlayScene::Kind::Native :
                           quilt ? OverlayScene::Kind::Quilt : OverlayScene::Kind::Single;
         if (overlayScene_ && (!overlayScene_->isVisible() || overlayScene_->projection() != projection || overlayScene_->kind() != kind))
             delete overlayScene_.data();

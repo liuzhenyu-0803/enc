@@ -2,6 +2,7 @@
 #include <enc/qt/chart_cache.h>
 #include <enc/day_chart.h>
 #include "day_portrayal.h"
+#include "../src/cell_cache_policy.h"
 
 #include <algorithm>
 #include <list>
@@ -9,35 +10,6 @@
 
 namespace enc::qt {
 namespace fs = std::filesystem;
-namespace {
-
-// 预读时预留 GDAL 数据集、原始几何和编译路径同时存在的工作空间。
-// 倍率用于冷单元的事前估算，入缓存前另核对编译结果的实际分配容量。
-bool prefetchFits(const Cell& cell, std::size_t available)
-{
-    constexpr std::uintmax_t workingRatio = 8;
-    constexpr std::size_t workingOverhead = 128U * 1024U;
-    if (available <= workingOverhead || cell.sourceFingerprints.empty())
-        return false;
-    auto allowance = (available - workingOverhead) / workingRatio;
-    fs::path path = cell.sourcePath;
-    for (std::size_t i = 0; i < cell.sourceFingerprints.size(); ++i) {
-        if (i != 0) {
-            // 再发行基础图自带非零更新号，指纹中只包含其后实际应用的更新。
-            const auto number = cell.update + 1 - static_cast<int>(cell.sourceFingerprints.size() - i);
-            path.replace_extension(std::to_string(1000 + number).substr(1));
-        }
-        std::error_code error;
-        const auto bytes = fs::file_size(path, error);
-        if (error || bytes > allowance)
-            return false;
-        allowance -= bytes;
-    }
-    return true;
-}
-
-} // namespace
-
 // LRU 队首最近使用；路径查找表避免平移时逐个检查所有缓存单元。
 struct ChartCache::Storage {
     // 仅保留身份与版本，不复制目录内的覆盖几何。

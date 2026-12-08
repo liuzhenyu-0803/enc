@@ -2,7 +2,11 @@
 #include <enc/day_chart.h>
 #include <enc/qt/chart_overlay.h>
 #include <enc/gl/chart_base_layer.h>
+#include <enc/gl/chart_layer.h>
+#include <enc/qt/native_resources.h>
+#include <enc/qt/native_sounding_font.h>
 #include "portrayal_basemap.h"
+#include "reference_scene_settings.h"
 #include "windows_font_smoothing.h"
 #include "../sdk/qt/gl_chart_frame.h"
 
@@ -25,53 +29,7 @@
 #include <stdexcept>
 
 namespace {
-// 参考清单有缺项时终止复放，避免 Qt 的 JSON 默认值产生另一套看似合理的画面。
-double number(const QJsonObject& object, const char* key, double low, double high)
-{
-    const auto value = object.value(key);
-    const double n = value.toDouble();
-    if (!value.isDouble() || !std::isfinite(n) || n < low || n > high)
-        throw std::runtime_error(std::string("Invalid numeric field: ") + key);
-    return n;
-}
-
-// 尺寸、版次和显示类别只接受整数。
-int integer(const QJsonObject& object, const char* key, int low, int high)
-{
-    const double n = number(object, key, low, high);
-    if (n != std::floor(n)) throw std::runtime_error(std::string("Expected integer: ") + key);
-    return static_cast<int>(n);
-}
-
-// 所有影响要素显隐的开关都必须从基准读取。
-bool flag(const QJsonObject& object, const char* key)
-{
-    if (!object.value(key).isBool()) throw std::runtime_error(std::string("Expected boolean: ") + key);
-    return object.value(key).toBool();
-}
-
-// 显式应用航海员设置与文字组。
-enc::DepthDisplaySettings displaySettings(const QJsonObject& display)
-{
-    enc::DepthDisplaySettings s;
-    s.safetyDepth = number(display, "safetyDepth", 0, 20000);
-    s.safetyContour = number(display, "safetyContour", 0, 20000);
-    s.displayCategory = integer(display, "displayCategory", 0, 2);
-    s.showSoundings = flag(display, "showSoundings");
-    s.symbolizedBoundaries = flag(display, "symbolizedBoundaries");
-    s.simplifiedPoints = flag(display, "simplifiedPoints");
-    s.showQuality = flag(display, "showQuality");
-    s.showAtonText = flag(display, "showAtonText");
-    s.showLightDescriptions = flag(display, "showLightDescriptions");
-    s.showAnchorInfo = flag(display, "showAnchorInfo");
-    if (!display.value("textGroups").isArray()) throw std::runtime_error("Expected textGroups array");
-    s.textGroups.clear();
-    for (const auto& value : display.value("textGroups").toArray()) {
-        if (!value.isDouble() || value.toInt(-2) < -1) throw std::runtime_error("Invalid text group");
-        s.textGroups.insert(value.toInt());
-    }
-    return s;
-}
+using namespace enc::reference;
 
 // 使用与 OpenCPN toSM 相同的球面半径和中心像素；绝不由图上物标拟合相机。
 enc::qt::OverlayFrame replayCamera(const QJsonObject& camera, const QSize& physical, double dpr)
@@ -100,29 +58,19 @@ enc::qt::OverlayFrame replayCamera(const QJsonObject& camera, const QSize& physi
     return {projection, QRectF(QPointF(), QSizeF(physical)/dpr), number(camera,"scaleDenominator",1,1e12)};
 }
 
-// 校验更新链与图幅身份，避免把另一版图幅的差异归入绘制误差。
-enc::Cell referenceCell(const QJsonObject& cell, const QString& directory)
-{
-    const auto catalog = enc::readCatalog(std::filesystem::u8path(directory.toUtf8().constData()));
-    const auto id = cell.value("id").toString().toStdString();
-    const int edition = integer(cell, "edition", 1, 65535);
-    const int update = integer(cell, "update", 0, 999);
-    const auto match = std::find_if(catalog.cells.begin(), catalog.cells.end(), [&](const auto& c) {
-        return c.id == id && c.edition == edition && c.update == update;
-    });
-    if (match == catalog.cells.end()) throw std::runtime_error("ENC identity, edition or update mismatch: " + id);
-    return *match;
-}
+// 原生基础图面用于独立诊断，原生完整候选和 Qt 参考各自运行相同宿主回放。
+enum class Engine { Qt, NativeBase, Native };
 
 // 只输入源海图和参数；像素比较在另一工具内完成。
-QImage render(const QJsonObject& manifest, const QString& directory, const QString& hostBasemap, bool nativeBase)
+QImage render(const QJsonObject& manifest, const QString& directory, const QString& hostBasemap, Engine engine, const QString& omit)
 {
     const auto camera = manifest.value("camera").toObject();
     const auto display = manifest.value("display").toObject();
     const QSize size(integer(camera, "width", 1, 16384), integer(camera, "height", 1, 16384));
     const double dpr = number(display, "devicePixelRatio", .25, 8);
     auto settings = displaySettings(display);
-    settings.displayPixelsPerMm = number(camera,"monitorWidthPixels",1,100000) / number(camera,"displayWidthMM",1,20000);
+    settings.displayWidthMm = number(camera,"displayWidthMM",1,20000);
+    settings.displayPixelsPerMm = number(camera,"monitorWidthPixels",1,100000) / settings.displayWidthMm;
     settings.declutterText = flag(display,"declutterText");
     const auto palette = display.value("scheme").toString();
     if (palette != "DAY_BRIGHT" && palette != "DUSK" && palette != "NIGHT")
@@ -136,7 +84,19 @@ QImage render(const QJsonObject& manifest, const QString& directory, const QStri
     const double dy = (size.height()/2 - camera.value("centerY").toDouble())/dpr;
     chartFrame.worldToScreen = frame.worldToScreen * QTransform::fromTranslate(dx,dy);
     const auto cell = referenceCell(manifest.value("cell").toObject(), directory);
-    const auto chart = enc::readDayChart(cell);
+    auto chart = enc::readDayChart(cell);
+    // 单类剔除供定位两条路径的画面差异；常规验收始终重绘完整单元。
+    if (!omit.isEmpty()) {
+        const auto name=omit.toStdString();
+        auto filter=[&](auto& group) {
+            group.erase(std::remove_if(group.begin(),group.end(),[&](const auto& f) {
+                return f.objectIndex>=0 && std::size_t(f.objectIndex)<chart.objects.size() &&
+                       chart.objects[f.objectIndex].objectClass==name;
+            }),group.end());
+        };
+        filter(chart.features); filter(chart.navPoints); filter(chart.lookupFeatures); filter(chart.soundings);
+        filter(chart.wrecks); filter(chart.obstructions); filter(chart.seabedEdges);
+    }
     if (!chart.error.empty()) throw std::runtime_error(chart.error);
     QFile shape(hostBasemap);
     QCryptographicHash hash(QCryptographicHash::Sha256);
@@ -170,22 +130,36 @@ QImage render(const QJsonObject& manifest, const QString& directory, const QStri
         throw std::runtime_error("Qt OpenGL paint engine unavailable");
     paintReferenceBasemap(painter, frame, hostBasemap, scheme);
     std::unique_ptr<enc::qt::ChartOverlay> overlay;
-    if (!nativeBase) {
+    if (engine==Engine::Qt) {
         overlay = std::make_unique<enc::qt::ChartOverlay>(cell,chart,enc::qt::OverlayProjection::WebMercator);
         overlay->paint(painter, chartFrame, settings, scheme, enc::qt::ChartPass::Graphics);
     }
     painter.end();
-    if (nativeBase) {
-        enc::gl::ChartBaseLayer layer(std::make_shared<enc::gl::ChartBase>(cell,chart));
-        std::string error;
-        if (!layer.initialize([&](const char* n) { return context.getProcAddress(n); },false,error))
-            throw std::runtime_error(error);
+    std::unique_ptr<enc::gl::ChartLayer> native;
+    const std::array<int,4> scissor{0,0,size.width(),size.height()};
+    if (engine!=Engine::Qt) {
         const auto center = chartFrame.worldToScreen.inverted().map(frame.screenRect.center());
         const enc::gl::ChartBaseView cameraView{center.x(),center.y(),frame.worldToScreen.m11()*dpr,
             double(size.width()),double(size.height()),frame.scaleDenominator};
         context.functions()->glViewport(0,0,size.width(),size.height());
-        if (!layer.draw(cameraView,{0,0,size.width(),size.height()},settings,scheme,error)) throw std::runtime_error(error);
-        layer.release();
+        const auto resolve=[&](const char* n) { return context.getProcAddress(n); };
+        std::string error;
+        if (engine==Engine::NativeBase) {
+            enc::gl::ChartBaseLayer layer(std::make_shared<enc::gl::ChartBase>(cell,chart));
+            if (!layer.initialize(resolve,false,error) || !layer.draw(cameraView,scissor,settings,scheme,error))
+                throw std::runtime_error(error);
+            layer.release();
+        } else {
+            native=std::make_unique<enc::gl::ChartLayer>(cell,chart);
+            native->setTextRasterizer(enc::qt::nativeChartText);
+            native->setSoundingFontProvider(enc::qt::nativeSoundingFont);
+            const auto symbols=std::make_shared<enc::gl::HazardSymbols>(enc::gl::HazardSymbols::load(
+                enc::qt::portrayalDataDirectory(),scheme));
+            auto label=enc::qt::nativeWreckLabel(dpiX,dpr,scheme);
+            if (!native->initialize(resolve,false,error) ||
+                !native->drawGraphics(cameraView,scissor,settings,scheme,dpiX*dpr,symbols,label,error))
+                throw std::runtime_error(error);
+        }
     }
     // OpenCPN 先在 RGBA8 纹理中缓存完整图面，再把它送到窗口并在窗口上叠字。
     const auto bits = camera.value("colorBits").toArray();
@@ -202,6 +176,10 @@ QImage render(const QJsonObject& manifest, const QString& directory, const QStri
     if (overlay) {
         QPainter text(&device);
         overlay->paint(text,chartFrame,settings,scheme,enc::qt::ChartPass::Text);
+    }
+    if (native) {
+        native->drawText(scissor);
+        native->release();
     }
     std::cout << context.functions()->glGetString(GL_RENDERER) << ", "
               << context.functions()->glGetString(GL_VERSION) << ", "
@@ -226,15 +204,22 @@ int main(int argc, char** argv)
     QApplication app(argc, argv);
     const auto args = app.arguments();
     try {
-        const bool nativeBase = args.size()==6 && args[5]=="--native-base";
-        if (args.size()!=5 && !nativeBase)
-            throw std::runtime_error("Usage: render_chart_frame manifest.json ENC-directory new-sdk.png host-basemap.shp [--native-base]");
+        auto options=args.mid(5);
+        QString omit;
+        if (options.size()>=2 && options[options.size()-2]=="--omit-class") {
+            omit=options.takeLast();
+            options.removeLast();
+        }
+        const auto mode=options.value(0);
+        if (args.size()<5 || (!options.isEmpty() && !(options.size()==1 && (mode=="--native" || mode=="--native-base"))))
+            throw std::runtime_error("Usage: render_chart_frame manifest.json ENC-directory new-sdk.png host-basemap.shp [--native|--native-base] [--omit-class S57-CLASS]");
         QFile input(args[1]);
         if (!input.open(QIODevice::ReadOnly)) throw std::runtime_error("Cannot open manifest");
         QJsonParseError parseError;
         const auto manifest = QJsonDocument::fromJson(input.readAll(), &parseError);
         if (parseError.error || !manifest.isObject()) throw std::runtime_error("Invalid manifest JSON");
-        const auto frame = render(manifest.object(), args[2], args[4], nativeBase);
+        const auto frame=render(manifest.object(),args[2],args[4],mode=="--native"?Engine::Native:
+                                mode=="--native-base"?Engine::NativeBase:Engine::Qt,omit);
         if (frame.isNull()) throw std::runtime_error("Framebuffer readback failed");
         QFile output(args[3]);
         if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly)) throw std::runtime_error("Output must be a new file");

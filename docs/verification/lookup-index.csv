@@ -26,7 +26,7 @@ Lines,Line,mariner-overlay,candidate,self,outside-input,,,,,PASTRK01,unsampled,o
 Lines,Line,mariner-overlay,candidate,self,outside-input,,,,,VRMEBL01,unsampled,other-line,,2,ebline vrmark,878 908
 Lines,Line,unresolved,candidate,self,lookup,,,,,,unsampled,other-line,,21,CHNWIR RESTRC TRFLNE ZEMCNT _cmapl convyr gatcon pipohd ponton slcons,712 852 872-876 882-886 891-894 907 959-960 2987-2988
 Paper,Point,auxiliary-catalog,candidate,self,lookup,,,,,,unsampled,other-point,,89,$CSYMB $TEXTS,2881-2904 2906-2970
-Paper,Point,auxiliary-catalog,candidate,self,lookup,SY:DANGER53:missing,SY:DANGER53:missing,,,,unsampled,other-point,,1,$CSYMB,2905
+Paper,Point,auxiliary-catalog,candidate,self,lookup,SY:DANGER53:missing,,,,,unsampled,other-point,,1,$CSYMB,2905
 Paper,Point,fallback,candidate,self,lookup-fallback,,,,,,unsampled,other-point,,1,######,1712
 Paper,Point,geo-meta,candidate,self,depth-coast,,,,,,unsampled,other-point,,1,SOUNDG,2375
 Paper,Point,geo-meta,candidate,self,hazard,,,,,,unsampled,other-point,,9,OBSTRN UWTROC WRECKS,2307 2309 2311 2313 2315 2509 2529-2531
@@ -45,7 +45,7 @@ Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,,,unsampled,other-point,
 Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,,,unsampled,other-point,three-png-transparent-dusk-night,4,BCNLAT BOYLAT,3028-3029 3033-3034
 Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,parenthesis,,unsampled,other-point,three-png,6,DAYMAR,2040 2048 2058 2067 2077 2083
 Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,CATLAM,,,unsampled,other-point,,1,BCNSPP,1785
-Paper,Point,geo-meta,candidate,self,lookup-paper-nav,SY:BCNCON81:missing,SY:BCNCON81:missing,BOYSHP,,,unsampled,other-point,,1,BCNSPP,1782
+Paper,Point,geo-meta,candidate,self,lookup-paper-nav,SY:BCNCON81:missing,,BOYSHP,,,unsampled,other-point,,1,BCNSPP,1782
 Paper,Point,geo-meta,candidate,self,lookup-paper-nav,SY:BOYSPH79:missing,,,,,unsampled,other-point,,1,BOYLAT,1887
 Paper,Point,geo-meta,candidate,self,lookup-paper-nav,SY:TOPSHP33:missing,,,,,unsampled,other-point,,1,DAYMAR,2056
 Paper,Point,geo-meta,candidate,self,nav,,,,,,unsampled,other-point,,82,LIGHTS TOPMAR,2378-2452 3020-3021 3037 3044 3049 3053-3054
@@ -56,18 +56,18 @@ Paper,Point,inland,candidate,self,outside-input,,,,,,unsampled,other-point,,245,
 Paper,Point,inland,candidate,self,outside-input,,,CATDIS,,,unsampled,other-point,,1,dismar,2630
 Paper,Point,inland,candidate,self,outside-input,,,CATDIS|hunits,,,unsampled,other-point,,4,dismar,2628-2629 2631-2632
 Paper,Point,inland,candidate,self,outside-input,,,cathaf,,,unsampled,other-point,,6,termnl,2811-2816
-Paper,Point,inland,candidate,self,outside-input,SY:BOYLAT54:missing,SY:BOYLAT54:missing,,,,unsampled,other-point,,2,boywtw,2603-2604
-Paper,Point,inland,candidate,self,outside-input,SY:BOYLAT55:missing,SY:BOYLAT55:missing,,,,unsampled,other-point,,4,boywtw,2605-2606 2609-2610
-Paper,Point,inland,candidate,self,outside-input,SY:BOYLAT56:missing,SY:BOYLAT56:missing,,,,unsampled,other-point,,2,boywtw,2607-2608
+Paper,Point,inland,candidate,self,outside-input,SY:BOYLAT54:missing,,,,,unsampled,other-point,,2,boywtw,2603-2604
+Paper,Point,inland,candidate,self,outside-input,SY:BOYLAT55:missing,,,,,unsampled,other-point,,4,boywtw,2605-2606 2609-2610
+Paper,Point,inland,candidate,self,outside-input,SY:BOYLAT56:missing,,,,,unsampled,other-point,,2,boywtw,2607-2608
 Paper,Point,mariner-overlay,candidate,self,outside-input,,,,,,unsampled,other-point,,34,cursor dnghlt events marfea marnot mnufea plnpos positn refpnt tidcur waypnt,2626 2639-2640 2650-2656 2765-2781 2788 2829-2831 2877-2879
 Paper,Point,mariner-overlay,candidate,self,outside-input,,,,,OWNSHP02,unsampled,other-point,,1,ownshp,2764
 Paper,Point,mariner-overlay,candidate,self,outside-input,,,,,VESSEL01,unsampled,other-point,,1,vessel,2876
 Paper,Point,unresolved,candidate,self,lookup,,,,,,unsampled,other-point,,138,ACHPNT ANNOTA BUIREL GENNAV MONUMT TOWERS _RDOCAL _bcngn _boygn _extgn _slgto _texto bcnlat boylat chkpnt cranes curent cursor slcons wtwgag,1715 1999 2294 2453-2468 2470-2478 2480-2496 2534-2543 2546-2573 2620-2625 2627 2782-2786 2799-2800 2880 2971-2979 2982-2986 2989 2992-2998 3004-3009 3012-3017 3026-3027 3038-3040 3043
 Paper,Point,unresolved,candidate,self,lookup,,,,,OBSTRN04,unsampled,other-point,,1,uwtroc,2874
-Paper,Point,unresolved,candidate,self,lookup,SY:BOYSPR02:missing,SY:BOYSPR02:missing,,,,unsampled,other-point,,1,_slgto,2981
-Paper,Point,unresolved,candidate,self,lookup,SY:BOYSPR03:missing,SY:BOYSPR03:missing,,,,unsampled,other-point,,1,_slgto,2980
+Paper,Point,unresolved,candidate,self,lookup,SY:BOYSPR02:missing,,,,,unsampled,other-point,,1,_slgto,2981
+Paper,Point,unresolved,candidate,self,lookup,SY:BOYSPR03:missing,,,,,unsampled,other-point,,1,_slgto,2980
 Paper,Point,unresolved,candidate,self,lookup,SY:TOWERS74|:missing,,,parenthesis,,unsampled,other-point,,1,TOWERS,2469
-Paper,Point,unresolved,candidate,self,lookup,SY:VEHTRF01:missing,SY:VEHTRF01:missing,,,,unsampled,other-point,,1,vehtrf,2875
+Paper,Point,unresolved,candidate,self,lookup,SY:VEHTRF01:missing,,,,,unsampled,other-point,,1,vehtrf,2875
 Paper,Point,unresolved,duplicate-match,other,lookup,,,,,,not-selected,,,1,TOWERS,2479
 Plain,Area,auxiliary-catalog,candidate,self,lookup,,,,,,unsampled,other-area,,28,$AREAS $TEXTS,313-340
 Plain,Area,fallback,candidate,self,lookup-fallback,,,,,,unsampled,other-area,,1,######,1
@@ -107,9 +107,9 @@ Plain,Area,inland,candidate,self,outside-input,,,cathaf,,,unsampled,other-area,,
 Plain,Area,mariner-overlay,candidate,self,outside-input,,,,,,unsampled,other-area,,3,dnghlt marfea mnufea,255 277-278
 Plain,Area,unresolved,candidate,self,lookup,,,,,,unsampled,other-area,,7,cranes flodoc gatcon hulkes ponton slcons,252-253 259-260 274 279 281
 Plain,Area,unresolved,candidate,self,lookup,,,,,DEPARE02,unsampled,other-area,,1,excnst,256
-Plain,Area,unresolved,candidate,self,lookup,SY:VEHTRF01:missing,SY:VEHTRF01:missing,,,,unsampled,other-area,,1,vehtrf,312
+Plain,Area,unresolved,candidate,self,lookup,SY:VEHTRF01:missing,,,,,unsampled,other-area,,1,vehtrf,312
 Simplified,Point,auxiliary-catalog,candidate,self,lookup,,,,,,unsampled,other-point,,89,$CSYMB $TEXTS,1607-1630 1632-1696
-Simplified,Point,auxiliary-catalog,candidate,self,lookup,SY:DANGER53:missing,SY:DANGER53:missing,,,,unsampled,other-point,,1,$CSYMB,1631
+Simplified,Point,auxiliary-catalog,candidate,self,lookup,SY:DANGER53:missing,,,,,unsampled,other-point,,1,$CSYMB,1631
 Simplified,Point,fallback,candidate,self,lookup-fallback,,,,,,unsampled,other-point,,1,######,961
 Simplified,Point,geo-meta,candidate,self,depth-coast,,,,,,sampled,sounding,,1,SOUNDG,1260
 Simplified,Point,geo-meta,candidate,self,hazard,,,,,,partial,obstruction-safety,,2,OBSTRN UWTROC,1200 1277
@@ -141,12 +141,12 @@ Simplified,Point,inland,candidate,self,outside-input,,,,,,unsampled,other-point,
 Simplified,Point,inland,candidate,self,outside-input,,,,,TOPMARI1,unsampled,other-point,,1,topmar,1598
 Simplified,Point,inland,candidate,self,outside-input,,,CATDIS|hunits,,,unsampled,other-point,,4,dismar,1402-1405
 Simplified,Point,inland,candidate,self,outside-input,,,cathaf,,,unsampled,other-point,,6,termnl,1577-1582
-Simplified,Point,inland,candidate,self,outside-input,SY:BOYLAT52:missing,SY:BOYLAT52:missing,,,,unsampled,other-point,,5,boywtw,1349 1351 1353 1355 1357
-Simplified,Point,inland,candidate,self,outside-input,SY:BOYLAT53:missing,SY:BOYLAT53:missing,,,,unsampled,other-point,,5,boywtw,1348 1350 1352 1354 1356
-Simplified,Point,inland,candidate,self,outside-input,SY:BOYLAT54:missing,SY:BOYLAT54:missing,,,,unsampled,other-point,,2,boywtw,1376-1377
-Simplified,Point,inland,candidate,self,outside-input,SY:BOYLAT55:missing,SY:BOYLAT55:missing,,,,unsampled,other-point,,12,boywtw,1360-1361 1364-1365 1368-1369 1372-1373 1378-1379 1382-1383
-Simplified,Point,inland,candidate,self,outside-input,SY:BOYLAT56:missing,SY:BOYLAT56:missing,,,,unsampled,other-point,,12,boywtw,1358-1359 1362-1363 1366-1367 1370-1371 1374-1375 1380-1381
-Simplified,Point,inland,candidate,self,outside-input,SY:boyspp50:missing,SY:boyspp50:missing,,,,unsampled,other-point,,2,boywtw,1384 1387
+Simplified,Point,inland,candidate,self,outside-input,SY:BOYLAT52:missing,,,,,unsampled,other-point,,5,boywtw,1349 1351 1353 1355 1357
+Simplified,Point,inland,candidate,self,outside-input,SY:BOYLAT53:missing,,,,,unsampled,other-point,,5,boywtw,1348 1350 1352 1354 1356
+Simplified,Point,inland,candidate,self,outside-input,SY:BOYLAT54:missing,,,,,unsampled,other-point,,2,boywtw,1376-1377
+Simplified,Point,inland,candidate,self,outside-input,SY:BOYLAT55:missing,,,,,unsampled,other-point,,12,boywtw,1360-1361 1364-1365 1368-1369 1372-1373 1378-1379 1382-1383
+Simplified,Point,inland,candidate,self,outside-input,SY:BOYLAT56:missing,,,,,unsampled,other-point,,12,boywtw,1358-1359 1362-1363 1366-1367 1370-1371 1374-1375 1380-1381
+Simplified,Point,inland,candidate,self,outside-input,SY:boyspp50:missing,,,,,unsampled,other-point,,2,boywtw,1384 1387
 Simplified,Point,inland,candidate,self,outside-input,SY:rdocal02:missing,,,,,unsampled,other-point,,3,rdocal,1548-1550
 Simplified,Point,inland,candidate,self,outside-input,SY:rdocal03:missing,,,,,unsampled,other-point,,1,rdocal,1551
 Simplified,Point,inland,replaced,other,outside-input,,,,,,not-selected,,,3,notmrk,1488-1490
@@ -155,9 +155,9 @@ Simplified,Point,mariner-overlay,candidate,self,outside-input,,,,,OWNSHP02,unsam
 Simplified,Point,mariner-overlay,candidate,self,outside-input,,,,,VESSEL01,unsampled,other-point,,1,vessel,1602
 Simplified,Point,unresolved,candidate,self,lookup,,,,,,unsampled,other-point,,73,ACHPNT ANNOTA BUIREL GENNAV MONUMT TOWERS _bcngn _boygn _extgn _slgto _texto bcnlat boylat chkpnt cranes curent cursor slcons wtwgag,964 1068 1181 1264 1302-1329 1332-1347 1394-1399 1401 1565-1566 1606 1697-1705 1708-1711 2990-2991
 Simplified,Point,unresolved,candidate,self,lookup,,,,,OBSTRN04,unsampled,other-point,,1,uwtroc,1600
-Simplified,Point,unresolved,candidate,self,lookup,SY:BOYSPR02:missing,SY:BOYSPR02:missing,,,,unsampled,other-point,,1,_slgto,1707
-Simplified,Point,unresolved,candidate,self,lookup,SY:BOYSPR03:missing,SY:BOYSPR03:missing,,,,unsampled,other-point,,1,_slgto,1706
-Simplified,Point,unresolved,candidate,self,lookup,SY:VEHTRF01:missing,SY:VEHTRF01:missing,,,,unsampled,other-point,,1,vehtrf,1601
+Simplified,Point,unresolved,candidate,self,lookup,SY:BOYSPR02:missing,,,,,unsampled,other-point,,1,_slgto,1707
+Simplified,Point,unresolved,candidate,self,lookup,SY:BOYSPR03:missing,,,,,unsampled,other-point,,1,_slgto,1706
+Simplified,Point,unresolved,candidate,self,lookup,SY:VEHTRF01:missing,,,,,unsampled,other-point,,1,vehtrf,1601
 Symbolized,Area,auxiliary-catalog,candidate,self,lookup,,,,,,unsampled,other-area,,28,$AREAS $TEXTS,660-687
 Symbolized,Area,fallback,candidate,self,lookup-fallback,,,,,,unsampled,other-area,,1,######,341
 Symbolized,Area,geo-meta,candidate,other,depth-coast,,,,,,unsampled,other-area,,1,DEPARE,380
@@ -190,4 +190,4 @@ Symbolized,Area,inland,candidate,self,outside-input,,,cathaf,,,unsampled,other-a
 Symbolized,Area,mariner-overlay,candidate,self,outside-input,,,,,,unsampled,other-area,,3,dnghlt marfea mnufea,602 624-625
 Symbolized,Area,unresolved,candidate,self,lookup,,,,,,unsampled,other-area,,8,NATARE cranes flodoc gatcon hulkes ponton slcons,460 599-600 606-607 621 626 628
 Symbolized,Area,unresolved,candidate,self,lookup,,,,,DEPARE02,unsampled,other-area,,1,excnst,603
-Symbolized,Area,unresolved,candidate,self,lookup,SY:VEHTRF01:missing,SY:VEHTRF01:missing,,,,unsampled,other-area,,1,vehtrf,659
+Symbolized,Area,unresolved,candidate,self,lookup,SY:VEHTRF01:missing,,,,,unsampled,other-area,,1,vehtrf,659

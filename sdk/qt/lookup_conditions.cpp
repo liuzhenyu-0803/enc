@@ -1,6 +1,6 @@
 // 海图顶标、覆盖边界和新对象的条件过程。自船、避险线等航海员叠加有独立数据来源。
 #include "lookup_conditions.h"
-#include "lookup_engine.h"
+#include "../src/symins.h"
 #include <array>
 
 namespace enc::qt {
@@ -23,7 +23,7 @@ QString topmark(const FeatureInfo& feature, bool floating)
 }
 
 std::optional<QString> lookupCondition(const QString& procedure, const FeatureInfo& feature,
-                                       bool floatingPlatform, int primitive)
+                                       bool floatingPlatform, int)
 {
     if (procedure=="TOPMAR01") return topmark(feature,floatingPlatform);
     if (procedure=="DATCVR01") {
@@ -31,14 +31,8 @@ std::optional<QString> lookupCondition(const QString& procedure, const FeatureIn
         return QString();
     }
     if (procedure=="SYMINS01") {
-        const auto raw = feature.attribute("SYMINS");
-        if (raw.size()<=2048) {
-            const auto instructions = QString::fromUtf8(raw.data(),int(raw.size())).trimmed();
-            if (lookupEngine().acceptsEncodedInstructions(instructions)) return instructions;
-        }
-        if (primitive==2) return QStringLiteral("LC(NEWOBJ01)");
-        if (primitive==3) return QStringLiteral("SY(NEWOBJ01);LS(DASH,2,CHMGD)");
-        return QStringLiteral("SY(NEWOBJ01)");
+        const auto raw=encodedSymbolInstructions(feature);
+        return QString::fromUtf8(raw.data(),int(raw.size()));
     }
     return std::nullopt;
 }

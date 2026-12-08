@@ -1,0 +1,280 @@
+// 在没有 Qt 图示实现的宿主中，用真实 ENC、原版 PNG 和实际 GL 颜色附件检验危险标位。
+#include <enc/gl/hazard_marks.h>
+#include <enc/gl/point_marks.h>
+#include "../sdk/gl/point_instructions.h"
+#include <QDir>
+#include <QOffscreenSurface>
+#include <QOpenGLContext>
+#include <QOpenGLFramebufferObject>
+#include <QOpenGLFunctions>
+#include <QtTest>
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace {
+using namespace enc;
+using namespace enc::gl;
+
+// 相机中心固定在源地理坐标上；使用整物理像素验证规则和图块定位。
+ChartBaseView camera(GeoPoint p,int size=128)
+{
+    constexpr double pi=3.14159265358979323846;
+    return {.5+p.lon/360.,.5-std::asinh(std::tan(p.lat*pi/180.))/(2*pi),24000000.,double(size),double(size),6000.};
+}
+
+// 顶点 UV 对应固定版 XML 的真实原点，避免仅按色块面积判断选图。
+bool uses(const HazardMark& mark,const HazardSymbols& symbols,const char* name)
+{
+    const auto* glyph=symbols.find(name);
+    if (!glyph) return false;
+    const auto& atlas=symbols.atlas();
+    for (std::size_t i=0;i+5<mark.vertices.size();i+=3) {
+        const auto& a=mark.vertices[i]; const auto& c=mark.vertices[i+5];
+        if (std::lround(a.u*atlas.width)==glyph->source.left && std::lround(a.v*atlas.height)==glyph->source.top &&
+            std::lround(c.u*atlas.width)==glyph->source.left+glyph->source.width &&
+            std::lround(c.v*atlas.height)==glyph->source.top+glyph->source.height) return true;
+    }
+    return false;
+}
+
+// 独立读取不同配色的真实 PNG，检查行序和透明颜色。
+const QString dataPath=qEnvironmentVariable("ENC_S52_DATA_DIR",QStringLiteral(ENC_S52_TEST_DATA_DIR));
+}
+
+class NativeMarksTest final : public QObject {
+    Q_OBJECT
+private slots:
+    // 日、昏、夜的原始 RGBA 字节必须逐行等于独立解码器，包括 alpha 为零的纹素。
+    void originalAtlas()
+    {
+        const QStringList images{"rastersymbols-day.png","rastersymbols-dusk.png","rastersymbols-dark.png"};
+        for (int i=0;i<images.size();++i) {
+            const auto symbols=HazardSymbols::load(std::filesystem::u8path(dataPath.toStdString()),ColorScheme(i));
+            const auto& atlas=symbols.atlas();
+            QVERIFY(symbols.find("PLNPOS02") && symbols.reach96()<1000);
+            std::vector<Vertex> undefinedPivot;
+            symbols.appendSymbol(undefinedPivot,0,0,"PLNPOS02",96);
+            QVERIFY(undefinedPivot.empty());
+            const auto expected=QImage(QDir(dataPath).filePath(images[i])).convertToFormat(QImage::Format_RGBA8888);
+            QCOMPARE(atlas.width,expected.width()); QCOMPARE(atlas.height,expected.height());
+            for (int y=0;y<atlas.height;++y)
+                QVERIFY(std::memcmp(expected.constScanLine(y),atlas.rgba.data()+std::size_t(y)*atlas.width*4,atlas.width*4)==0);
+        }
+    }
+
+    // 固定版没有这些点符号。核对取图 UV、线回退所用的点 Rule 及原点，区别同名线型。
+    void originalResourceFallback()
+    {
+        const auto symbols=HazardSymbols::load(std::filesystem::u8path(dataPath.toStdString()),ColorScheme::Day);
+        for (const char* missing:{"FLTHAZ02","ESSARE01","PSSARE01","BOYSPH79","TOPSHP33","DGPS01DRFSTA01","rdocal02"}) {
+            HazardMark mark;
+            symbols.appendSymbol(mark.vertices,0,0,missing,96);
+            QVERIFY(uses(mark,symbols,"QUESMRK1"));
+        }
+        HazardMark tower;
+        symbols.appendSymbol(tower.vertices,0,0,"TOWERS74|",96);
+        QVERIFY(uses(tower,symbols,"TOWERS74"));
+        const auto* line=symbols.areas().instructionLine("QUESMRK1");
+        const auto* fallback=symbols.areas().instructionLine("ARCSLN01");
+        QVERIFY(line && fallback && line!=fallback);
+        QCOMPARE(fallback,symbols.areas().instructionLine("NEWOBJ01"));
+        QCOMPARE(line->periodMm,16.56); QCOMPARE(fallback->periodMm,.05);
+        QVERIFY(!fallback->ink.empty());
+        const auto first=fallback->ink.front().paths.front().front();
+        QCOMPARE(first.x,15.65); QCOMPARE(first.y,13.16);
+        QCOMPARE(fallback->ink.front().color,std::string("CHMGD"));
+    }
+
+    // 基本显示页包含 WRECKS #113 和 UWTROC #114，各自使用相同的邻接水域和标深值。
+    void actualHazardSettings()
+    {
+        const QString root=qEnvironmentVariable("ENC_S64_DISPLAY_DIR",QStringLiteral(ENC_S64_DEFAULT_DIR));
+        const auto file=QDir(root).filePath("Base/ENC_ROOT/AA5DBASE.000");
+        if (!QFileInfo::exists(file) && qEnvironmentVariableIntValue("ENC_REQUIRE_REFERENCE_PORTRAYAL")!=1 &&
+            !qEnvironmentVariableIsSet("ENC_S64_DISPLAY_DIR")) QSKIP("未配置 S-64 基本显示页");
+        const auto chart=readDayChart(std::filesystem::u8path(file.toStdString()));
+        QVERIFY2(chart.error.empty(),chart.error.c_str());
+        const auto symbols=HazardSymbols::load(std::filesystem::u8path(dataPath.toStdString()),ColorScheme::Day);
+        const HazardMarks marks(chart);
+        for (const auto& object:std::array<std::pair<const char*,int>,2>{{{"WRECKS",113},{"UWTROC",114}}}) {
+            const auto find=[&](const auto& hazard){const auto& info=chart.objects.at(hazard.objectIndex);
+                return info.objectClass==object.first && info.recordId==object.second;};
+            const UnderwaterHazard* item=nullptr;
+            for (const auto& wreck:chart.wrecks) if (find(wreck)) item=&wreck;
+            for (const auto& rock:chart.obstructions) if (find(rock)) item=&rock;
+            QVERIFY(item);
+            const auto view=camera(item->position);
+            DepthDisplaySettings settings;
+            settings.safetyDepth=10;
+            const auto selected=[&](const DepthDisplaySettings& s) {
+                const auto layout=marks.layout(view,s,96,symbols);
+                for (const auto& m:layout) if (m.objectIndex==item->objectIndex) return m;
+                return HazardMark{};
+            };
+            settings.safetyContour=10;
+            auto m=selected(settings);
+            QVERIFY(uses(m,symbols,"ISODGR51")); QCOMPARE(m.priority,8);
+            settings.safetyContour=5;
+            m=selected(settings);
+            QVERIFY(uses(m,symbols,"SOUNDG21")); QVERIFY(uses(m,symbols,"SOUNDG10"));
+            QVERIFY(uses(m,symbols,object.second==113?"DANGER52":"DANGER51"));
+            settings.safetyDepth=11;
+            m=selected(settings);
+            QVERIFY(uses(m,symbols,"SOUNDS21")); QVERIFY(uses(m,symbols,"SOUNDS10"));
+        }
+        // 同一 S-64 面状碍航物在足够大的源框中保留完整位图，缩小时逐枚消隐。
+        const auto area=std::find_if(chart.obstructions.begin(),chart.obstructions.end(),[&](const auto& h) {
+            return chart.objects.at(h.objectIndex).recordId==75;
+        });
+        QVERIFY(area!=chart.obstructions.end() && area->sourceExtent);
+        auto map=camera(area->position,512);
+        const auto plotted=[&]() {
+            for (auto m:marks.layout(map,{},96,symbols)) if (m.objectIndex==area->objectIndex) return m;
+            return HazardMark{};
+        };
+        // 此版查表请求 FLTHAZ02，原符号库缺少定义；_LUP2rules 统一回退到 QUESMRK1。
+        const auto areaMark=plotted(); QCOMPARE(areaMark.primitive,3); QVERIFY(uses(areaMark,symbols,"QUESMRK1"));
+        const auto& extent=*area->sourceExtent;
+        QVERIFY(std::abs(areaMark.screenX-(256.+(.5+(extent.west+extent.east)/720.-map.centerX)*map.worldPixels))<.01);
+        map.worldPixels/=1000.; QVERIFY(plotted().vertices.empty());
+
+        // OBSTRN04 的浅水线在包围盒中心绘制标深，孤立危险与大于 20 米的线只绘边线。
+        DayChart lines; lines.objects.push_back({"OBSTRN","",1});
+        Obstruction line; line.geometry=HazardGeometry::Line; line.objectIndex=0; line.depth=11;
+        line.sourceExtent=HazardExtent{4.9,14.9,5.1,15.1}; line.position={4.94,14.94};
+        lines.obstructions.push_back(line); map=camera({5,15},512);
+        DepthDisplaySettings display; display.safetyContour=10; display.safetyDepth=10;
+        auto linear=HazardMarks(lines).layout(map,display,96,symbols);
+        QCOMPARE(linear.size(),std::size_t{1}); QCOMPARE(linear.front().primitive,2);
+        QVERIFY(uses(linear.front(),symbols,"SOUNDG21")); QVERIFY(std::abs(linear.front().screenX-256.)<.01);
+        lines.obstructions[0].depth=23; QVERIFY(HazardMarks(lines).layout(map,display,96,symbols).empty());
+        lines.obstructions[0].depth=5; lines.obstructions[0].waters.push_back({"DEPARE",1,10.,20.,true});
+        QVERIFY(HazardMarks(lines).layout(map,display,96,symbols).empty());
+    }
+
+    // 巴尔的摩 #1 的同一真实要素能切换两张点表，名字由 S-57 属性进入宿主文字接口。
+    void generalPointAndDepth()
+    {
+        const auto chart=readDayChart(std::filesystem::u8path(ENC_UPDATE_FIXTURE_DIR)/"US5BALBA.000");
+        QVERIFY2(chart.error.empty(),chart.error.c_str());
+        const auto beacon=std::find_if(chart.navPoints.begin(),chart.navPoints.end(),[&](const auto& p) {
+            const auto& info=chart.objects.at(p.objectIndex); return info.objectClass=="BCNLAT" && info.recordId==1;
+        });
+        QVERIFY(beacon!=chart.navPoints.end());
+        const auto resources=HazardSymbols::load(std::filesystem::u8path(dataPath.toStdString()),ColorScheme::Day);
+        PointMarks marks(chart);
+        DepthDisplaySettings settings;
+        auto glyphs=std::make_shared<SymbolAtlas>(); glyphs->width=10; glyphs->height=1; glyphs->rgba.assign(40,255);
+        SoundingFont font; font.atlas=glyphs;
+        for (int i=0;i<10;++i) font.digits[i]={i,0,1,1};
+        const auto select=[&](const ChartBaseView& camera,int id) {
+            std::vector<PointMark> picked;
+            for (auto m:marks.layout(camera,settings,96,resources,&font)) if (m.graphics.objectIndex==id) picked.push_back(std::move(m));
+            return picked;
+        };
+        auto map=camera(beacon->position);
+        auto selected=select(map,beacon->objectIndex); QCOMPARE(selected.size(),std::size_t{1});
+        QVERIFY(uses(selected.front().graphics,resources,"BCNLAT22"));
+        QCOMPARE(selected.front().labels.size(),std::size_t{1});
+        const auto& title=selected.front().labels.front();
+        QCOMPARE(QString::fromStdString(title.text),QStringLiteral("Marley Creek Daybeacon 7"));
+        QCOMPARE(title.group,21); QCOMPARE(title.bodyPoints,10); QCOMPARE(title.horizontal,2);
+        settings.simplifiedPoints=false; settings.showAtonText=false;
+        selected=select(map,beacon->objectIndex); QCOMPARE(selected.size(),std::size_t{1});
+        QVERIFY(uses(selected.front().graphics,resources,"BCNSTK61")); QVERIFY(selected.front().labels.empty());
+        map.scaleDenominator=30000; QVERIFY(select(map,beacon->objectIndex).empty());
+
+        QVERIFY(!chart.soundings.empty() && !chart.soundings.front().points.empty());
+        const auto& group=chart.soundings.front(); map=camera(group.points.front().position);
+        map.scaleDenominator=1;
+        selected=select(map,group.objectIndex);
+        QVERIFY(!selected.empty() && !selected.front().soundingVertices.empty());
+        settings.showSoundings=false; QVERIFY(select(map,group.objectIndex).empty());
+
+        std::vector<Vertex> v;
+        resources.appendSymbol(v,0,0,"CURENT01",96,90);
+        QVERIFY(!v.empty()); QVERIFY(std::all_of(v.begin(),v.end(),[](const auto& vert){return vert.u<0;}));
+        FeatureInfo bottom{"SBDARE","",1,{{"NATSUR","4,14"}}};
+        auto cmd=parsePointCommands("TX(NATSUR,1,2,2,'15110',0,0,CHBLK,25)");
+        auto label=pointText(cmd.front(),bottom);
+        QVERIFY(label); QCOMPARE(QString::fromStdString(label->text),QStringLiteral("sand,coral"));
+        // 移动端与 PC 读取完整十进制数字，非法/溢出的原始字段不产生注记。
+        const auto depth=parsePointCommands("TE('%.1f','VALSOU',1,2,2,'15110',0,0,CHBLK,25)").front();
+        FeatureInfo sample{"OBSTRN","",1,{{"VALSOU","-1.25e1"}}};
+        label=pointText(depth,sample); QVERIFY(label);
+        QCOMPARE(QString::fromStdString(label->text),QStringLiteral("-12.5"));
+        for (const auto* invalid:{"1,5","+1","1.5 m","0x1p2","1e999","1e-999"}) {
+            sample.attributes.front().second=invalid;
+            QVERIFY(!pointText(depth,sample));
+        }
+    }
+
+    // 使用扩大一倍的完整图集符号检查 GPU 绘制、字形请求及与墨迹一致的点选。
+    void harborDrawAndPick()
+    {
+        const auto chart=readDayChart(std::filesystem::u8path(ENC_UPDATE_FIXTURE_DIR)/"US5BALBA.000");
+        QVERIFY2(chart.error.empty(),chart.error.c_str());
+        const auto wreck=std::find_if(chart.wrecks.begin(),chart.wrecks.end(),[&](const auto& w) {
+            return chart.objects.at(w.objectIndex).recordId==352;
+        });
+        QVERIFY(wreck!=chart.wrecks.end());
+        const HazardMarks marks(chart);
+        const auto symbols=HazardSymbols::load(std::filesystem::u8path(dataPath.toStdString()),ColorScheme::Day);
+        auto view=camera(wreck->position);
+        DepthDisplaySettings settings; settings.safetyContour=10; settings.safetyDepth=10;
+        // 图面阶段未绘的宿主文字不能被点选；本用例用小字形独立验证文字通路的隐显与边缘。
+        const WreckLabelImage label{{2,1,{0,0,0,255,0,0,0,0}},48,0};
+        auto layout=marks.layout(view,settings,192,symbols,&label);
+        auto find=[&](const auto& m){return m.objectIndex==wreck->objectIndex;};
+        const auto it=std::find_if(layout.begin(),layout.end(),find);
+        QVERIFY(it!=layout.end());
+        const auto& mark=*it;
+        QVERIFY(uses(mark,symbols,"DANGER51") && uses(mark,symbols,"SOUNDS13") && uses(mark,symbols,"SOUNDS51"));
+        QVERIFY(mark.wantsWreckLabel); QCOMPARE(mark.labelVertices.size(),std::size_t{6});
+        QVERIFY(!mark.contains(112.5,64.5,symbols));
+        QVERIFY(mark.contains(112.5,64.5,symbols,&label));
+        QVERIFY(!mark.contains(113.5,64.5,symbols,&label));
+        settings.textGroups.clear();
+        const auto silent=marks.layout(view,settings,192,symbols,&label);
+        const auto off=std::find_if(silent.begin(),silent.end(),find);
+        QVERIFY(off!=silent.end() && !off->wantsWreckLabel && off->labelVertices.empty());
+
+        QSurfaceFormat format;
+        const bool es=QOpenGLContext::openGLModuleType()==QOpenGLContext::LibGLES;
+        format.setRenderableType(es?QSurfaceFormat::OpenGLES:QSurfaceFormat::OpenGL);
+        format.setVersion(3,es?0:3);
+        if (!es) format.setProfile(QSurfaceFormat::CoreProfile);
+        QOpenGLContext context; context.setFormat(format);
+        const bool current=context.create();
+        if (!current && QGuiApplication::platformName()=="offscreen" && !qEnvironmentVariableIsSet("ENC_EXPECT_GL_API"))
+            QSKIP("无显示服务的宿主无法提供 GL 上下文");
+        QVERIFY(current);
+        const auto requested=qgetenv("ENC_EXPECT_GL_API");
+        if (!requested.isEmpty()) QCOMPARE(context.isOpenGLES(),requested=="es");
+        QOffscreenSurface surface; surface.setFormat(context.format()); surface.create();
+        QVERIFY(context.makeCurrent(&surface));
+        qInfo() << reinterpret_cast<const char*>(context.functions()->glGetString(GL_VERSION))
+                << reinterpret_cast<const char*>(context.functions()->glGetString(GL_RENDERER));
+        QOpenGLFramebufferObject target(128,128); QVERIFY(target.isValid() && target.bind());
+        auto* gl=context.functions(); gl->glViewport(0,0,128,128); gl->glClearColor(0,0,0,0); gl->glClear(GL_COLOR_BUFFER_BIT);
+        OverlayRenderer renderer; std::string error;
+        QVERIFY2(renderer.initialize([&](const char* name){return context.getProcAddress(name);},context.isOpenGLES(),error),error.c_str());
+        QVERIFY2(renderer.upload(mark.vertices,error,symbols.atlas()),error.c_str());
+        Frame frame;
+        frame.localToClip={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+        frame.symbolToClip={2.f/128,-2.f/128}; frame.scissor={0,0,128,128};
+        renderer.draw(frame);
+        const auto image=target.toImage().convertToFormat(QImage::Format_RGBA8888);
+        int ink=0,transparent=0;
+        for (int y=0;y<image.height();++y) for(int x=0;x<image.width();++x) {
+            const int alpha=image.pixelColor(x,y).alpha();
+            if (alpha>8) { ++ink; QVERIFY(mark.contains(x+.5,y+.5,symbols)); }
+            if (!mark.contains(x+.5,y+.5,symbols)) { ++transparent; QVERIFY(alpha<=1); }
+        }
+        QVERIFY(ink>300 && transparent>10000);
+        renderer.release();
+    }
+};
+QTEST_MAIN(NativeMarksTest)
+#include "native_marks_test.moc"

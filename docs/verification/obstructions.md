@@ -9,8 +9,8 @@
 | OBSTRN 点 #89 | (9.8392347, 10.0120608)，`VALSOU=10`，`WATLEV=1`，`SCAMIN=200000` | LNDARE01 原图标位，大小为 7 × 7 像素，定位点为 (3,3)。该水面状态表示高潮时部分淹没。原始 10 米保留在属性表，这个分支隐藏水深数字。 | 8 |
 | UWTROC 点 #88 | (9.8466215, 10.0120608)，`WATLEV=2`，未编码 `VALSOU`，`SCAMIN=200000` | LNDARE01 原图标位。源记录为始终露出水面，走无水深岩礁的 WATLEV=2 分支。 | 8 |
 | OBSTRN 线 #96 | 从 (9.8762943, 10.0102573) 向东至 (9.8835837, 10.0102573)，`WATLEV=7`，未编码 `VALSOU` | 浮动物专用线型，岸线色细虚线。北面的洋红圆标属于另一条点记录 #115，坐标为 (9.8796960, 10.0137456)。 | 4 |
-| OBSTRN 面 #74 | 面内探针 (9.8690743, 10.0057593)，`CATOBS=10`（拦浮设施），未编码 `WATLEV` 和 `VALSOU` | 中心画 FLTHAZ02 洋红色浮动危险圆标，内有交叉笔画和浪线。四周用岸线色细虚线，面内保留底图水色。外环使用空间边 #87，`MASK=2`。 | 4 |
-| UWTROC 点 #114，水下对照 | (9.8393611, 10.0050249)，`VALSOU=10`，`WATLEV=3`，`SCAMIN=200000` | 洋红色孤立危险符号 ISODGR01。该水下岩礁与 #89 的水深相同，水面状态不同。 | 8 |
+| OBSTRN 面 #74 | 面内探针 (9.8690743, 10.0057593)，`CATOBS=10`（拦浮设施），未编码 `WATLEV` 和 `VALSOU` | 查找行请求 FLTHAZ02；固定版资源缺少这枚符号，中心显示原图集的洋红色问号 QUESMRK1。四周用岸线色细虚线，面内保留底图水色。外环使用空间边 #87，`MASK=2`。 | 4 |
+| UWTROC 点 #114，水下对照 | (9.8393611, 10.0050249)，`VALSOU=10`，`WATLEV=3`，`SCAMIN=200000` | 洋红色孤立危险符号 ISODGR51。该水下岩礁与 #89 的水深相同，水面状态不同。 | 8 |
 
 用 GDAL 的 `ST_Intersects` 分别查询要素与 DEPARE、DRGARE 的完整几何。上表五条记录均只与 DEPARE #111（10–30 米）相交。线中点正南 (9.8799390, 10.0089000) 和面南界外 (9.8690743, 10.0044000) 都在 #111，其中均没有 OBSTRN、UWTROC 或 WRECKS。往北的 (9.8400000, 10.0240000) 位于 DEPARE #117（0–10 米），可用来比较同一单元中的浅水底色。点选测试可在局部放大后检查，以便将外侧探针与边界的拾取范围分开。
 
@@ -18,15 +18,15 @@
 
 | 请求安全等深线 / 安全水深（米） | #89 高潮时部分淹没 | #88 始终露出 | #114 始终在水下 |
 | --- | --- | --- | --- |
-| 10 / 10 | LNDARE01，优先级 8 | LNDARE01，优先级 8 | ISODGR01，优先级 8 |
-| 10 / 9 | LNDARE01，优先级 8 | LNDARE01，优先级 8 | ISODGR01，优先级 8 |
+| 10 / 10 | LNDARE01，优先级 8 | LNDARE01，优先级 8 | ISODGR51，优先级 8 |
+| 10 / 9 | LNDARE01，优先级 8 | LNDARE01，优先级 8 | ISODGR51，优先级 8 |
 | 5 / 10 | LNDARE01，优先级 4 | LNDARE01，优先级 8 | DANGER51 和 10 米数字，优先级 4 |
 | 5 / 9 | LNDARE01，优先级 4 | LNDARE01，优先级 8 | DANGER51 和深水色 10 米数字，优先级 4 |
 | 15 / 10 | LNDARE01，优先级 4 | LNDARE01，优先级 4 | DANGER51 和 10 米数字，优先级 4 |
 
 孤立危险判定使用请求的安全等深线。#114 的实测水深和周围水域下限均为 10 米，满足两个临界条件。请求 5 米或 15 米时进入普通点分支。OpenCPN 5.14.2 的 OBSTRN04 对有标深的普通点使用固定 20 米阈值，安全水深控制 SNDFRM02 的数字颜色。#88 和 #89 满足危险判断时，出水属性使其保留通常符号并升至优先级 8。#74、#96 直接查表选定图示。[固定版 OBSTRN04](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52cnsy.cpp)
 
-巴尔的摩港图 US5BALBA 的 #341、342、344、346、347、349、350 均为无标深的水下点障碍，使用 OBSTRN01 的 13 × 13 像素图块。#345 的 VALSOU 为 5.2 米、WATLEV 为 3，普通点分支使用 DANGER52 及测深数字。对于有标深的潮间点障碍，OBSTRN04 请求 DANGER53，固定 XML 缺少该符号，OpenCPN 的 SY 解析选用 QUESMRK1。固定库的日、暮、夜原始图块与定位点分别用于显示和点选；FLTHAZ02 沿用项目的矢量替代符号。[固定版图集定义](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/data/s57data/chartsymbols.xml) · [上游 SY 解析](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52plib.cpp)
+巴尔的摩港图 US5BALBA 的 #341、342、344、346、347、349、350 均为无标深的水下点障碍，使用 OBSTRN01 的 13 × 13 像素图块。#345 的 VALSOU 为 5.2 米、WATLEV 为 3，普通点分支使用 DANGER52 及测深数字。对于有标深的潮间点障碍，OBSTRN04 请求 DANGER53，固定 XML 缺少该符号，OpenCPN 的 SY 解析选用 QUESMRK1。固定库的日、暮、夜原始图块与定位点用于显示和点选。FLTHAZ02 在这版库中同样回退到 QUESMRK1（8 × 14 像素，定位点 3, 7）。[固定版图集定义](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/data/s57data/chartsymbols.xml) · [上游 SY 解析](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52plib.cpp)
 
 ## 查找条目与图形依据
 

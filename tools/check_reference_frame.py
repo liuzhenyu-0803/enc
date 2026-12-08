@@ -17,6 +17,7 @@ def main():
     args = argparse.ArgumentParser(description=__doc__)
     for name in ("renderer", "manifest", "archive", "directory", "basemap"):
         args.add_argument(name, type=Path)
+    args.add_argument("--native", action="store_true", help="通过宿主的原生 GL 图层复放")
     args.add_argument("--output", type=Path, help="保存 SDK 原图和差异图的新目录")
     args.add_argument("--probe", type=int, nargs=4, action="append", default=[],
                       metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"), help="同时报告指定窗口的差异数")
@@ -32,16 +33,28 @@ def main():
             if hashlib.sha256((symbols / name).read_bytes()).hexdigest() != digest:
                 raise ValueError(f"Portrayal resource differs from the reference capture: {name}")
         ref = opts.manifest.parent / source["file"]
-        for file, field in ((ref,"sha256Png"),(opts.archive,"sha256Fixture")):
+        for file, field in [(ref, "sha256Png")] + ([(opts.archive, "sha256Fixture")] if "sha256Fixture" in source else []):
             if hashlib.sha256(file.read_bytes()).hexdigest() != source[field]:
                 raise ValueError(f"Reference identity mismatch: {file}")
         cell = meta["cell"]["id"]
-        with zipfile.ZipFile(opts.archive) as fixture:
-            for entry in fixture.infolist():
-                name = Path(entry.filename).name
-                if name.startswith(cell + ".") and name[len(cell)+1:].isdigit():
-                    if (opts.directory/name).read_bytes() != fixture.read(entry):
-                        raise ValueError(f"ENC differs from captured exchange set: {name}")
+        if "sha256Fixture" in source:
+            with zipfile.ZipFile(opts.archive) as fixture:
+                for entry in fixture.infolist():
+                    name = Path(entry.filename).name
+                    if name.startswith(cell + ".") and name[len(cell)+1:].isdigit():
+                        if (opts.directory/name).read_bytes() != fixture.read(entry):
+                            raise ValueError(f"ENC differs from captured exchange set: {name}")
+        else:
+            # 原版 S-64 录制直接来自已解包交换集，须核验同一单元及每一级数字扩展名。
+            files = source["sha256CellFiles"]
+            if not files or opts.archive.name != cell + ".000" or opts.archive.resolve() != (opts.directory/opts.archive.name).resolve():
+                raise ValueError("Expected reference base cell in the exchange directory")
+            chain = {p.name for p in opts.directory.glob(cell + ".*") if p.suffix[1:].isdigit()}
+            if chain != set(files) or opts.archive.name not in files:
+                raise ValueError(f"Captured ENC update chain differs: {sorted(chain)}")
+            for name, digest in files.items():
+                if hashlib.sha256((opts.directory/name).read_bytes()).hexdigest() != digest:
+                    raise ValueError(f"ENC file differs from captured source: {name}")
         reference = read_frame(ref)
         if hashlib.sha256(reference.tobytes()).hexdigest() != source["sha256Rgb"]:
             raise ValueError("Reference RGB does not match capture")
@@ -51,7 +64,7 @@ def main():
                 output = opts.output
                 output.mkdir(parents=True, exist_ok=False)
             actual = output / "sdk.png"
-            run = subprocess.run([opts.renderer, opts.manifest, opts.directory, actual, opts.basemap],
+            run = subprocess.run([opts.renderer, opts.manifest, opts.directory, actual, opts.basemap] + (["--native"] if opts.native else []),
                                  env={**os.environ, "ENC_S52_DATA_DIR": str(symbols.resolve())},
                                  capture_output=True, text=True, errors="replace")
             if run.returncode:

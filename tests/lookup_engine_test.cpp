@@ -360,7 +360,7 @@ private slots:
         QVERIFY(ink(decorated).bottom() < 80);
     }
 
-    // RN461 的纵划长 4 mm，重复框宽 9 mm；以每毫米十像素验证间距、孔洞及局部裁剪。
+    // 原版将 (4243,1227) 的 pivot 纳入原始零宽框后得到 8 × 4 mm。软件画布独立验证尺寸、孔洞和裁剪。
     void overscalePattern()
     {
         QPainterPath area;
@@ -371,14 +371,14 @@ private slots:
             const auto frame=render(cmd,{},area,scheme,254);
             const auto color=scheme==ColorScheme::Day ? QColor(125,137,140) :
                              scheme==ColorScheme::Dusk ? QColor(54,60,61) : QColor(31,34,35);
-            for (int x : {110,200,290}) {
+            for (int x : {100,180,260}) {
                 QCOMPARE(frame.pixelColor(x,52),color);
                 QCOMPARE(frame.pixelColor(x-5,52).alpha(),0);
                 QCOMPARE(frame.pixelColor(x+5,52).alpha(),0);
             }
-            QCOMPARE(frame.pixelColor(110,88).alpha(),0);
-            QCOMPARE(frame.pixelColor(200,88),color);
-            QCOMPARE(frame.pixelColor(109,9).alpha(),0);
+            QCOMPARE(frame.pixelColor(100,88).alpha(),0);
+            QCOMPARE(frame.pixelColor(180,88),color);
+            QCOMPARE(frame.pixelColor(99,9).alpha(),0);
             const QRect clip(92,37,108,75);
             QCOMPARE(render(cmd,{},area,scheme,254,{},nullptr,clip).copy(clip),frame.copy(clip));
         }
@@ -433,7 +433,7 @@ private slots:
         QVERIFY(render("SY(FAIRWY51,0)",lane) != render("SY(FAIRWY51,90)",lane));
         const int reach = qCeil(lookupEngine().margin96("SY(FAIRWY51,ORIENT)",lane));
         QVERIFY(QRect(160-reach,100-reach,2*reach+1,2*reach+1).contains(ink(render("SY(FAIRWY51,ORIENT)",lane))));
-        QVERIFY(ink(render("SY(MISSING1)")).isEmpty());
+        QCOMPARE(render("SY(MISSING1)"),render("SY(QUESMRK1)"));
     }
 
     // 以 OpenCPN 5.14.2 的底质字符串核对图面正文，并覆盖转义格式、文字组和未知编码。
@@ -615,7 +615,7 @@ private slots:
             for (bool floating : {false,true}) {
                 const auto cmd = lookupCondition("TOPMAR01",top,floating,1);
                 QVERIFY(cmd);
-                QVERIFY2(lookupEngine().acceptsEncodedInstructions(*cmd),qPrintable(*cmd));
+                QVERIFY2(lookupEngine().symbolGraphic(cmd->mid(3,8)),qPrintable(*cmd));
                 QVERIFY2(!ink(render(*cmd)).isEmpty(),qPrintable(*cmd));
             }
         }
@@ -624,30 +624,29 @@ private slots:
         QCOMPARE(*lookupCondition("TOPMAR01",{"TOPMAR"},false,1),QString("SY(QUESMRK1)"));
         FeatureInfo newObj{"NEWOBJ","",3,{{"SYMINS","SY(WEDKLP03);LS(SOLD,2,CHGRD)"}}};
         QCOMPARE(*lookupCondition("SYMINS01",newObj,false,3),QString::fromStdString(newObj.attributes[0].second));
-        for (const char* prohibited : {"CS(SYMINS01)","SY(NOSUCH01)","LS(SOLD,200,CHBLK)","SY(WEDKLP03);EXEC(1)"}) {
-            newObj.attributes[0].second = prohibited;
-            QCOMPARE(*lookupCondition("SYMINS01",newObj,false,1),QString("SY(NEWOBJ01)"));
-            QCOMPARE(*lookupCondition("SYMINS01",newObj,false,2),QString("LC(NEWOBJ01)"));
+        QCOMPARE(*lookupCondition("SYMINS01",{"NEWOBJ"},false,2),QString());
+        newObj.attributes[0].second=std::string(79,'X')+"SY(WEDKLP03)";
+        QCOMPARE(*lookupCondition("SYMINS01",newObj,false,2),QString(79,'X'));
+        newObj.attributes[0].second="SY(MISSING1);SY(WEDKLP03)";
+        QCOMPARE(*lookupCondition("SYMINS01",newObj,false,3),QString::fromStdString(newObj.attributes[0].second));
+        for (auto scheme:{ColorScheme::Day,ColorScheme::Dusk,ColorScheme::Night}) {
+            const auto mark=render("SY(QUESMRK1)",{},{},scheme);
+            QVERIFY(!ink(mark).isEmpty());
+            for (const auto* missing:{"FLTHAZ02","NEWOBJ01","NEWOBJ 01","DGPS01DRFSTA01","DRFSTA01","BOYSPH79",
+                                       "TOPSHP33","BCNCON81","ESSARE01","PSSARE01","rdocal02","rdocal03","boyspp50"}) {
+                QVERIFY(!lookupEngine().symbolGraphic(missing));
+                QCOMPARE(render(QString("SY(%1)").arg(missing),{},{},scheme),mark);
+            }
+            QCOMPARE(render("SY(TOWERS74|)",{},{},scheme),render("SY(TOWERS74)",{},{},scheme));
         }
-        const auto mark = render("SY(NEWOBJ01)");
-        QVERIFY(ink(mark).width()>=21);
-        QCOMPARE(mark.pixelColor(160,99).alpha(),0);
-        QVERIFY(mark.pixelColor(166,99).alpha()>200);
-        QCOMPARE(render("SY(NEWOBJ 01)"),mark);
-        QCOMPARE(render("SY(DGPS01DRFSTA01)"),render("SY(DRFSTA01)"));
-        QVERIFY(ink(render("SY(DRFSTA01)")).width()>30);
-        QVERIFY(!ink(render("SY(FLTHAZ02)")).isEmpty());
-        QCOMPARE(render("SY(BOYSPH79)"),render("SY(BOYCON79)"));
-        QVERIFY(lookupEngine().symbolGraphic("TOPSHP33"));
-        QVERIFY(render("SY(TOPSHP33)")!=render("SY(TOPSHP29)"));
-        QCOMPARE(render("SY(BCNCON81)"),render("SY(QUESMRK1)"));
-        QVERIFY(!ink(render("SY(ESSARE01)")).isEmpty());
-        QVERIFY(render("SY(ESSARE01)")!=render("SY(PSSARE01)"));
+        // 真正的 QUESMRK1 线型另有三根短划。缺名 LC 用点表问号 HPGL，重复周期仅 0.05 mm。
         QPainterPath edge;
-        edge.moveTo(4,100);
-        edge.lineTo(310,100);
-        QVERIFY(ink(render("LC(NEWOBJ01)",{},edge)).height()>=12);
-        QVERIFY(ink(render("LC(ARCSLN01)",{},edge)).height()>5);
+        edge.moveTo(4,40); edge.lineTo(110,40);
+        const auto absent=render("LC(NEWOBJ01)",{},edge);
+        QCOMPARE(render("LC(ARCSLN01)",{},edge),absent);
+        QVERIFY(!ink(absent).isEmpty());
+        QVERIFY(absent!=render("LC(QUESMRK1)",{},edge));
+        QVERIFY(ink(absent.copy(50,75,120,65)).height()>10);
         QVERIFY(lookupCondition("DATCVR01",{"M_COVR"},false,3)->isEmpty());
         QVERIFY(!lookupCondition("OWNSHP02",{},false,1));
     }

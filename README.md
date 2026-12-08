@@ -16,6 +16,8 @@ SDK 提供 S-57 读取库 `enc_sdk`、可单独构建的原生 OpenGL 图层 `en
 
 用 `--scene mercator-quilt` 打开多图幅叠加场景。在“沿岸总览”和“港图接缝”间切换，点击接缝两侧可查看各自的来源单元，状态栏可核对往返前后的解码次数。[多图幅操作与实测](docs/verification/mercator-quilt.md)
 
+用 `--scene native-gl-chart` 打开原生 OpenGL 完整港图，平移缩放、点选真实海图要素，并开关测深点。用 `--scene native-gl-s64-hazards` 在 S-64 图上独立切换安全等深线和安全水深。[原生整图对照](docs/verification/native-gl-overlay.md) · [Android Mapbox 接入](docs/design/mapbox-android-layer.md)
+
 用 `--scene native-gl-wreck352` 打开“原生 OpenGL · 水深区与沉船”。同一窗口可以切换原生 OpenGL 与 QPainter，对照巴尔的摩港水深区和 3.1 米沉船。窗口显示实际使用的图形设备。[操作与两种图形接口的核验](docs/verification/native-gl-overlay.md)
 
 用 `--scene native-gl-harbor` 打开“原生 OpenGL · 港图水深、陆地与岸线”，可在同一图幅缩放、平移和点选水深区、陆地、岸线及等深线。完整港图另有固定相机的 OpenCPN 5.14.2 对照，包含图幅外的底图和伸出边界的航标制度字样。[整图与差异图](docs/verification/opencpn-frame.md)

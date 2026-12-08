@@ -45,19 +45,21 @@ public:
 };
 
 // 仅首次上传时补齐字形边距。透明像素保持字色，分数像素处的插值不会引入黑边。
-const Texture* texture(SpriteDevice& device, QOpenGLContext& ctx, const QImage& source, bool repeat)
+const Texture* texture(SpriteDevice& device, QOpenGLContext& ctx, const QImage& source, bool repeat, QSize textExtent)
 {
     const auto key = qMakePair(source.cacheKey(), repeat);
     device.retired->collect(*ctx.functions());
     if (auto* cached = device.images.object(key)) return cached;
     if (source.width() > device.maxSide || source.height() > device.maxSide) return {};
     const auto nextPower = [](int n) { int side = 1; while (side < n) side *= 2; return side; };
-    const QSize extent = repeat ? QSize(nextPower(source.width()), nextPower(source.height())) : source.size();
+    const QSize extent = textExtent.isValid() ? textExtent : repeat ?
+        QSize(nextPower(source.width()), nextPower(source.height())) : source.size();
     const auto bytes = qint64(extent.width()) * extent.height() * 4;
     if (bytes > qint64(device.images.maxCost()) * 1024 ||
         extent.width() > device.maxSide || extent.height() > device.maxSide) return {};
     QImage image = source.convertToFormat(QImage::Format_RGBA8888);
     if (image.isNull()) return {};
+    if (extent.width()<image.width() || extent.height()<image.height()) image=image.copy(QRect(QPoint(),extent));
     if (extent != image.size() || image.bytesPerLine() != image.width() * 4) {
         QImage packed(extent, QImage::Format_RGBA8888);
         if (packed.isNull()) return {};
@@ -180,7 +182,7 @@ void drawStraightImages(QPainter& painter, const StraightImage* sprites, int cou
         for (; next < count; ++next) {
             const auto& sprite = sprites[next];
             if (sprite.source.isNull() || sprite.target.isEmpty()) continue;
-            auto tex = texture(gpu, *ctx, sprite.source, sprite.ink != ImageInk::Symbol);
+            auto tex = texture(gpu, *ctx, sprite.source, sprite.ink != ImageInk::Symbol, sprite.textureExtent);
             if (!tex) break;
             const auto physical = transform.mapRect(sprite.target);
             if (!sprite.sourceRect.isEmpty()) {
@@ -189,9 +191,12 @@ void drawStraightImages(QPainter& painter, const StraightImage* sprites, int cou
                 const float u0 = float(r.x())/tex->extent.width(), u1 = float(r.x()+r.width())/tex->extent.width();
                 const float v0 = float(r.y())/tex->extent.height(), v1 = float(r.y()+r.height())/tex->extent.height();
                 QMatrix3x3 uv;
-                uv(0,0)=u1-u0; uv(0,2)=u0;
+                uv(0,0)=u0-u1; uv(0,2)=u1;
                 uv(1,1)=v0-v1; uv(1,2)=v1;
-                gpu.blitter.blit(tex->name,QOpenGLTextureBlitter::targetTransform(physical,viewport),uv);
+                // 镜像几何和 UV 保持图像方向，使用上游三角带的右上至左下对角线。
+                auto model=QOpenGLTextureBlitter::targetTransform(physical,viewport);
+                model.scale(-1,1,1);
+                gpu.blitter.blit(tex->name,model,uv);
                 continue;
             }
             const QRectF quad(physical.topLeft(), QSizeF(physical.width()*tex->extent.width()/sprite.source.width(),

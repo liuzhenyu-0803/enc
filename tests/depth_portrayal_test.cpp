@@ -395,7 +395,8 @@ private slots:
         }
         // 低优先级点标与高优先级安全线重叠；以两种背景上均不变的实心符号像素检查前后关系。
         enc::DayChart marks, contours;
-        marks.objects = {{"NEWOBJ","",301,{}}};
+        // SYMINS01 直接执行源属性，显式给出实心浮标用作叠放控制。
+        marks.objects = {{"NEWOBJ","",301,{{"SYMINS","SY(BOYCON79)"}}}};
         enc::ChartGeometry point;
         point.primitive = 1;
         point.objectIndex = 0;

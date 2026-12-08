@@ -1,6 +1,7 @@
 // 查找表内部资源表示。矢量坐标统一转换为毫米，位图保留图集中的原始矩形。
 #pragma once
 #include "lookup_engine.h"
+#include <enc/lookup_rules.h>
 #include <QHash>
 #include <QImage>
 #include <QStringList>
@@ -30,7 +31,6 @@ struct Graphic {
     QRect raster;
     QPoint rasterPivot; // 原图像素定位点，可以位于图框外。
     QVector<Ink> ink;
-    QRectF patternBox; // 包含定位点的原始 XML 框，供桌面 GL 纹理分配。
     QPoint vectorOrigin, vectorPivot; // 原始 HPGL 单位，供灯芒离屏旋转与纹理裁剪。
 };
 
@@ -40,17 +40,8 @@ struct Palette {
     QImage atlas;
 };
 
-// 字符串条件分别保留属性名与匹配模式，避免每个对象重复分解源条件。
-struct RuleEntry {
-    LookupRule rule;
-    int sequence = 0; // 上游 CompareLUPObjects 使用 XML 的 id 决定同条件数量的顺序。
-    QVector<QPair<std::string,QString>> predicates;
-};
-
 // 从 symbol、pattern 或 line-style 元素编译形状，返回其资源名。
-QString readGraphic(QXmlStreamReader& xml, Graphic& graphic);
-// 补入已按 IHO 公开符号附册量值核对的缺项；保留用户库里的同名定义。
-void supplementGraphics(QHash<QString,Graphic>& symbols, QHash<QString,Graphic>& lines, const Palette& day);
+QString readGraphic(QXmlStreamReader& xml, Graphic& graphic, Graphic* missingLine=nullptr);
 // 根据物理尺寸、定位点和方向，将已编译墨迹写入屏幕坐标。
 void paintGraphic(QPainter& painter, const Graphic& graphic, const Palette& palette,
                   QPointF anchor, double pixelsPerMm, double rotation = 0);
@@ -66,10 +57,11 @@ void paintPattern(QPainter& painter, const Graphic& graphic, const Palette& pale
 namespace enc::qt {
 // 一次载入，后台、UI 和点选只访问不可变资源。
 struct LookupEngine::Data {
-    std::array<QHash<QString,QVector<lookup::RuleEntry>>,5> tables;
+    std::unique_ptr<enc::LookupRules> rules;
+    std::vector<LookupRule> qtRules;
     std::array<lookup::Palette,3> palettes;
     QHash<QString,lookup::Graphic> symbols, lines, patterns;
-    QSet<QString> unavailableSymbols, unavailableLines;
+    lookup::Graphic missingLine; // 点表 QUESMRK1 在 LC 指令中的原始 HPGL 和定位。
     QString error;
 };
 }

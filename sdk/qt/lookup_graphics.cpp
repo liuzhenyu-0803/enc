@@ -1,7 +1,6 @@
 // 解析显示库原有的 HPGL 笔迹、图集定位点和图案间距，供符号与边界共用。
 #include "lookup_graphics.h"
 #include "straight_image.h"
-#include "hazard_portrayal.h"
 #include "gl_chart_color.h"
 #include "gl_line_style.h"
 #include "gl_chart_primitives.h"
@@ -137,7 +136,7 @@ void compileHpgl(const QString& hpgl, const QString& colorRef, QPoint pivot, Gra
 }
 }
 
-QString readGraphic(QXmlStreamReader& xml, Graphic& graphic)
+QString readGraphic(QXmlStreamReader& xml, Graphic& graphic, Graphic* missingLine)
 {
     const bool isSymbol = xml.name() == QLatin1String("symbol");
     bool preferBitmap = true;
@@ -179,10 +178,6 @@ QString readGraphic(QXmlStreamReader& xml, Graphic& graphic)
         const auto box = graphic.bounds;
         graphic.bounds = QRectF(QPointF(std::min(0.,box.left()),std::min(0.,box.top())),
                                 QPointF(std::max(0.,box.right()),std::max(0.,box.bottom())));
-        graphic.patternBox = graphic.bounds;
-        // 固定桌面文件只编码了竖线宽度 0；IHO 4.0(.3) 附册 RN461 给出完整 9×4 mm 框。
-        if (id=="OVERSC01" && geo.size==QSize(0,400) && geo.pivot-geo.origin==QPoint(800,400))
-            graphic.bounds.setWidth(9.);
     }
     graphic.spacing = geo.spacing * factor;
     if (useVector) {
@@ -211,150 +206,15 @@ QString readGraphic(QXmlStreamReader& xml, Graphic& graphic)
         graphic.rasterPivot = bitmap.pivot;
         graphic.inkBounds = graphic.bounds;
     }
+    // StringToRules 的 LC 缺名会把点 Rule 传给 RenderLC。笔迹属于 vector，框和 pivot 属于实际选中的定义。
+    if (missingLine && isSymbol && id=="QUESMRK1" && !hpgl.isEmpty()) {
+        *missingLine = Graphic{};
+        missingLine->bounds = QRectF(QPointF(geo.origin-geo.pivot)*.01,QSizeF(geo.size)*.01);
+        compileHpgl(hpgl,colors,geo.pivot,*missingLine,true);
+        for (const auto& ink:missingLine->ink)
+            missingLine->inkBounds=missingLine->inkBounds.united(ink.path.controlPointRect());
+    }
     return id;
-}
-
-namespace {
-// 从毫米制笔画生成固定线宽、圆端的符号实体。
-QPainterPath outline(const QPainterPath& path, double width)
-{
-    QPainterPathStroker stroker;
-    stroker.setWidth(width);
-    stroker.setJoinStyle(Qt::RoundJoin);
-    stroker.setCapStyle(Qt::RoundCap);
-    return stroker.createStroke(path);
-}
-
-// NEWOBJ01 按圆内矩形和圆点留空。底层海图色应能穿过感叹号。
-QPainterPath newObject()
-{
-    QPainterPath circle, hollow;
-    circle.addEllipse(QPointF(),3,3);
-    hollow.addRect(-.35,-2.3,.7,2.5);
-    hollow.addEllipse(QPointF(0,1.7),.45,.45);
-    return circle.subtracted(hollow);
-}
-
-// ESSA / PSSA 四个字母以海图笔画绘制。这里的中心十字为标位，不属于图上的墨迹。
-QPainterPath sensitiveArea(bool particularlySensitive)
-{
-    QPainterPath letters;
-    const auto stroke = [&](std::initializer_list<QPointF> points) {
-        auto p = points.begin();
-        letters.moveTo(*p++);
-        while (p != points.end()) letters.lineTo(*p++);
-    };
-    if (particularlySensitive) {
-        stroke({{0,5},{0,0},{1.8,0},{2.1,.35},{2.1,2.1},{1.8,2.5},{0,2.5}});
-    } else {
-        stroke({{2.1,0},{0,0},{0,5},{2.1,5}});
-        stroke({{0,2.5},{2.1,2.5}});
-    }
-    for (double x : {3.4,6.8}) {
-        stroke({{x+2.1,.45},{x+1.7,0},{x+.4,0},{x,.4},{x,2.1},{x+.4,2.5},
-                {x+1.7,2.5},{x+2.1,2.9},{x+2.1,4.6},{x+1.7,5},{x+.4,5},{x,4.55}});
-    }
-    stroke({{9.9,5},{11.3,0},{12.7,5}});
-    stroke({{10.46,3.1},{12.14,3.1}});
-    return QTransform::fromTranslate(-6.35,-2.5).map(outline(letters,.6));
-}
-
-// DGPS 基准站的圆与字母是一个物理符号，显示文字组关闭后仍应可见。
-QPainterPath differentialStation()
-{
-    QPainterPath path;
-    path.addEllipse(QPointF(),2.95,2.95);
-    const auto glyph = [&](double x, std::initializer_list<QPointF> points) {
-        auto p = points.begin();
-        const QPointF offset(x,1.2);
-        path.moveTo(offset + *p++);
-        while (p != points.end()) path.lineTo(offset + *p++);
-    };
-    glyph(3.25,{{0,1.75},{0,0},{.55,0},{.8,.25},{.8,1.5},{.55,1.75},{0,1.75}});
-    glyph(4.55,{{.8,.25},{.55,0},{.25,0},{0,.25},{0,1.5},{.25,1.75},{.6,1.75},{.8,1.55},{.8,.95},{.5,.95}});
-    glyph(5.8,{{0,1.75},{0,0},{.55,0},{.8,.25},{.8,.55},{.55,.85},{0,.85}});
-    glyph(7.,{{.75,.25},{.5,0},{.25,0},{0,.25},{0,.65},{.25,.9},{.5,.9},{.75,1.15},{.75,1.55},{.55,1.75},{.2,1.75},{0,1.5}});
-    return outline(path,.3);
-}
-
-// 两条 DAYMAR 表行的形状、图案及定位相同，绿/红/绿与红/绿/红互换。
-// 从另一条同形图示读取每个有墨迹像素；透明像素保持透明，夜间按色名重新着色。
-void addGreenDaymark(QHash<QString,Graphic>& symbols, const Palette& day)
-{
-    const auto base = symbols.constFind("TOPSHP29");
-    if (symbols.contains("TOPSHP33") || base == symbols.cend() || base->raster.isEmpty()) return;
-    const auto source = day.atlas.copy(base->raster);
-    const auto red = day.colors.value("CHRED"), green = day.colors.value("CHGRN");
-    const auto black = day.colors.value("CHBLK");
-    QPainterPath parts[3];
-    for (auto& path : parts) path.setFillRule(Qt::WindingFill);
-    for (int y=0; y<source.height(); ++y) {
-        for (int x=0; x<source.width(); ++x) {
-            const auto color = source.pixelColor(x,y);
-            if (color.alpha()==0) continue;
-            const int index = color==red ? 0 : color==green ? 1 : color==black ? 2 : -1;
-            if (index<0) return; // 不对未知的调色板或另一版本推断颜色。
-            parts[index].addRect(x,y,1,1);
-        }
-    }
-    if (parts[0].isEmpty() || parts[1].isEmpty()) return;
-    Graphic reversed;
-    reversed.bounds = base->bounds;
-    QTransform transform;
-    transform.translate(reversed.bounds.left(),reversed.bounds.top());
-    transform.scale(reversed.bounds.width()/source.width(),reversed.bounds.height()/source.height());
-    const QStringList tokens{"CHGRN","CHRED","CHBLK"};
-    for (int i=0; i<3; ++i) {
-        const auto ink = transform.map(parts[i].simplified());
-        reversed.ink.append({ink,tokens[i],0});
-        reversed.inkBounds = reversed.inkBounds.united(ink.controlPointRect());
-    }
-    symbols.insert("TOPSHP33",std::move(reversed));
-}
-}
-
-void supplementGraphics(QHash<QString,Graphic>& symbols, QHash<QString,Graphic>& lines, const Palette& day)
-{
-    const auto add = [](auto& bank, const QString& id, const QString& color, const QPainterPath& ink, QRectF bounds) {
-        if (bank.contains(id)) return;
-        Graphic graphic;
-        graphic.bounds = bounds;
-        graphic.inkBounds = ink.controlPointRect();
-        graphic.ink.append({ink,color,0});
-        bank.insert(id,std::move(graphic));
-    };
-    const auto newMark = newObject();
-    add(symbols,"NEWOBJ01","CHMGD",newMark,{-3,-3,6,6});
-    add(symbols,"ESSARE01","CHMGF",sensitiveArea(false),{-6.35,-2.5,12.7,5});
-    add(symbols,"PSSARE01","CHMGF",sensitiveArea(true),{-6.35,-2.5,12.7,5});
-    add(symbols,"DRFSTA01","CHMGD",differentialStation(),{-3,-3,10.75,6});
-    if (!symbols.contains("FLTHAZ02")) {
-        const auto& existing = hazardSymbol(HazardGlyph::FLTHAZ02);
-        QPainterPath mark;
-        mark.setFillRule(Qt::WindingFill);
-        for (const auto& part : existing.parts) mark.addPath(part.shape);
-        const auto mm = QTransform::fromScale(25.4/96,25.4/96).map(mark);
-        add(symbols,"FLTHAZ02","CHMGD",mm,mm.controlPointRect());
-    }
-    QPainterPath triangle, bar;
-    triangle.moveTo(3.35,0);
-    triangle.lineTo(5,1.62);
-    triangle.lineTo(6.65,0);
-    triangle.closeSubpath();
-    bar.moveTo(2,0);
-    bar.lineTo(8,0);
-    add(lines,"ARCSLN01","CHMGF",triangle.united(outline(bar,.30)),{2,0,6,1.62});
-    QPainterPath dashes;
-    for (double start : {2.,12.,17.}) {
-        dashes.moveTo(start,0);
-        dashes.lineTo(start + 3.1,0);
-    }
-    QTransform position;
-    position.translate(8.5,0);
-    position.scale(2./3.,2./3.);
-    const auto repeated = outline(dashes,.6).united(position.map(newMark));
-    add(lines,"NEWOBJ01","CHMGD",repeated,{0,-2,20,4});
-    addGreenDaymark(symbols,day);
 }
 
 void paintGraphic(QPainter& painter, const Graphic& graphic, const Palette& palette,
@@ -503,7 +363,7 @@ void paintComplexLine(QPainter& painter, const Graphic& graphic, const Palette& 
 {
     // RenderLC 从 pivot 起排，周期是宽度加 origin.x - pivot.x。
     const double step = graphic.bounds.right() * pixelsPerMm;
-    if (step < 1 || graphic.ink.isEmpty()) return;
+    if (!(step > 0) || graphic.ink.isEmpty()) return;
     const auto ratio = painter.device()->devicePixelRatioF();
     std::vector<int> indices;
     const auto path = complexLineLod(source,ratio,visibleSource ? &indices : nullptr);
@@ -534,7 +394,9 @@ void paintComplexLine(QPainter& painter, const Graphic& graphic, const Palette& 
         pendingWidth = width;
         pending.addPath(line);
     };
-    const double reach = (graphic.bounds.height() + std::abs(graphic.bounds.top())) * pixelsPerMm + 2;
+    const auto box=graphic.inkBounds;
+    const double reach=std::hypot(std::max(std::abs(box.left()),std::abs(box.right())),
+                                  std::max(std::abs(box.top()),std::abs(box.bottom()))) * pixelsPerMm + 2;
     const auto visible = clip.adjusted(-reach, -reach, reach, reach);
     for (int i = 1; i < path.elementCount(); ++i) {
         const auto element = path.elementAt(i);

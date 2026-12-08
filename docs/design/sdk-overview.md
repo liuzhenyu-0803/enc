@@ -54,7 +54,7 @@ SDK 集中管理查找表、颜色表、符号、线型、填充图案及条件�
 
 SDK 采用开源交付。PC 与未来的 Mapbox 自定义图层应共用 S-57 数据和图示决定，包括选用哪条规则、放置哪些符号和文字、按什么顺序叠绘。优先复用固定版 OpenCPN 的原代码和资源；涉及 wxWidgets 或桌面绘图接口时，按同版行为移植。每个复用组件记录来源、版本和许可。Qt 提供 PC 窗口，Windows 基准文字通过 GDI 度量和栅格化。地图宿主提供每帧相机、视口、显示密度和 GPU 绘制目标。[上游图幅绘制](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/gui/src/s57chart.cpp) · [上游绘制库](https://github.com/OpenCPN/OpenCPN/tree/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib)
 
-现有 `enc_sdk` 和 `enc_gl` 可在关闭 Qt、wxWidgets 查找的配置中独立构建。原生 `ChartBaseLayer` 已绘制水深区、陆地、岸线与等深线，独立的沉船场景也可由宿主提交符号网格。巴尔的摩港零像素差的完整视口使用 Qt OpenGL 路径；五表图示、文字和可见要素点选目前仍有 Qt 实现。后续在 PC 上将这些能力逐项移入宿主可复用的接口，用同一份输入对照 OpenCPN 的固定画面。[可移植图层接口](../../sdk/include/enc/gl/chart_base_layer.h) · [Qt 绘制与查询接口](../../sdk/include/enc/qt/chart_overlay.h) · [整图对照](../verification/opencpn-frame.md)
+`ENC_BUILD_PC=OFF` 可独立构建 `enc_sdk` 和 `enc_gl`。单图使用 `ChartLayer`，多图幅宿主调用 `ChartQuiltLayer`，后台按视口选图、应用更新并准备有效覆盖，渲染线程分两步向宿主已有的帧缓冲提交图形和注记。两者共用五表查找、条件图示、图集、线型和属性点选。宿主负责相机、显示密度和平台字体。PC 的两幅完整港图、五组水下危险物安全设置和灯光测试页可用固定原图复验。[原生图层接口](../../sdk/include/enc/gl/chart_quilt_layer.h) · [原生整图验收](../verification/native-gl-overlay.md) · [Android 接入](mapbox-android-layer.md)
 
 启动移动端接入前，先在 PC 宿主回调中验证所需原生图示、点选与视口性能。使用同一 Web Mercator 相机平移缩放，检查要素与底图对齐、接缝两侧的命中单元，以及图层绘制后宿主能继续叠画。海陆填色止于有效覆盖，沿边符号按实际笔迹伸出，笔迹之间和覆盖孔洞透出底图。达到这些条件后，在一个移动平台对接所选 Mapbox SDK 的自定义图层回调，用相同控制点复验并记录真机帧耗时。[接缝与拾取用例](../verification/mercator-quilt.md) · [原生绘制与宿主状态复验](../verification/native-gl-overlay.md)
 

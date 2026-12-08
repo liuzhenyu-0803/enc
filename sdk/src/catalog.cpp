@@ -1,5 +1,6 @@
 // 从未加密 S-57 基础文件提取目录元数据和覆盖边界。每次仅打开一个单元。
 #include "s57_reader.h"
+#include "gdal_drivers.h"
 #include "catalog_index.h"
 
 #include <algorithm>
@@ -42,8 +43,7 @@ static void CPL_STDCALL collectDiagnostic(CPLErr severity, CPLErrorNum, const ch
 // 目录和详细读取使用相同的更新应用规则；文件头可独立按原始版次读取。
 Dataset openDataset(const std::string& path, bool topology, bool applyUpdates)
 {
-    static std::once_flag driversRegistered;
-    std::call_once(driversRegistered, GDALAllRegister);
+    registerChartDrivers();
     const char* drivers[] = {"S57", nullptr};
     // 以原始点组及属性列表解码，防止宿主的 GDAL 选项拆分测深组或拼接枚举字段。
     const char* options[] = {applyUpdates ? "UPDATES=APPLY" : "UPDATES=IGNORE",

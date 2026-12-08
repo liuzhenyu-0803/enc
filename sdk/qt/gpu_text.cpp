@@ -1,5 +1,6 @@
 // 黑底白字的宿主字形经单通道透明度合成；QWidget、桌面 GL 和点选共用同一纹理。
 #include "lookup_text.h"
+#include "font_surface.h"
 #include "portrayal_profile.h"
 #include <enc/portrayal_text.h>
 #include <QApplication>
@@ -14,14 +15,8 @@
 #endif
 
 namespace enc::qt {
-namespace {
+namespace font {
 using portrayal::TextMetrics;
-
-struct FontDesc {
-    QString family;
-    int pixels, weight;
-};
-
 #ifdef Q_OS_WIN
 // GDI 与 wxScreenDC/wxMemoryDC 使用相同的 Windows 字体映射和文本输出。
 struct FontDC {
@@ -109,6 +104,12 @@ QImage whiteOnBlack(const QString& text, const FontDesc& desc, QSize size)
 }
 #endif
 
+} // namespace font
+
+namespace {
+using namespace font;
+using portrayal::TextMetrics;
+
 struct Glyph {
     TextMetrics screen;
     FontDesc rasterFont;
@@ -181,7 +182,11 @@ LookupTextImage lookupTextImage(const QString& text, LookupTextSpec spec, QColor
     const auto origin = portrayal::placeText(glyph->screen,glyph->specWidth,glyph->dip,
                                              spec.horizontal,spec.vertical,spec.xOffset,spec.yOffset);
     const auto position = QPointF(origin.x,origin.y)/ratio;
-    LookupTextImage run{QRectF(position,QSizeF(glyph->size)/ratio),{},
+    // RenderText 以屏幕 DC 度量的宽高分配 GL 纹理，在内存 DC 上栅格化字形。
+    // 高 DPI 下两者不同；GL_REPEAT 会从这个实际尺寸的另一端取样。
+    const auto pow2 = [](int n) { int side=1; while (side<n) side*=2; return side; };
+    const QSize textureExtent(pow2(glyph->screen.width),pow2(glyph->screen.height));
+    LookupTextImage run{QRectF(position,QSizeF(glyph->size)/ratio),{},textureExtent,
         QRectF(position,QSizeF(int(glyph->screen.width*glyph->dip),int(glyph->screen.height*glyph->dip))/ratio)};
     if (!rasterize || run.bounds.isEmpty() ||
         (relativeClip && !relativeClip->intersects(run.bounds.adjusted(-1,-1,1,1)))) return run;

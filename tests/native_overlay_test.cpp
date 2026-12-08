@@ -1,5 +1,6 @@
 // 在宿主创建的 GL 上下文和颜色附件内复验裁剪、颜色合成、状态隔离和上下文重建。
 #include <enc/gl/overlay_renderer.h>
+#include <enc/gl/map_camera.h>
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
@@ -89,6 +90,23 @@ std::vector<GLint> state(QOpenGLExtraFunctions& gl)
 class NativeOverlayTest final : public QObject {
     Q_OBJECT
 private slots:
+    // 一倍与二倍密度、非中心锚点和跨日期线的相机使用同一套世界与比例尺换算。
+    void mapCamera() {
+        using enc::gl::northUpMercatorView;
+        const auto equator=northUpMercatorView({180,0},{200,150},400,300,2,1,96,0,0);
+        QVERIFY(equator);
+        QCOMPARE(equator->worldPixels,2048.);
+        QCOMPARE(equator->centerX,1.); QCOMPARE(equator->centerY,.5);
+        const auto retina=northUpMercatorView({180,0},{400,300},800,600,2,2,192,360,0);
+        QVERIFY(retina); QCOMPARE(retina->scaleDenominator,equator->scaleDenominator);
+        const auto offset=northUpMercatorView({540,0},{99,162},400,300,2,1,96,0,0);
+        QVERIFY(offset);
+        QCOMPARE((2.-offset->centerX)*2048.+200.,99.);
+        QCOMPARE((.5-offset->centerY)*2048.+150.,162.);
+        QVERIFY(!northUpMercatorView({0,86},{0,0},1,1,2,2,192,0,0));
+        QVERIFY(!northUpMercatorView({0,0},{0,0},1,1,2,2,192,15,0));
+        QVERIFY(!northUpMercatorView({0,0},{0,0},1,1,2,2,192,0,30));
+    }
     void compositingAndLifecycle()
     {
         OverlayRenderer layer;
@@ -132,6 +150,12 @@ private slots:
             gl.glColorMask(GL_FALSE,GL_TRUE,GL_FALSE,GL_TRUE);
             const auto before = state(gl);
             QVERIFY2(layer.initialize(host.resolver(), es, error), error.c_str());
+            QVERIFY(layer.supportsLineWidth(1.f));
+            if (!es) {
+                GLint flags=0;
+                gl.glGetIntegerv(0x821e,&flags); // GL_CONTEXT_FLAGS，桌面 GL 3+。
+                if (flags & 1) QVERIFY(!layer.supportsLineWidth(2.f));
+            }
             QVERIFY2(layer.upload(quad(), error), error.c_str());
             layer.draw(frame);
             QCOMPARE(state(gl), before);

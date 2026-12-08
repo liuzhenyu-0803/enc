@@ -1,6 +1,8 @@
 // 将宿主相机变换到当前帧缓冲，保留双精度世界原点，只把局部变换送给着色器。
 #include "native_gl_canvas.h"
 #include "overlay_canvas.h"
+#include <enc/qt/native_resources.h>
+#include <enc/qt/native_sounding_font.h>
 
 #include <QLabel>
 #include <QOpenGLContext>
@@ -58,9 +60,15 @@ std::array<int, 4> framebufferRect(const QRect& rect, double dpr, int physicalHe
 
 // 鼠标事件由父画布统一处理；此控件只管理上下文生命周期和当前帧呈现。
 NativeGlCanvas::NativeGlCanvas(OverlayCanvas& host, std::shared_ptr<const enc::qt::NativeObjects> objects,
-                               std::shared_ptr<const enc::gl::ChartBase> base, QLabel* status)
-    : QOpenGLWidget(&host), host_(host), objects_(std::move(objects)), status_(status)
+                               std::shared_ptr<const enc::gl::ChartBase> base, QLabel* status, std::shared_ptr<enc::gl::ChartLayer> layer,
+                               std::shared_ptr<const enc::gl::HazardSymbols> symbols, std::string cellId)
+    : QOpenGLWidget(&host), host_(host), objects_(std::move(objects)), layer_(std::move(layer)),
+      symbols_(std::move(symbols)), cellId_(std::move(cellId)), status_(status)
 {
+    if (layer_) {
+        layer_->setTextRasterizer(enc::qt::nativeChartText);
+        layer_->setSoundingFontProvider(enc::qt::nativeSoundingFont);
+    }
     if (base) base_ = std::make_unique<enc::gl::ChartBaseLayer>(std::move(base));
     setObjectName("nativeGlCanvas");
     setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -83,6 +91,19 @@ NativeGlCanvas::~NativeGlCanvas()
     releaseContext();
 }
 
+std::optional<std::vector<enc::qt::FeatureHit>> NativeGlCanvas::featuresAt(QPointF point) const
+{
+    if ((!base_ && !layer_) || !isVisible()) return std::nullopt;
+    std::vector<enc::qt::FeatureHit> hits;
+    if (drawn_ && host_.layerVisible_) {
+        const auto physical = point * devicePixelRatioF();
+        auto rows = layer_ ? layer_->featuresAt(physical.x(),physical.y()) : base_->featuresAt(physical.x(),physical.y());
+        for (auto& info : rows)
+            hits.push_back({std::move(info),{},layer_ ? cellId_ : base_->cellId()});
+    }
+    return hits;
+}
+
 // 每次创建上下文都重新编译着色器并上传一次不可变网格。
 void NativeGlCanvas::initializeGL()
 {
@@ -95,7 +116,7 @@ void NativeGlCanvas::initializeGL()
                            &NativeGlCanvas::releaseContext, Qt::DirectConnection);
     std::string reason;
     const auto resolve = [ctx](const char* name) { return ctx->getProcAddress(name); };
-    uploaded_ = base_ ? base_->initialize(resolve,ctx->isOpenGLES(),reason)
+    uploaded_ = layer_ ? layer_->initialize(resolve,ctx->isOpenGLES(),reason) : base_ ? base_->initialize(resolve,ctx->isOpenGLES(),reason)
                       : renderer_.initialize(resolve,ctx->isOpenGLES(),reason) &&
                         renderer_.upload(objects_->vertices,reason,objects_->atlas);
     if (!uploaded_)
@@ -119,11 +140,13 @@ void NativeGlCanvas::releaseContext()
     if (context() && context()->isValid())
         makeCurrent();
     if (context() && QOpenGLContext::currentContext() == context()) {
-        if (base_) base_->release();
+        if (layer_) layer_->release();
+        else if (base_) base_->release();
         else renderer_.release();
         doneCurrent();
     } else {
-        if (base_) base_->contextLost();
+        if (layer_) layer_->contextLost();
+        else if (base_) base_->contextLost();
         else renderer_.contextLost();
     }
     uploaded_ = drawn_ = false;
@@ -156,17 +179,30 @@ void NativeGlCanvas::paintGL()
     if (!uploaded_ || !host_.layerVisible_)
         return;
     const auto& camera = view.worldToScreen;
-    if (base_) {
+    if (base_ || layer_) {
         const auto center = camera.inverted().map(QPointF(width()*.5,height()*.5));
         const enc::gl::ChartBaseView physical{center.x(),center.y(),camera.m11()*dpr,
             double(qRound(width()*dpr)),double(physicalHeight),view.scaleDenominator};
         std::string error;
         auto settings = host_.settings_;
         const auto* monitor = screen();
-        if (monitor && monitor->physicalSize().width()>0)
-            settings.displayPixelsPerMm = monitor->geometry().width()*monitor->devicePixelRatio()/monitor->physicalSize().width();
-        const bool ready = base_->draw(physical, framebufferRect(view.screenRect.toRect(),dpr,physicalHeight),
-                                       settings, enc::ColorScheme::Day, error);
+        if (monitor && monitor->physicalSize().width()>0) {
+            settings.displayWidthMm = monitor->physicalSize().width();
+            settings.displayPixelsPerMm = monitor->geometry().width()*monitor->devicePixelRatio()/settings.displayWidthMm;
+        }
+        const auto clip=framebufferRect(view.screenRect.toRect(),dpr,physicalHeight);
+        bool ready=false;
+        if (layer_) {
+            if (!label_ || labelDpi_!=logicalDpiX() || labelRatio_!=dpr) {
+                labelDpi_=logicalDpiX();
+                labelRatio_=dpr;
+                label_=enc::qt::nativeWreckLabel(labelDpi_,dpr,enc::ColorScheme::Day);
+            }
+            ready=layer_->drawGraphics(physical,clip,settings,enc::ColorScheme::Day,labelDpi_*dpr,symbols_,label_,error);
+            if (ready) layer_->drawText(clip);
+        } else {
+            ready=base_->draw(physical,clip,settings,enc::ColorScheme::Day,error);
+        }
         const auto detail = QString::fromStdString(error);
         if (drawn_ != ready || error_ != detail) {
             drawn_ = ready;

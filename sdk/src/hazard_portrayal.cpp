@@ -2,6 +2,7 @@
 #include <enc/hazard_portrayal.h>
 #include "obstruction_portrayal.h"
 #include <algorithm>
+#include <cmath>
 
 namespace enc {
 namespace {
@@ -53,7 +54,7 @@ std::optional<std::array<double, 2>> HazardStyle::dashPatternMm() const
 
 ChartColor HazardStyle::lowAccuracyEdgeColor(HazardGeometry geometry) const
 {
-    return geometry == HazardGeometry::Line && glyph != HazardGlyph::ISODGR01
+    return geometry == HazardGeometry::Line && !ignoreScaleMinimum && glyph != HazardGlyph::ISODGR01 && glyph != HazardGlyph::ISODGR51
         ? ChartColor::CHGRD : ChartColor::CHBLK;
 }
 
@@ -118,7 +119,7 @@ HazardStyle hazardStyle(const HazardRules& rules, const DepthDisplaySettings& se
     result.priority = result.displayBase ? 8 : 4;
     result.lowAccuracy = rules.lowAccuracy;
     if (result.ignoreScaleMinimum)
-        result.glyph = HazardGlyph::ISODGR01;
+        result.glyph = HazardGlyph::ISODGR51;
 
     if (rules.kind != HazardKind::Wreck) {
         selectObstruction(rules, settings, result);
@@ -138,6 +139,8 @@ HazardStyle hazardStyle(const HazardRules& rules, const DepthDisplaySettings& se
         return result;
     }
 
+    // 面状 WRECKS02 在 VALSOU 不超过 20 米时把标深接在孤立危险和位置质量指令之后。
+    result.showDepth=rules.depth && *rules.depth<=20.;
     if (!rules.depth)
         result.fill = exposed ? ChartColor::CHBRN :
             (rules.waterLevel == 4 ? ChartColor::DEPIT : ChartColor::DEPVS);
@@ -149,6 +152,66 @@ HazardStyle hazardStyle(const HazardRules& rules, const DepthDisplaySettings& se
         result.boundaryStyle = StrokePattern::Solid;
     } else if (rules.waterLevel == 4) {
         result.boundaryStyle = StrokePattern::Dashes;
+    }
+    return result;
+}
+
+// 按枚举顺序返回固定版条件过程产生的 SY 参数。
+const char* hazardSymbolName(HazardGlyph glyph)
+{
+    static constexpr std::array names{
+        "", "DANGER01", "DANGER02", "DANGER03", "WRECKS01", "WRECKS04", "WRECKS05", "ISODGR01",
+        "FOULGND1", "FLTHAZ02", "ACHARE02", "OBSTRN01", "OBSTRN03", "OBSTRN11", "UWTROC03", "UWTROC04",
+        "LOWACC01", "DANGER51", "DANGER52", "WRECKS07", "LNDARE01", "DANGER53", "ISODGR51"
+    };
+    static_assert(names.size() == static_cast<std::size_t>(HazardGlyph::ISODGR51) + 1);
+    const auto index = static_cast<std::size_t>(glyph);
+    return index < names.size() ? names[index] : "";
+}
+
+// 保留 SNDFRM02 对舍入、整数/小数码位及测量修饰符的顺序。
+std::vector<std::string> soundingSymbolNames(double depth, double safetyDepth, bool swept, bool unreliable)
+{
+    std::vector<std::string> result;
+    if (!std::isfinite(depth) || !std::isfinite(safetyDepth)) return result;
+
+    // SNDFRM02 以米值偏移 0.01 消除源数据舍入误差，随后选择深浅色、确定码位。
+    if (depth > 40000.) depth = 99999.;
+    if (depth < -1000.) depth = 0.;
+    depth += depth > 0. ? 0.01 : -0.01;
+    const auto prefix = depth <= safetyDepth ? "SOUNDS" : "SOUNDG";
+    const auto append = [&](const std::string& suffix) {
+        // 上游 StringToRules 取 SY 参数的前八个字符查图，极端负水深会产生额外一位。
+        result.push_back(prefix + suffix.substr(0,2));
+    };
+    if (swept) append("B1");
+    if (unreliable) append("C2");
+
+    const double magnitude = std::abs(depth);
+    const int whole = int(magnitude);
+    const int tenth = int((magnitude - whole) * 10.);
+    const auto digit = [&](int slot, int value) {
+        append(std::to_string(slot) + std::to_string(value));
+    };
+    if (magnitude < 10. || (magnitude < 31. && magnitude != whole)) {
+        if (whole >= 10) digit(2, whole / 10);
+        digit(1, whole % 10);
+        if (tenth > 0) digit(5, tenth);
+        if (depth < 0.) append("A1");
+    } else if (magnitude < 100.) {
+        digit(depth < 0. ? 2 : 1, whole / 10);
+        digit(depth < 0. ? 1 : 0, whole % 10);
+        if (depth < 0.) append("A1");
+    } else if (depth < 1000.) {
+        digit(2, whole / 100);
+        digit(1, whole / 10 % 10);
+        digit(0, whole % 10);
+    } else {
+        if (whole >= 10000) digit(3, whole / 10000);
+        digit(2, whole / 1000 % 10);
+        digit(1, whole / 100 % 10);
+        digit(0, whole / 10 % 10);
+        digit(4, whole % 10);
     }
     return result;
 }

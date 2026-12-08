@@ -15,6 +15,8 @@ namespace {
 using enc::qt::MapView;
 using enc::qt::FeatureHit;
 constexpr QRgb water = qRgb(186, 213, 225), magenta = qRgb(197, 69, 195);
+// ISODGR51 的洋红色内芯按原图集 115/255 的不透明度合成到水域。
+constexpr QRgb isolatedInk = qRgb(191, 148, 211);
 constexpr QRgb landMark = qRgb(83, 89, 93), shallow = qRgb(115, 182, 239);
 
 // 物理图元由地图按设备 DPI 绘制；投影控制点使用实际视口的逻辑像素。
@@ -147,10 +149,10 @@ private slots:
             }
         } else if (rcid == 114) {
             QVERIFY(feature.attribute("VALSOU") == "10" && feature.attribute("WATLEV") == "3");
-            QVERIFY(ink(original, center, magenta) > 10);
+            QVERIFY(ink(original, center, isolatedInk) > 10);
             contour->setValue(5);
             const auto ordinary = frame(*map);
-            QCOMPARE(ink(ordinary, center, magenta), 0);
+            QCOMPARE(ink(ordinary, center, isolatedInk), 0);
             // DANGER51 的浅色半透明中心取自图集。安全水深只改变 SNDFRM02 数字。
             depth->setValue(9);
             const auto atNine = frame(*map);
@@ -188,7 +190,7 @@ private slots:
             QVERIFY(changedDigits.copy(number.boundingRect()) != ordinary.copy(number.boundingRect()));
             depth->setValue(10);
             contour->setValue(15);
-            QCOMPARE(ink(frame(*map), center, magenta), 0);
+            QCOMPARE(ink(frame(*map), center, isolatedInk), 0);
         } else {
             QCOMPARE(ink(original, center, magenta), 0);
             if (rcid == 89) {

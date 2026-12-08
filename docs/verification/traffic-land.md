@@ -23,7 +23,7 @@
 | ACHARE #197 | (10.011172, 10.15608)，ACHARE51 锚符号。未编码 RESTRN。下方为 DEPARE #188。 | (10.0120, 10.1584) | (10.00964, 10.15998)，普通模式为 CHMGF 虚线，符号化模式沿边重复锚地图形 | (10.00964, 10.1613) |
 | RESARE #161 | (10.131081, 10.069913)，缺少 CATREA 和 RESTRN，使用 RSRDEF51。感叹号圆圈偏在定位点西侧。下方为 DEPARE #62。 | (10.136, 10.070) | (10.1226382, 10.0690183)，普通模式为 CHMGD 虚线，符号化模式为 CTYARE51 | (10.1212, 10.0688) |
 
-另在 (10.019462, 10.041089) 和 (10.051854, 10.041364) 复验 RESARE #85、#86。两者都使用浅洋红色，中心分别显示“ESSA”和“PSSA”。关闭普通海图文字后，两个中心符号仍可见且可点选。原库两个点符号名称都缺少定义，SDK 根据公开附册提供形状和尺度。[ESSA 符号](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20PresLib%20Ed%204.0.3%20Part%20I%20Addendum_Clean.pdf#page=128) · [PSSA 符号](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20PresLib%20Ed%204.0.3%20Part%20I%20Addendum_Clean.pdf#page=202)
+另在 (10.019462, 10.041089) 和 (10.051854, 10.041364) 复验 RESARE #85、#86。两条选中记录的中心指令分别请求 ESSARE01 和 PSSARE01。固定版点符号库缺少这两个名称，中心均使用洋红问号 QUESMRK1。关闭普通文字后图示仍可见，点选保留各自的对象编号及 CATREA。[固定版资源派发](lookup-engine.md)
 
 条件回归另给出入区、锚泊、捕鱼和其他航行限制的单值与组合输入。编码了多种限制时，检查主符号、附加信息、边界和提升后的优先级。在普通边界下，用带名称的 CATREA=4 自然保护区验证文字组 29 开关，并以另一文字组和缺名称作负对照。三张官方测试图中的 #161 没有名称，这个文字正例采用构造属性。[条件过程历史流程图](https://legacy.iho.int/iho_pubs/draft_pubs/PresLib_e4.0.0/Part_I/S-52_PresLib_e4.0.0_Part%20I_Clean_Draft.pdf#page=167) · [规范版本及覆盖边界](s52-sources.md)
 

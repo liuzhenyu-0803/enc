@@ -286,7 +286,7 @@ private slots:
         QCOMPARE(symbolized.pixel(px(interior)), base.pixel(px(interior)));
     }
 
-    // 环境敏感区和特别敏感海域共用边界，各有独立中心标志，并始终保留符号字形。
+    // 两个敏感海域的中心 SY 名均缺失，边界与中心分开选资源，点选仍应返回各自 ENC 身份。
     void sensitiveAreas()
     {
         Scene s;
@@ -296,7 +296,6 @@ private slots:
         s.map.setDepthDisplaySettings(settings);
         const QPoint center(400,300);
         const auto box = around(center,40,34);
-        QImage first;
         for (int id : {85,86}) {
             s.map.setView(id == 85 ? enc::GeoPoint{10.019462,10.041089}
                                    : enc::GeoPoint{10.051854,10.041364}, 16000);
@@ -305,11 +304,12 @@ private slots:
             QVERIFY(i >= 0);
             QVERIFY(hits[i].feature.attribute("CATREA") == (id == 85 ? "27" : "28"));
             const auto frame = s.frame();
-            const auto letters = ink(frame, box, qRgb(211,166,233), 24);
-            QVERIFY(letters.width() >= 29 && letters.height() >= 11);
-            const auto crop = frame.copy(box);
-            if (id == 85) first = crop;
-            else QVERIFY(crop != first);
+            const auto question=ink(frame,box,magenta,28);
+            QVERIFY2(!question.isEmpty(),qPrintable(QString("RESARE %1").arg(id)));
+            QVERIFY(question.width()<=18 && question.height()<=22);
+            const auto* row=enc::qt::lookupEngine().find(hits[i].feature,LookupTable::Symbolized);
+            QVERIFY(row && row->instruction.contains(id==85 ? "SY(ESSARE01)" : "SY(PSSARE01)"));
+
         }
     }
 

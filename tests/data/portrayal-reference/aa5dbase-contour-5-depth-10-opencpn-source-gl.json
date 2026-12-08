@@ -1,0 +1,146 @@
+{
+  "host": {
+    "shape": "basemap_low.shp",
+    "sha256Shape": "858cdabe685da0b37bd75b8e66419e0f51151d4fa376f8d3112519d65ab875ab"
+  },
+  "cell": {
+    "id": "AA5DBASE",
+    "edition": 1,
+    "update": 0
+  },
+  "camera": {
+    "width": 2122,
+    "height": 1203,
+    "centerLon": 9.84318,
+    "centerLat": 10.00525,
+    "centerX": 1061,
+    "centerY": 601.5,
+    "viewScalePpm": 1.31295183583498,
+    "scaleDenominator": 7374.90380859375,
+    "projectionType": 1,
+    "rotation": 0,
+    "skew": 0,
+    "quilt": 1,
+    "windowDpi": 192,
+    "deviceCapsDpiX": 192,
+    "deviceCapsDpiY": 192,
+    "clientWidth": 2122,
+    "clientHeight": 1203,
+    "wxContentScaleFactor": 1,
+    "wxDpiScaleFactor": 0.5,
+    "wxToDip100": 50,
+    "displayWidthMM": 312,
+    "monitorWidthPixels": 3072,
+    "chartScaleFactor": 1,
+    "marinerSafetyContour": 5,
+    "windowsFontSmoothing": {
+      "enabled": true,
+      "type": 2,
+      "contrast": 1200,
+      "orientation": 1
+    },
+    "chartFont": "Microsoft YaHei UI",
+    "specXWidth": 14,
+    "specXHeight": 27,
+    "probeWkPointSize": 22,
+    "probeWkWidth": 92,
+    "probeWkHeight": 78,
+    "probeWkDescent": 16,
+    "colorBits": [
+      10,
+      10,
+      10,
+      2
+    ],
+    "samples": 0,
+    "readBuffer": 1029,
+    "renderer": "Intel(R) Arc(TM) Graphics",
+    "glVersion": "4.6.0 - Build 32.0.101.8132",
+    "controlPoints": [
+      {
+        "x": 0,
+        "y": 0,
+        "lon": 9.835917784524975,
+        "lat": 10.009304442142618
+      },
+      {
+        "x": 2121,
+        "y": 0,
+        "lon": 9.850435370785606,
+        "lat": 10.009304442142618
+      },
+      {
+        "x": 0,
+        "y": 1202,
+        "lon": 9.835917784524975,
+        "lat": 10.001202247918725
+      },
+      {
+        "x": 2121,
+        "y": 1202,
+        "lon": 9.850435370785606,
+        "lat": 10.001202247918725
+      }
+    ],
+    "marinerSafetyDepth": 10
+  },
+  "display": {
+    "logicalDpiX": 192,
+    "logicalDpiY": 192,
+    "devicePixelRatio": 1,
+    "samples": 0,
+    "scheme": "DAY_BRIGHT",
+    "safetyDepth": 10,
+    "safetyContour": 5,
+    "showSoundings": false,
+    "displayCategory": 2,
+    "symbolizedBoundaries": true,
+    "simplifiedPoints": true,
+    "textGroups": [
+      -1
+    ],
+    "showQuality": false,
+    "showAtonText": false,
+    "showLightDescriptions": true,
+    "declutterText": true,
+    "showAnchorInfo": false
+  },
+  "reference": {
+    "file": "aa5dbase-contour-5-depth-10-opencpn-source-gl.png",
+    "version": "Release_5.14.2 source build",
+    "captureStage": "OVERLAY_CHARTS",
+    "sourceBuild": {
+      "upstream": "bd6986a0854d89c662a3d3cab011e629337fcb88",
+      "configVersion": "Version 5.14.2 Build 2026-12-08",
+      "inputKey": "ENC_REFERENCE_SAFETY_DEPTH",
+      "inputs": {
+        "gui/src/navutil.cpp": {
+          "sites": 1,
+          "upstreamSha256": "40cd51131cde4f54aa728c93b6d897fe785ab249fbf82382374aad660ac3f50a",
+          "sha256": "dd5835815ca8c88380ce7953585f6ace61f008e4c7954cbffca80ab1f8a47a13"
+        },
+        "libs/s52plib/src/s52plib.cpp": {
+          "sites": 2,
+          "upstreamSha256": "12ad475b33d3724a617981dbcf4a4396f361994e056e375b42f6633aad8700a7",
+          "sha256": "efff14338ee0ec5d3c392d413256d30109760b7188b3785eedd760d6c60edd0b"
+        }
+      },
+      "sha256Application": "4b92508530575ce9ab44c54dc1cb2ca0b96d81568ab194fab041c0bf3204d1f3"
+    },
+    "format": "RGB8/sRGB",
+    "independentLaunches": 2,
+    "sha256Rgb": "efd8cac342c4793d1a25a52224ddc952d436d4cef51d7b19a66d8992503693be",
+    "sha256Png": "95363cf26fa936b47503d30e81682899b44e994dede9b01f2857efa5c92d7c1e",
+    "sha256CellFiles": {
+      "AA5DBASE.000": "012d08bfc42a3c7e7a2e2032020365bb76eca00501efb9ae2c42975c4c77c743"
+    },
+    "sha256Application": "4b92508530575ce9ab44c54dc1cb2ca0b96d81568ab194fab041c0bf3204d1f3",
+    "sha256SymbolFiles": {
+      "chartsymbols.xml": "95b519c1b53e262f53a6d18ffe09aadbfd5d379e73854c98e251fb03141d046d",
+      "rastersymbols-day.png": "ee1020a8b94b312faba8c146974e49147d280e5ef3cc13f3cd688bbfd54dde0c",
+      "rastersymbols-dusk.png": "56d6191b954978d0a85484b490228aab467610bfbf646c814af003428a766c2d",
+      "rastersymbols-dark.png": "179cb516fd1a7795e8ab9ecbb8d4d5d88bf15cf42e5528c2f4e3ea2340320c33"
+    },
+    "profile": "[Settings]\nConfigVersionString=Version 5.14.2 Build 2026-12-08\nNavMessageShown=1\nLocale=en_US\nShowMenuBar=0\nShowStatusBar=0\nOpenGL=1\nGUIScaleFactor=0\nChartObjectScaleFactor=0\nENCSoundingScaleFactor=0\nENCTextScaleFactor=0\nShowCompassWindow=0\nShowChartBar=0\n[Settings/GlobalState]\nFrameMax=0\nFrameWinX=2150\nFrameWinY=1276\nFrameWinPosX=0\nFrameWinPosY=0\nbShowS57Text=1\nbShowS57ImportantTextOnly=0\nnDisplayCategory=79\nnSymbolStyle=76\nnBoundaryStyle=79\nbShowSoundg=0\nbShowMeta=0\nbUseSCAMIN=1\nbShowAtonText=0\nbShowLightDescription=1\nbExtendLightSectors=1\nbDeClutterText=1\nbShowNationalText=0\nS52_MAR_SAFETY_CONTOUR=5\nENC_REFERENCE_SAFETY_DEPTH=10\nS52_MAR_SHALLOW_CONTOUR=2\nS52_MAR_DEEP_CONTOUR=30\nS52_MAR_TWO_SHADES=0\nS52_DEPTH_UNIT_SHOW=1\nZoomDetailFactorVector=0\nnColorScheme=1\n[Settings/MSWFonts]\nen_US-cdd49e1d=ChartTexts:1;9;-24;0;0;0;400;0;0;0;1;0;0;2;32;Microsoft YaHei UI:rgb(0, 0, 0)\n[Canvas]\nCanvasConfig=0\n[Canvas/CanvasConfig1]\ncanvasVPLatLon=10.0052500000,9.8431800000\ncanvasVPScale=1.6\ncanvasVPRotation=0\ncanvasInitialdBIndex=0\ncanvasbFollow=0\ncanvasQuilt=1\ncanvasShowENCText=1\ncanvasENCDisplayCategory=79\ncanvasENCShowDepths=0\ncanvasENCShowBuoyLabels=0\ncanvasENCShowLightDescriptions=1\ncanvasENCShowLights=1\ncanvasENCShowAnchorInfo=0\ncanvasENCShowDataQuality=0\ncanvasShowDepthUnits=0\ncanvasShowOutlines=0\ncanvasEnableBasemapTile=0\n[ChartDirectories]\nChartDir1=${CHART_DIRECTORY}^\n[PlugIns/capture_pi.dll]\nbEnabled=1\n"
+  }
+}

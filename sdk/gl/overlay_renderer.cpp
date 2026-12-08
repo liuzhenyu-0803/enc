@@ -1,5 +1,6 @@
 // 使用宿主提供的 GL 入口，将海图三角形直接合成到当前颜色附件。
 #include <enc/gl/overlay_renderer.h>
+#include "frame_profile.h"
 
 // 部分 Khronos 头默认只给出函数指针类型；这里以原型取得精确的平台调用约定。
 #ifndef GL_GLEXT_PROTOTYPES
@@ -14,9 +15,11 @@
 #endif
 #include <algorithm>
 #include <cstddef>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <new>
+#include <map>
 #include <string_view>
 #include <type_traits>
 
@@ -32,9 +35,9 @@ struct Gl {
     F(GenVertexArrays) F(DeleteVertexArrays) F(BindVertexArray) F(GenBuffers) F(DeleteBuffers) \
     F(BindBuffer) F(BufferData) F(GetBufferParameteriv) F(VertexAttribPointer) F(EnableVertexAttribArray) \
     F(GetIntegerv) F(GetBooleanv) F(IsEnabled) F(Enable) F(Disable) F(Scissor) F(ColorMask) \
-    F(BlendEquationSeparate) F(BlendFuncSeparate) F(UniformMatrix4fv) F(Uniform2fv) F(DrawArrays) \
+    F(BlendEquationSeparate) F(BlendFuncSeparate) F(Uniform1i) F(UniformMatrix4fv) F(Uniform2fv) F(DrawArrays) \
     F(ActiveTexture) F(GenTextures) F(DeleteTextures) F(BindTexture) F(TexParameteri) F(TexImage2D) \
-    F(PixelStorei)
+    F(PixelStorei) F(GetFloatv) F(LineWidth) F(Uniform4fv)
 #define ENC_DECLARE(name) decltype(&::gl##name) name = nullptr;
     ENC_GL_FUNCTIONS(ENC_DECLARE)
 #undef ENC_DECLARE
@@ -97,25 +100,59 @@ ENC_IN vec2 aWorld;
 ENC_IN vec2 aOffset;
 ENC_IN vec4 aColor;
 ENC_IN vec2 aUv;
+ENC_IN vec4 aDash;
+ENC_OUT vec4 vDash;
 ENC_OUT vec4 vColor;
 ENC_OUT vec2 vUv;
+uniform bool uLine;
 uniform mat4 uLocalToClip;
+uniform mat4 uLineView;
+uniform mat4 uLineModel;
 uniform vec2 uSymbolToClip;
 void main() {
     vec4 clip = uLocalToClip * vec4(aWorld, 0.0, 1.0);
     clip.xy += aOffset * uSymbolToClip * clip.w;
-    gl_Position = clip;
+    gl_Position = uLine ? vec4(aWorld * uSymbolToClip + vec2(-1.,1.),0.,1.) : clip;
+    if (uLine && aUv.x == -1.25) gl_Position=uLineView * uLineModel * vec4(aWorld,0.,1.);
     vColor = aColor;
     vUv = aUv;
+    vDash = aDash;
 }
 )";
 
 constexpr char fragmentBody[] = R"(
 ENC_IN vec4 vColor;
 ENC_IN vec2 vUv;
+ENC_IN vec4 vDash;
 uniform sampler2D uAtlas;
+uniform sampler2D uCoverage;
+uniform bool uStraight;
+uniform bool uLine;
+uniform bool uLineMask;
+uniform vec4 uViewport;
 void main() {
-    vec4 color = vec4(vColor.rgb * vColor.a, vColor.a);
+    vec2 screen = vec2(gl_FragCoord.x-uViewport.x,uViewport.y+uViewport.w-gl_FragCoord.y);
+    if (uLineMask && ENC_SAMPLE(uCoverage,screen/uViewport.zw).a < .5) discard;
+    if (vUv.x < -1.5) {
+        const float tau = 6.283185307179586;
+        vec2 center = uViewport.xy + vDash.xy;
+        vec2 delta = gl_FragCoord.xy-center;
+        float angle = tau*.25-atan(delta.y,delta.x);
+        if (angle < 0.) angle += tau;
+        if (!((angle > vDash.z && angle < vDash.w) || (vDash.w > tau && angle < vDash.w-tau))) discard;
+        float d = distance(gl_FragCoord.xy,center);
+        float halfWidth = (-2.-vUv.x)*.5;
+        float outer = vUv.y+halfWidth;
+        float inner = vUv.y-halfWidth;
+        if (d > outer || d <= inner-.9) discard;
+        float alpha = d > vUv.y ? 1.-smoothstep(outer-.9,outer,d) : smoothstep(inner-.9,inner,d);
+        ENC_COLOR = vec4(uStraight ? vColor.rgb : vColor.rgb*alpha,alpha);
+        return;
+    }
+    vec2 delta = vDash.xy;
+    if (uLine) delta=screen-vDash.xy;
+    if (vDash.z > 0. && mod(length(delta), vDash.z) / vDash.z >= vDash.w) discard;
+    vec4 color = uStraight ? vColor : vec4(vColor.rgb * vColor.a, vColor.a);
     if (vUv.x >= 0.0)
         color *= ENC_SAMPLE(uAtlas, vUv);
     ENC_COLOR = color;
@@ -171,6 +208,7 @@ GLuint createProgram(const Gl& gl, const char* version, bool legacy, std::string
         gl.BindAttribLocation(program, 1, "aOffset");
         gl.BindAttribLocation(program, 2, "aColor");
         gl.BindAttribLocation(program, 3, "aUv");
+        gl.BindAttribLocation(program, 4, "aDash");
         gl.LinkProgram(program);
     }
     gl.DeleteShader(vertex);
@@ -206,7 +244,8 @@ std::array<int, 4> clipRect(std::array<int, 4> area, const GLint* host)
 // 暂存图层会修改的渲染状态。私有 VAO 隔离属性指针、使能位和索引缓冲。
 struct DrawState {
     GLint program = 0, vao = 0, blend[6]{}, scissor[4]{};
-    GLint activeTexture = 0, texture = 0, sampler = 0;
+    GLint activeTexture = 0, texture = 0, sampler = 0, maskTexture=0, maskSampler=0;
+    bool masked=false;
     GLboolean colorMask[4]{}, enabled[8]{};
     static constexpr GLenum flags[] = {GL_BLEND, GL_SCISSOR_TEST, GL_DEPTH_TEST, GL_STENCIL_TEST,
         GL_CULL_FACE, GL_SAMPLE_ALPHA_TO_COVERAGE, GL_SAMPLE_COVERAGE, GL_RASTERIZER_DISCARD};
@@ -228,9 +267,16 @@ struct DrawState {
     }
 
     // 打开颜色合成和剪裁，关掉会依赖上一图层配置的深度、模板、面剔除与采样掩膜。
-    void apply(const Gl& gl, const std::array<int, 4>& clip, GLuint atlas)
+    void apply(const Gl& gl, const std::array<int, 4>& clip, GLuint atlas, bool straight,GLuint coverage)
     {
         gl.GetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
+        masked=coverage!=0;
+        if (masked) {
+            gl.ActiveTexture(GL_TEXTURE1);
+            gl.GetIntegerv(GL_TEXTURE_BINDING_2D,&maskTexture);
+            if (gl.BindSampler) {gl.GetIntegerv(GL_SAMPLER_BINDING,&maskSampler);gl.BindSampler(1,0);}
+            gl.BindTexture(GL_TEXTURE_2D,coverage);
+        }
         gl.ActiveTexture(GL_TEXTURE0);
         gl.GetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
         if (gl.BindSampler) {
@@ -246,7 +292,7 @@ struct DrawState {
         gl.Scissor(clip[0], clip[1], clip[2], clip[3]);
         gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         gl.BlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
-        gl.BlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        gl.BlendFuncSeparate(straight ? GL_SRC_ALPHA : GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     }
 
     // 还原图集占用的零号纹理单元、采样器以及宿主原活动单元。
@@ -254,6 +300,11 @@ struct DrawState {
     {
         gl.BindTexture(GL_TEXTURE_2D, texture);
         if (gl.BindSampler) gl.BindSampler(0, sampler);
+        if (masked) {
+            gl.ActiveTexture(GL_TEXTURE1);
+            gl.BindTexture(GL_TEXTURE_2D,maskTexture);
+            if (gl.BindSampler) gl.BindSampler(1,maskSampler);
+        }
         gl.ActiveTexture(activeTexture);
         gl.UseProgram(program);
         gl.BindVertexArray(vao);
@@ -291,12 +342,14 @@ bool hasImageStorage(const Gl& gl, GLuint texture, GLint expectedWidth)
 }
 
 // 新图集单独创建，原先展示的网格及纹理到上传全部成功后才替换。
-GLuint uploadAtlas(const Gl& gl, const SymbolAtlas& atlas)
+GLuint uploadAtlas(const Gl& gl, const SymbolAtlas& atlas, bool straight)
 {
+    profile::Timer uploadTimer(profile::AtlasUpload);
+    profile::Timer glyphTimer(profile::GlyphUpload,profile::textPass && profile::textMask!=&atlas);
     // 先预乘、再线性过滤；透明像素中残留的 RGB 不能给相邻的笔画染色。
     std::vector<std::uint8_t> premultiplied;
     try {
-        premultiplied = atlas.rgba;
+        if (!straight) premultiplied = atlas.rgba;
     } catch (const std::bad_alloc&) {
         return 0;
     }
@@ -318,12 +371,12 @@ GLuint uploadAtlas(const Gl& gl, const SymbolAtlas& atlas)
     }
     gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
     gl.BindTexture(GL_TEXTURE_2D, texture);
-    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, atlas.nearest ? GL_NEAREST : GL_LINEAR);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, atlas.nearest ? GL_NEAREST : GL_LINEAR);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, atlas.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, atlas.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
     gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, atlas.width, atlas.height, 0,
-                  GL_RGBA, GL_UNSIGNED_BYTE, premultiplied.data());
+                  GL_RGBA, GL_UNSIGNED_BYTE, straight ? atlas.rgba.data() : premultiplied.data());
     const bool ok = hasImageStorage(gl, texture, atlas.width);
     gl.BindTexture(GL_TEXTURE_2D, previous);
     gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, pbo);
@@ -340,16 +393,20 @@ GLuint uploadAtlas(const Gl& gl, const SymbolAtlas& atlas)
 struct OverlayRenderer::Impl {
     Gl gl;
     GLuint program = 0, vao = 0, buffer = 0, texture = 0;
-    GLint matrix = -1, symbolScale = -1;
+    GLint matrix = -1, symbolScale = -1, straight = -1, line = -1, lineMask = -1, viewport = -1, coverageSampler = -1, lineView=-1,lineModel=-1;
+    GLfloat widthRange[2]{1,1};
+    std::shared_ptr<const SymbolAtlas> sharedAtlas;
+    std::map<std::shared_ptr<const SymbolAtlas>,GLuint,std::owner_less<>> extraAtlases;
     GLsizei count = 0;
+    bool hasLightArcs = false;
     bool legacy = false;
 
     // 删除上一批顶点及其属性布局。当前上下文由调用方保证。
-    void freeMesh() const
+    void freeMesh(bool keepTexture = false) const
     {
         if (vao) gl.DeleteVertexArrays(1, &vao);
         if (buffer) gl.DeleteBuffers(1, &buffer);
-        if (texture) gl.DeleteTextures(1, &texture);
+        if (texture && !keepTexture) gl.DeleteTextures(1, &texture);
     }
 };
 
@@ -412,7 +469,24 @@ bool OverlayRenderer::initialize(const ResolveProc& resolve, bool openGLES, std:
         return false;
     state->matrix = gl.GetUniformLocation(state->program, "uLocalToClip");
     state->symbolScale = gl.GetUniformLocation(state->program, "uSymbolToClip");
-    if (state->matrix < 0 || state->symbolScale < 0) {
+    state->straight = gl.GetUniformLocation(state->program, "uStraight");
+    state->line = gl.GetUniformLocation(state->program,"uLine");
+    state->lineMask = gl.GetUniformLocation(state->program,"uLineMask");
+    state->viewport = gl.GetUniformLocation(state->program,"uViewport");
+    state->lineView=gl.GetUniformLocation(state->program,"uLineView");
+    state->lineModel=gl.GetUniformLocation(state->program,"uLineModel");
+    state->coverageSampler=gl.GetUniformLocation(state->program,"uCoverage");
+    gl.GetFloatv(GL_ALIASED_LINE_WIDTH_RANGE,state->widthRange);
+    if (!openGLES && !state->legacy) {
+        // 前向兼容桌面上下文可能仍报告兼容模式的宽线范围，但只接受宽度 1。
+        constexpr GLenum contextFlags=0x821e;
+        constexpr GLint forwardCompatibleBit=0x1;
+        GLint flags=0;
+        gl.GetIntegerv(contextFlags,&flags);
+        if (flags & forwardCompatibleBit)
+            state->widthRange[0]=state->widthRange[1]=1;
+    }
+    if (state->matrix < 0 || state->symbolScale < 0 || state->straight < 0) {
         error = "Missing chart transform uniforms";
         gl.DeleteProgram(state->program);
         return false;
@@ -422,6 +496,19 @@ bool OverlayRenderer::initialize(const ResolveProc& resolve, bool openGLES, std:
 }
 
 bool OverlayRenderer::upload(const std::vector<Vertex>& vertices, std::string& error, const SymbolAtlas& atlas)
+{
+    return uploadMesh(vertices,error,atlas,{});
+}
+
+bool OverlayRenderer::uploadStraight(const std::vector<Vertex>& vertices, std::string& error,
+                                     std::shared_ptr<const SymbolAtlas> atlas)
+{
+    static const SymbolAtlas empty;
+    return uploadMesh(vertices,error,atlas ? *atlas : empty,atlas);
+}
+
+bool OverlayRenderer::uploadMesh(const std::vector<Vertex>& vertices, std::string& error, const SymbolAtlas& atlas,
+                                std::shared_ptr<const SymbolAtlas> shared)
 {
     error.clear();
     if (!impl_) {
@@ -450,6 +537,7 @@ bool OverlayRenderer::upload(const std::vector<Vertex>& vertices, std::string& e
     if (vertices.empty()) {
         s.freeMesh();
         s.vao = s.buffer = s.texture = 0;
+        s.sharedAtlas.reset();
         s.count = 0;
         return true;
     }
@@ -471,52 +559,148 @@ bool OverlayRenderer::upload(const std::vector<Vertex>& vertices, std::string& e
         gl.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, dx)));
         gl.VertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, r)));
         gl.VertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, u)));
-        for (GLuint i = 0; i < 4; ++i)
+        gl.VertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, dashX)));
+        for (GLuint i = 0; i < 5; ++i)
             gl.EnableVertexAttribArray(i);
         gl.BindVertexArray(oldVao);
         gl.BindBuffer(GL_ARRAY_BUFFER, oldBuffer);
     }
-    const auto texture = size == bytes && hasAtlas ? uploadAtlas(gl, atlas) : 0;
+    const bool reuse = shared && s.texture && s.sharedAtlas == shared;
+    const auto texture = reuse ? s.texture : size == bytes && hasAtlas ? uploadAtlas(gl, atlas, bool(shared)) : 0;
     if (size != bytes || (hasAtlas && !texture)) {
         gl.DeleteVertexArrays(1, &vao);
         gl.DeleteBuffers(1, &buffer);
         error = size != bytes ? "Could not allocate chart triangle buffer" : "Could not allocate chart symbol atlas";
         return false;
     }
-    s.freeMesh();
+    s.freeMesh(reuse);
+    s.sharedAtlas = std::move(shared);
     s.vao = vao;
     s.buffer = buffer;
     s.texture = texture;
     s.count = static_cast<GLsizei>(vertices.size());
+    s.hasLightArcs = std::any_of(vertices.begin(),vertices.end(),[](const Vertex& v){return v.u < -1.5f;});
     return true;
+}
+
+bool OverlayRenderer::prepareAtlas(std::shared_ptr<const SymbolAtlas> atlas, std::string& error)
+{
+    if (!impl_ || !atlas || atlas->width<=0 || atlas->height<=0 ||
+        std::uint64_t(atlas->width)*atlas->height*4!=atlas->rgba.size()) {
+        error="Invalid chart pattern atlas";
+        return false;
+    }
+    if (impl_->extraAtlases.count(atlas)) return true;
+    auto texture=uploadAtlas(impl_->gl,*atlas,true);
+    if (!texture) { error="Could not allocate chart pattern atlas"; return false; }
+    impl_->extraAtlases.emplace(std::move(atlas),texture);
+    return true;
+}
+
+void OverlayRenderer::retainAtlases(const std::vector<const SymbolAtlas*>& active)
+{
+    if (!impl_) return;
+    for (auto it=impl_->extraAtlases.begin();it!=impl_->extraAtlases.end();) {
+        if (std::find(active.begin(),active.end(),it->first.get())!=active.end()) {++it;continue;}
+        impl_->gl.DeleteTextures(1,&it->second);
+        it=impl_->extraAtlases.erase(it);
+    }
+}
+
+void OverlayRenderer::discardExtraAtlases()
+{
+    if (!impl_) return;
+    for (const auto& item:impl_->extraAtlases) impl_->gl.DeleteTextures(1,&item.second);
+    impl_->extraAtlases.clear();
 }
 
 void OverlayRenderer::draw(const Frame& frame, std::size_t vertexLimit) const
 {
-    if (!impl_ || frame.scissor[2] <= 0 || frame.scissor[3] <= 0)
+    drawRange(frame,0,vertexLimit);
+}
+
+bool OverlayRenderer::supportsLineWidth(float width) const
+{
+    return impl_ && width>=impl_->widthRange[0] && width<=impl_->widthRange[1];
+}
+
+void OverlayRenderer::drawRange(const Frame& frame, std::size_t first, std::size_t vertexLimit,
+                               std::array<int,4>* viewportClip, const SymbolAtlas* preparedAtlas, float lineWidth, const SymbolAtlas* screenMask) const
+{
+    if (viewportClip) *viewportClip = {};
+    if (!impl_ || (lineWidth!=0 && !supportsLineWidth(lineWidth)) || frame.scissor[2] <= 0 || frame.scissor[3] <= 0)
         return;
     const auto& s = *impl_;
-    const auto limit = std::min(vertexLimit, static_cast<std::size_t>(s.count));
-    const auto count = static_cast<GLsizei>(limit - limit % 3);
+    if (first >= static_cast<std::size_t>(s.count)) return;
+    const unsigned stride=lineWidth>0 ? 2 : 3;
+    const auto limit = std::min(vertexLimit, static_cast<std::size_t>(s.count)-first);
+    const auto count = static_cast<GLsizei>(limit - limit % stride);
     if (!count)
         return;
     const auto& gl = s.gl;
     DrawState saved(gl, s.legacy);
-    const auto clip = saved.enabled[1] ? clipRect(frame.scissor, saved.scissor) : frame.scissor;
+    auto clip = saved.enabled[1] ? clipRect(frame.scissor, saved.scissor) : frame.scissor;
     if (!clip[2] || !clip[3])
         return;
-    saved.apply(gl, clip, s.texture);
+    if (viewportClip) {
+        GLint viewport[4]{};
+        gl.GetIntegerv(GL_VIEWPORT,viewport);
+        const auto region = clipRect(clip,viewport);
+        *viewportClip = {region[0]-viewport[0],viewport[3]-(region[1]-viewport[1])-region[3],region[2],region[3]};
+    }
+    GLuint texture=s.texture;
+    if (preparedAtlas) {
+        const auto it=std::find_if(s.extraAtlases.begin(),s.extraAtlases.end(),
+                                   [&](const auto& p){return p.first.get()==preparedAtlas;});
+        if (it==s.extraAtlases.end()) return;
+        texture=it->second;
+    }
+    GLuint coverage=0;
+    if (screenMask && screenMask->clipRectangle) {
+        GLint v[4]{};
+        gl.GetIntegerv(GL_VIEWPORT,v);
+        const auto& r=*screenMask->clipRectangle;
+        const GLint box[4]={v[0]+r[0],v[1]+v[3]-r[1]-r[3],r[2],r[3]};
+        clip=clipRect(clip,box);
+        if (!clip[2] || !clip[3]) return;
+        screenMask=nullptr;
+    }
+    if (screenMask) {
+        const auto it=std::find_if(s.extraAtlases.begin(),s.extraAtlases.end(),[&](const auto& p){return p.first.get()==screenMask;});
+        if (it==s.extraAtlases.end()) return;
+        coverage=it->second;
+    }
+    saved.apply(gl, clip, texture, preparedAtlas || bool(s.sharedAtlas),coverage);
     gl.UseProgram(s.program);
+    gl.Uniform1i(s.straight,preparedAtlas || s.sharedAtlas ? 1 : 0);
     gl.UniformMatrix4fv(s.matrix, 1, GL_FALSE, frame.localToClip.data());
     gl.Uniform2fv(s.symbolScale, 1, frame.symbolToClip.data());
     gl.BindVertexArray(s.vao);
-    gl.DrawArrays(GL_TRIANGLES, 0, count);
+    gl.Uniform1i(s.line,lineWidth>0 ? 1 : 0);
+    gl.Uniform1i(s.lineMask,screenMask ? 1 : 0);
+    gl.Uniform1i(s.coverageSampler,1);
+    if (lineWidth>0 || screenMask || s.hasLightArcs) {
+        GLint v[4]{};
+        gl.GetIntegerv(GL_VIEWPORT,v);
+        const GLfloat viewport[]{float(v[0]),float(v[1]),float(v[2]),float(v[3])};
+        gl.Uniform4fv(s.viewport,1,viewport);
+    }
+    if (lineWidth>0) {
+        GLfloat width{};
+        gl.UniformMatrix4fv(s.lineModel,1,GL_FALSE,frame.lineModel.data());
+        gl.UniformMatrix4fv(s.lineView,1,GL_FALSE,frame.lineView.data());
+        gl.GetFloatv(GL_LINE_WIDTH,&width);
+        gl.LineWidth(lineWidth);
+        gl.DrawArrays(GL_LINES,static_cast<GLint>(first),count);
+        gl.LineWidth(width);
+    } else gl.DrawArrays(GL_TRIANGLES, static_cast<GLint>(first), count);
     saved.restore(gl);
 }
 
 void OverlayRenderer::release()
 {
     if (impl_) {
+        discardExtraAtlases();
         impl_->freeMesh();
         impl_->gl.DeleteProgram(impl_->program);
         impl_.reset();

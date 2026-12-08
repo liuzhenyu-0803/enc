@@ -12,8 +12,6 @@ namespace enc::qt {
 // LOWACC01 的问号向锚点左上方伸出约 13.3 mm。
 constexpr double hazardMarginMm = 14.0;
 
-// 返回在各色表间共享的物理尺寸图形。
-const NavSymbol& hazardSymbol(HazardGlyph glyph);
 // 原始 RGBA 位图及其相对地理锚点的 96 DPI 像素框，供 Qt、原生 GL 及点选共用。
 struct HazardBitmap {
     QImage image;
@@ -33,5 +31,5 @@ LookupTextImage wreckLabel(double dpi, double ratio, ColorScheme scheme, bool ra
 // 绘制当前选中的中心符号、位置质量标记或实际测深。
 void drawHazardMark(QPainter& painter, const HazardRules& rules, const HazardStyle& style,
                    QPointF anchor, double dpi, double safetyDepth, ColorScheme scheme,
-                   const std::set<int>* textGroups = nullptr);
+                   const std::set<int>* textGroups = nullptr,const QRectF& sourceArea = {});
 }

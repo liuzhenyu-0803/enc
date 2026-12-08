@@ -13,6 +13,10 @@ public:
     // view 对应当前 GL viewport；scissor 使用宿主 FBO 物理坐标。固定相机重复绘制复用已有 VBO。
     bool draw(const ChartBaseView& view, const std::array<int,4>& scissor,
               const DepthDisplaySettings& settings, ColorScheme scheme, std::string& error);
+    // 查询最后成功绘制帧的源对象，坐标相对当前 GL viewport 左上角，以物理像素计。
+    // 返回值按最上层笔迹优先排列，与相机、比例尺、航海员设置和宿主剪裁一致。
+    std::vector<FeatureInfo> featuresAt(double x, double y) const;
+    const std::string& cellId() const { return chart_->cellId(); }
     // 释放仍有效的上下文资源，或在宿主已丢失上下文时清空句柄。
     void release();
     void contextLost();
@@ -20,6 +24,8 @@ private:
     std::shared_ptr<const ChartBase> chart_;
     OverlayRenderer renderer_;
     std::optional<ChartBaseView> lastView_;
+    ChartBaseMesh mesh_;
+    std::array<int,4> clip_{};
     double lastContour_ = 0.;
     double lastPixelsPerMm_ = 0.;
     int lastCategory_ = 0;

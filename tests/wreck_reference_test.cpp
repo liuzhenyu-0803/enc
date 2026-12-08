@@ -20,7 +20,8 @@ constexpr enc::GeoPoint portWreck{-76.5779364, 39.2159234};
 constexpr enc::GeoPoint dryWreck{9.8542193, 10.0117818};
 constexpr enc::GeoPoint submerged{9.8469977, 10.0054839};
 constexpr enc::GeoPoint areaInside{9.866, 10.013};
-constexpr QRgb dangerInk = qRgb(197, 69, 195), dryInk = qRgb(125, 137, 140);
+// ISODGR51 原图集内芯 alpha=115，在 AA5DBASE 的 10–30 米水色上产生此颜色。
+constexpr QRgb dangerInk = qRgb(191, 148, 211), dryInk = qRgb(125, 137, 140);
 constexpr QRgb brown = qRgb(177, 145, 57);
 constexpr QRgb coastInk = qRgb(82, 90, 92);
 

@@ -4,6 +4,9 @@
 #include <enc/day_chart.h>
 #include <enc/gl/chart_base.h>
 #include <enc/qt/native_objects.h>
+#include <enc/gl/chart_layer.h>
+#include <enc/qt/native_resources.h>
+#include <QDoubleSpinBox>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -128,7 +131,10 @@ OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double s
     : OverlayScene(enc::qt::OverlayProjection::WebMercator, kind, scale, parent)
 {
     const bool harborBase = kind == Kind::NativeBase;
-    setWindowTitle(harborBase ? tr("原生 OpenGL · 港图水深、陆地与岸线") : tr("原生 OpenGL · 水深区与沉船"));
+    const bool hazards = kind == Kind::NativeHazards;
+    const bool fullChart=kind==Kind::NativeChart;
+    const bool complete=hazards || fullChart;
+    setWindowTitle(fullChart ? tr("原生 OpenGL · 巴尔的摩港完整海图") : hazards ? tr("原生 OpenGL · 安全设置与水下危险物") : harborBase ? tr("原生 OpenGL · 港图水深、陆地与岸线") : tr("原生 OpenGL · 水深区与沉船"));
     visible_->setEnabled(false);
     auto* backend = new QComboBox(this);
     backend->setObjectName("nativeBackend");
@@ -139,6 +145,30 @@ OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double s
     reset->setObjectName("nativeReset");
     reset->setEnabled(false);
     bar_->addWidget(reset);
+    if (complete) {
+        auto* contour = new QDoubleSpinBox(this);
+        auto* depth = new QDoubleSpinBox(this);
+        for (auto* input : {contour,depth}) {
+            input->setRange(0,10000);
+            input->setValue(10);
+            input->setSuffix(tr(" 米"));
+        }
+        bar_->addWidget(new QLabel(tr("安全等深线"),this));
+        bar_->addWidget(contour);
+        bar_->addWidget(new QLabel(tr("安全水深"),this));
+        bar_->addWidget(depth);
+        const auto change = [=] { if (canvas_) canvas_->setSafety(contour->value(),depth->value()); };
+        connect(contour,QOverload<double>::of(&QDoubleSpinBox::valueChanged),this,change);
+        connect(depth,QOverload<double>::of(&QDoubleSpinBox::valueChanged),this,change);
+        if (fullChart) {
+            auto* soundings=new QCheckBox(tr("测深点"),this);
+            soundings->setObjectName("nativeSoundings");
+            bar_->addWidget(soundings);
+            connect(soundings,&QCheckBox::toggled,this,[this](bool enabled){if (canvas_) canvas_->setSoundings(enabled);});
+        }
+        contour->setObjectName("hazardContour");
+        depth->setObjectName("hazardDepth");
+    }
     bar_->addStretch();
     bar_->addWidget(new QLabel(tr("%1 · 第 %2 版 · 更新 %3")
         .arg(QString::fromStdString(cell.id)).arg(cell.edition).arg(cell.update), this));
@@ -148,7 +178,7 @@ OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double s
     // 长驱动名不挤压画布；在两个后端间切换时相机和画布尺寸完全相同。
     status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     layout_->insertWidget(1, status);
-    legend_->setText(harborBase ? tr("显示单元内的水深区、陆地、岸线与等深线。拖动平移，滚轮缩放。")
+    legend_->setText(fullChart ? tr("点击物标查看海图单元和记录号。拖动平移，滚轮缩放。") : hazards ? tr("水下岩礁 #114 在西，沉船 #113 在东。调整两个安全值或点击海图查看源记录。") : harborBase ? tr("显示单元内的水深区、陆地、岸线与等深线。拖动平移，滚轮缩放。")
                                : tr("水深区 DEPARE #373、3.1 米沉船 WRECKS #352。关闭海图层可查看底图上的沉船标位。"));
     connect(reset, &QPushButton::clicked, this, &OverlayScene::resetView);
     connect(backend, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
@@ -161,6 +191,8 @@ OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double s
         std::shared_ptr<const enc::qt::NativeObjects> native;
         std::shared_ptr<const enc::gl::ChartBase> base;
         QString error;
+        std::shared_ptr<enc::gl::ChartLayer> layer;
+        std::shared_ptr<const enc::gl::HazardSymbols> symbols;
     };
     auto* watcher = new QFutureWatcher<Prepared>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [=] {
@@ -168,23 +200,34 @@ OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double s
         if (cancelled_->load())
             return;
         const auto result = watcher->result();
-        if (!result.native && !result.base) {
+        if (!result.native && !result.base && !result.layer) {
             status->setProperty("error", result.error);
             status->setText(tr("无法准备海图：%1").arg(result.error));
             status->setToolTip(result.error);
             return;
         }
-        canvas_ = new OverlayCanvas(result.reference, result.native, anchor, scale, hit_, status, this, result.base);
+        canvas_ = new OverlayCanvas(result.reference, result.native, anchor, scale, hit_, status, this, result.base, result.layer, result.symbols, cell.id);
+        if (complete) canvas_->setSafety(findChild<QDoubleSpinBox*>("hazardContour")->value(),
+                                       findChild<QDoubleSpinBox*>("hazardDepth")->value());
+        if (fullChart) canvas_->setSoundings(findChild<QCheckBox*>("nativeSoundings")->isChecked());
         layout_->insertWidget(1, canvas_, 1);
         visible_->setEnabled(true);
         backend->setEnabled(true);
         reset->setEnabled(true);
     });
-    watcher->setFuture(QtConcurrent::run(&workers, [cell, harborBase, token = cancelled_]() -> Prepared {
+    watcher->setFuture(QtConcurrent::run(&workers, [cell, harborBase, complete, token = cancelled_]() -> Prepared {
         try {
             const auto chart = enc::readDayChart(cell, [token] { return token->load(); });
             if (token->load() || !chart.error.empty())
                 return {{}, {}, {}, QString::fromStdString(chart.error)};
+            if (complete) {
+                Prepared result;
+                result.reference=std::make_shared<enc::qt::ChartOverlay>(cell,chart,enc::qt::OverlayProjection::WebMercator);
+                result.layer=std::make_shared<enc::gl::ChartLayer>(cell,chart);
+                result.symbols=std::make_shared<enc::gl::HazardSymbols>(enc::gl::HazardSymbols::load(
+                    enc::qt::portrayalDataDirectory(),enc::ColorScheme::Day));
+                return result;
+            }
             if (harborBase) {
                 enc::DayChart reference;
                 reference.features = chart.features;

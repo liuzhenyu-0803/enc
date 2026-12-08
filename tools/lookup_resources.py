@@ -31,12 +31,14 @@ def uses_vector(graphic):
     return hpgl and (graphic.findtext("definition") != "R" or graphic.find("bitmap") is None)
 
 
-def graphic_issues(graphic, colors, sizes):
+def graphic_issues(graphic, colors, sizes, point_as_line=False):
     """按 Qt 解释器的选择顺序验证矢量或位图，记录可定位的结构缺项。"""
     issues = set()
     bitmap = graphic.find("bitmap")
     vector = graphic.findtext("vector/HPGL") or graphic.findtext("HPGL")
-    if uses_vector(graphic):
+    if point_as_line and not vector:
+        return ["no-geometry"]
+    if point_as_line or uses_vector(graphic):
         mapping = dict(re.findall(r"(.)(.{5})", graphic.findtext("color-ref", "")))
         for token in vector.split(";"):
             token = token.strip()
@@ -69,6 +71,7 @@ class Resources:
         sizes = [atlas_size(directory, palettes[n].find("graphics-file").get("name")) for n in PALETTES]
         self.graphics = {}
         self.raster_symbols = set()
+        self.line_fallback_issues = ["missing"]
         for op, section in BANKS.items():
             graphics = {}
             for graphic in root.find(section):
@@ -78,28 +81,33 @@ class Resources:
                         self.raster_symbols.add(name)
                     else:
                         self.raster_symbols.discard(name)
+                if op == "SY" and name == "QUESMRK1":
+                    self.line_fallback_issues = graphic_issues(graphic, self.colors, sizes, point_as_line=True)
+                    size = graphic.find("vector" if uses_vector(graphic) else "bitmap")
+                    period = int(size.get("width")) + int(size.find("origin").get("x")) - int(size.find("pivot").get("x"))
+                    if period <= 0:
+                        self.line_fallback_issues.append("period")
                 graphics[name] = graphic_issues(graphic, self.colors, sizes)
             self.graphics[op] = graphics
 
     def atlas_symbols(self, instruction):
-        """只认源查找行直接引用的确切位图名，排除补画和别名映射。"""
+        """只统计直接引用的原始位图名称，回退符号单列核对。"""
         referenced = re.findall(r"(?:^|;)\s*SY\(\s*([^,);]+)", instruction)
         return sorted({name.strip() for name in referenced} & self.raster_symbols)
 
     def uncompensated(self, issues):
-        """扣除有显式绘制实现或可解析别名的引用，保留其源库缺项记录。"""
+        """检查上游八字节键和实际缺省 Rule；source_issues 始终保留原始名称。"""
         result = []
         for issue in filter(None, issues.split(";")):
             parts = issue.split(":")
             if len(parts) == 3:
                 op, name, reason = parts
-                if reason == "missing":
-                    canonical = {"NEWOBJ 01": "NEWOBJ01", "TOWERS74|": "TOWERS74",
-                                 "DGPS01DRFSTA01": "DRFSTA01", "BOYSPH79": "BOYCON79"}.get(name, name.upper())
-                    if op == "SY" and (canonical in {"NEWOBJ01", "ESSARE01", "PSSARE01", "TOPSHP33", "FLTHAZ02", "DRFSTA01"} or
-                                       (canonical in self.graphics["SY"] and not self.graphics["SY"][canonical])):
+                if reason == "missing" and op in {"SY", "LC"}:
+                    bank = self.graphics[op]
+                    if name[:8] in bank and not bank[name[:8]]:
                         continue
-                    if op == "LC" and name in {"NEWOBJ01", "ARCSLN01"}:
+                    fallback = self.line_fallback_issues if op == "LC" else self.graphics["SY"].get("QUESMRK1", ["missing"])
+                    if name[:8] not in bank and not fallback:
                         continue
             result.append(issue)
         return ";".join(result)

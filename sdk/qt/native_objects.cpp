@@ -210,8 +210,6 @@ NativeObjects buildNativeObjects(const Cell& cell, const DayChart& chart, int ar
     const auto addMark = [&](HazardGlyph glyph) {
         if (const auto* bitmap = hazardBitmap(glyph, scheme))
             atlas.add(result,lookupEngine().symbolAtlas(scheme),bitmap->bounds96,bitmap->atlasRect);
-        else
-            addVector(hazardSymbol(glyph));
     };
     // 按上游指令叠放中心符号、文字、净空线、测深和位置质量标志。
     addMark(style.glyph);

@@ -28,7 +28,7 @@ int powerOfTwo(int size)
 QImage vectorTile(const Graphic& graphic, const Palette& palette, float density)
 {
     const float fsf = 100.f / density;
-    const auto& box = graphic.patternBox;
+    const auto& box = graphic.bounds;
     const auto toUnits = [](double mm) { return std::round(mm * 100.); };
     const double w = (toUnits(box.width()) + toUnits(graphic.spacing)) / fsf + 1;
     const double h = (toUnits(box.height()) + toUnits(graphic.spacing)) / fsf + 1;
@@ -69,8 +69,9 @@ QImage vectorTile(const Graphic& graphic, const Palette& palette, float density)
     return tile;
 }
 
+}
 // 有色区域只占原尺寸；补齐到 POT 的区域保持透明。实际桌面着色器每隔一行偏半幅。
-QImage repeatTile(const Graphic& graphic, const Palette& palette, float density)
+QImage glPatternTile(const Graphic& graphic, const Palette& palette, float density)
 {
     auto source = graphic.raster.isEmpty() ? vectorTile(graphic, palette, density)
                                            : palette.atlas.copy(graphic.raster);
@@ -105,25 +106,6 @@ QImage repeatTile(const Graphic& graphic, const Palette& palette, float density)
     }
     return tile;
 }
-}
-
-std::optional<GeoPoint> patternCellOrigin(const DayChart& chart)
-{
-    float west = 180, east = -180, south = 90, north = -90;
-    for (const auto& shape : chart.lookupFeatures) {
-        if (shape.objectIndex < 0 || size_t(shape.objectIndex) >= chart.objects.size()) continue;
-        const auto& info = chart.objects[shape.objectIndex];
-        if (info.objectClass != "M_COVR" || info.attribute("CATCOV") != "1") continue;
-        for (const auto& part : shape.areas) for (const auto& p : part.outer) {
-            west = std::min(west, float(p.lon));
-            east = std::max(east, float(p.lon));
-            south = std::min(south, float(p.lat));
-            north = std::max(north, float(p.lat));
-        }
-    }
-    if (west > east || south > north) return std::nullopt;
-    return GeoPoint{(west + east)/2., (south + north)/2.};
-}
 
 QPointF patternAnchor(const GeoPoint& origin, const QRectF& bounds, double longitude, OverlayProjection projection)
 {
@@ -149,7 +131,7 @@ void paintGlAreaPattern(QPainter& painter, const Graphic& graphic, const Palette
     QImage tile;
     if (const auto* found = cache.object(key)) tile = *found;
     else {
-        tile = repeatTile(graphic, palette, density);
+        tile = glPatternTile(graphic, palette, density);
         if (tile.isNull()) return;
         cache.insert(key, new QImage(tile), std::max(1, int(tile.sizeInBytes() / 1024)));
     }

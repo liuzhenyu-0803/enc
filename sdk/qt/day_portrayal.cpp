@@ -1,5 +1,6 @@
 // 对单个单元编译几何和测深索引，根据当前视口、配色及航海员设置绘制。
 #include "day_portrayal.h"
+#include "../src/senc_coordinates.h"
 #include "portrayal_profile.h"
 #include "coverage_portrayal.h"
 #include "chart_palette.h"
@@ -93,7 +94,7 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude, OverlayProje
     : objects_(chart.objects)
 {
     const auto unknown = std::numeric_limits<double>::quiet_NaN();
-    const auto patternCenter = lookup::patternCellOrigin(chart);
+    const auto patternCenter = senc::cellOrigin(chart);
     if(patternCenter && chart.compilationScale>0)
         sencLines_=std::make_unique<SencLines>(*patternCenter,chart.compilationScale,longitude,projection);
     for (const auto type : {DayObject::DepthArea, DayObject::LandArea, DayObject::DepthContour,

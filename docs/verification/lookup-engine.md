@@ -19,25 +19,26 @@ OpenCPN 的 S-57 读取器将列表属性编为字符串，SENC 保留该类型�
 
 同名点符号取 XML 中最后一条定义。一条记录同时包含位图和矢量时，固定版默认选位图，只有显式的 `prefer-bitmap=no/false` 才选择矢量。TOWERS01 最终使用 14 × 26 的位图，PILPNT02 使用图集中的桩柱，FAIRWY51 使用可旋转的 HPGL。位图直接保留本配色的纹素和 alpha。矢量坐标单位为 0.01 mm。线型和面图案各自按上游对应的加载函数处理。[上游 BuildSymbol](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib/src/chartsymbols.cpp#L635) · [固定版符号表](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/data/s57data/chartsymbols.xml)
 
-SY、AC、AP、LS、LC、TX 和 TE 都从选中的记录执行。文字按桌面 OpenGL 的 ChartTexts 字体规格对齐和偏移，保留文字组、数值精度和各底质值的排列顺序。NATSUR 使用与上游相同的底质名称，如 mud。OBJNAM 缺失时可读取宿主传入的名称及原始 NOBJNM。图形及文字共享绘制和点选入口；向视口外扩展的范围包含旋转后的墨迹及文字。顶标 TOPMAR01 按原始 TOPSHP 和同位浮动平台选择符号。NEWOBJ 的 SYMINS 仅允许有界的本地绘图指令和可识别资源；无法识别时按点、线或面使用 NEWOBJ01。[IHO 公开 Part I 草案第 9.1、10.3.3 节](https://legacy.iho.int/iho_pubs/draft_pubs/PresLib_e4.0.0/Part_I/S-52_PresLib_e4.0.0_Part%20I_Clean_Draft.pdf#page=56) · [桌面顶标条件过程](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52cnsy.cpp)
+SY、AC、AP、LS、LC、TX 和 TE 都从选中的记录执行。文字按桌面 OpenGL 的 ChartTexts 字体规格对齐和偏移，保留文字组、数值精度和各底质值的排列顺序。NATSUR 使用与上游相同的底质名称，如 mud。OBJNAM 缺失时可读取宿主传入的名称及原始 NOBJNM。图形及文字共享绘制和点选入口；向视口外扩展的范围包含旋转后的墨迹及文字。顶标 TOPMAR01 按原始 TOPSHP 和同位浮动平台选择符号。[IHO 公开 Part I 草案第 9.1、10.3.3 节](https://legacy.iho.int/iho_pubs/draft_pubs/PresLib_e4.0.0/Part_I/S-52_PresLib_e4.0.0_Part%20I_Clean_Draft.pdf#page=56) · [桌面顶标条件过程](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52cnsy.cpp)
 
-## 固定桌面库缺项与补绘
+## 固定桌面库的缺名处理
 
-| 源引用 | 核验及绘制 |
+5.14.2 的 `StringToRules` 把左括号后的前八个字节作为键，区分大小写。3057 条源行引用 749 种 SY 名称。按原版八字节键可取到 728 种，另外 21 种使用点符号表中的 QUESMRK1。46 种 LC 中有 44 种在线型表中存在，25 种 AP 均有原始图案。Qt 与可移植渲染器按同一派发规则绘制。[上游 StringToRules](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52plib.cpp#L999) · [固定版本的显示资源](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/data/s57data/chartsymbols.xml)
+
+| 源指令 | 实际绘制 |
 | --- | --- |
-| ESSARE01、PSSARE01 | 使用规定的居中线划字母、0.6 mm 笔宽、CHMGF。选要素时可命中字母笔迹。[ESSA 图示，第 128 页](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20PresLib%20Ed%204.0.3%20Part%20I%20Addendum_Clean.pdf#page=128) · [PSSA 图示，第 202 页](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20PresLib%20Ed%204.0.3%20Part%20I%20Addendum_Clean.pdf#page=202) |
-| SY / LC(NEWOBJ01)，含多余空格的 NEWOBJ 01 | 点符号为 6 mm 紫红圆，感叹号留空；线符号按源图重复圆和短线。[点符号 RN585，第 184 页](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20PresLib%20Ed%204.0.3%20Part%20I%20Addendum_Clean.pdf#page=184) · [线符号 RN588，第 515 页](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20PresLib%20Ed%204.0.3%20Part%20I%20Addendum_Clean.pdf#page=515) |
-| ARCSLN01、DGPS01DRFSTA01 | 群岛航道边界按 CHMGF 三角齿绘制。简化点表 RCID 31284 的对象为 CATROS=10 的差分基准站，对应原图 DRFSTA01 的 5.9 mm 圆与 DGPS 字样。[航道边界，第 486 页](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20PresLib%20Ed%204.0.3%20Part%20I%20Addendum_Clean.pdf#page=486) · [基准站 RN587，第 118 页](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20PresLib%20Ed%204.0.3%20Part%20I%20Addendum_Clean.pdf#page=118) |
-| FLTHAZ02 | 直接复用 08.2 核验过的浮动危险物笔迹。[08.2 绘制依据](obstructions.md) |
-| BOYSPH79、TOPSHP33 | RCID 93804 指定锥形浮标，水平红上绿下，图集 BOYCON79 的像素顺序相符。DAYMAR 的 RCID 30314 与 93809 同为方形、有边框图案，仅红绿顺序相反。对 TOPSHP29 的两种色名对调，保留标位、轮廓、黑线和透明间隙。[固定版本源数据与图集](https://github.com/OpenCPN/OpenCPN/tree/Release_5.14.2/data/s57data) |
-| TOWERS74 后的竖线、rdocal02/03 的大小写 | 引用对应图集中已有的同名 TOWERS74 和 RDOCAL02/03。[固定版本源数据](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/data/s57data/chartsymbols.xml) |
+| SY(ESSARE01)、SY(PSSARE01)、SY(NEWOBJ01)、SY(FLTHAZ02)、SY(BOYSPH79)、SY(TOPSHP33) | 各名称均缺少定义，中心图示使用 QUESMRK1 的真实 8 × 14 图块，定位点 (3, 7)。敏感海域边界使用线表中存在的 LC(ESSARE01)。 |
+| SY(DGPS01DRFSTA01)、SY(NEWOBJ 01)、SY(TOWERS74\|) | 按顺序取键 DGPS01DR、NEWOBJ 0、TOWERS74。前两项使用问号，第三项使用 TOWERS74 原图。 |
+| SY(rdocal02)、SY(rdocal03)、SY(boyspp50) 及其他缺名点符号 | 均使用原版问号。编码器传进的小写保留原样。 |
+| LC(ARCSLN01)、LC(NEWOBJ01) | 上游缺名时给 RenderLC 传入点表 QUESMRK1 的 Rule。绘制其原始 HPGL，以选中的位图尺寸与定位计算 0.05 mm 周期。显式 LC(QUESMRK1) 使用线表中带短划的独立定义，周期为 16.56 mm。 |
+| CS(SYMINS01) | 执行 SYMINS 属性前 79 字节中的显示指令。缺属性时没有附加绘制。[上游条件过程](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52cnsy.cpp) |
 
-原表引用的 25 个 AP 和 46 个 LC 名称均有资源。749 个不同的原始 SY 引用中，余下 11 个缺少原图。符合 S-57 海上 ENC 对象目录的输入不会命中 BCNSPP RCID 93806，因为这一桌面候选要求仅适用于浮标的 BOYSHP 字段。其余十个为内河和航海员对象引用的 BOYLAT52–56、BOYSPR02/03、VEHTRF01、boyspp50 和 DANGER53。遇到确有这些字段的扩展输入时显示问号，用户可按原要素查询属性。DATCVR01 由合成地图结合视口和其他单元决定有效覆盖、接缝与超比例；单个 M_COVR 或 M_CSCL 的环不会在查找表层重复画线。CLRLIN、LEGLIN、自船、他船、轨迹和量距线需要航海员或实时输入。[S-57 对象字典](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/data/s57data/s57objectclasses.csv) · [IHO 对未知对象的说明](https://legacy.iho.int/iho_pubs/draft_pubs/PresLib_e4.0.0/Part_I/S-52_PresLib_e4.0.0_Part%20I_Clean_Draft.pdf#page=75)
+符合 S-57 海上 ENC 对象目录的输入不会命中 BCNSPP RCID 93806，该桌面候选要求仅适用于浮标的 BOYSHP 字段。DATCVR01 由合成地图结合视口和其他单元决定有效覆盖、接缝与超比例；单个 M_COVR 或 M_CSCL 的环不会在查找表层重复画线。CLRLIN、LEGLIN、自船、他船、轨迹和量距线需要航海员或实时输入。[S-57 对象字典](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/data/s57data/s57objectclasses.csv) · [IHO 对未知对象的说明](https://legacy.iho.int/iho_pubs/draft_pubs/PresLib_e4.0.0/Part_I/S-52_PresLib_e4.0.0_Part%20I_Clean_Draft.pdf#page=75)
 
 ## 自动复验
 
 海上地理和元对象的直接 SY 经过资源选择后，27 个使用矢量。测试在日、昏、夜三种配色核查实际墨迹与独立 HPGL 坐标范围。另有 698 个被原始查找表直接引用的位图按三套原图逐像素核对，其中 BCNSTK82、BCNSTK83、TOPSHPD5 的黄昏和夜间切片全透明。[矢量用例](../../tests/lookup_engine_test.cpp) · [图集用例](../../tests/lookup_atlas_test.cpp)
 
-全部 30 个面图案（含直接表行引用的 25 个）均在三套色表的带孔区域实绘，共 90 幅。OVERSC01 原始 XML 把竖划宽写成 0，通用矢量图案按桌面算法将 pivot 纳入重复框；对此单一已核实的记录，按公开附册的 9 × 4 mm 外框、(8, 4) mm 标位和 0.3 mm CHGRD 竖划确定重复间距。测试在 254 DPI 独立量测三列相距 90 像素的竖划、孔内留白和局部裁剪。PRTSUR01 的笔迹高度同为 0，其偏移标位和非零间距使其重复框有效。CROSSX01 和 CROSSX02 在黄昏、夜间的四块原始切片均全透明。[IHO OVERSC01 尺寸，第 556 页](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20PresLib%20Ed%204.0.3%20Part%20I%20Addendum_Clean.pdf#page=556) · [OpenCPN 的图案重复框算法](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52plib.cpp#L10210)
+全部 30 个面图案（含直接表行引用的 25 个）均在三套色表的带孔区域实绘，共 90 幅。OVERSC01 的原始矢量框宽为 0、高为 400，原点为 (3443, 827)，定位点为 (4243, 1227)。固定版将定位点并入框后，物理尺寸为 8 × 4 mm。Qt 软件画布在 254 DPI 下逐列量测 80 像素的重复间距，同时核对面孔和局部裁剪。软件抗锯齿按 QPainter 的路径覆盖计算。桌面与原生 GL 使用同一原始框，另按上游规则取整分配并平铺二次幂纹理。PRTSUR01 的笔迹高度同为 0，其偏移标位和非零间距使其重复框有效。CROSSX01 和 CROSSX02 在黄昏、夜间的四块原始切片均全透明。[OpenCPN 的图案重复框算法](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52plib.cpp#L10210)
 
-在已配置的构建目录运行 `ctest -C Release -R "^lookup_engine$" --output-on-failure`。用例检查具体 RCID、列表顺序、后加条件、三套配色、面孔与边掩蔽、图案裁剪、点符号的缩放旋转、文字格式和组开关、33 种顶标的固定及浮动平台，以及 NEWOBJ 指令校验和上述补绘图形。测试以实际渲染像素及公开资料交叉检查；正式 4.0(.4) 版全部查找表与 Chart 1 的核对状态见项目证据清单。[测试代码](../../tests/lookup_engine_test.cpp) · [正式资料范围](s52-sources.md)
+在已配置的构建目录运行 `ctest -C Release -R "^lookup_engine$" --output-on-failure`。用例检查具体 RCID、列表顺序、后加条件、三套配色、面孔与边掩蔽、图案裁剪、点符号的缩放旋转、文字格式和组开关、33 种顶标的固定及浮动平台，以及 NEWOBJ 的编码指令和点线缺名回退。测试以实际渲染像素及公开资料交叉检查；正式 4.0(.4) 版全部查找表与 Chart 1 的核对状态见项目证据清单。[测试代码](../../tests/lookup_engine_test.cpp) · [正式资料范围](s52-sources.md)

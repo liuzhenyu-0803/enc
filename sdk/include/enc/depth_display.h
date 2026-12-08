@@ -20,6 +20,7 @@ struct DepthDisplaySettings {
     bool declutterText = false; // 按上游绘制次序隐藏与较早注记相交的文字。
     double displayPixelsPerMm = 0; // 屏幕每毫米的物理像素数，0 由绘图设备确定。
     bool showAnchorInfo = true;
+    double displayWidthMm = 0; // 完整显示屏的物理宽度，未提供时按视口宽度估算灯弧大小。
 
     // OpenCPN 在 OTHER 类别下用锚泊信息开关统一控制七类要素的图形和文字。
     bool showsAnchorClass(std::string_view kind) const

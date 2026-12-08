@@ -179,6 +179,8 @@ void HazardReader::append(const OGRFeature& feature, HazardKind kind)
             throw std::runtime_error("水下障碍的空间引用与点线面几何不一致");
         }
         part.bounds = bounds(*part.geometry);
+        if (item.geometry!=HazardGeometry::Point)
+            item.sourceExtent=HazardExtent{part.bounds.minx,part.bounds.miny,part.bounds.maxx,part.bounds.maxy};
         parts_.push_back(std::move(part));
     });
     if (primitive != 1) {

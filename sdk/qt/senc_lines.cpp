@@ -1,18 +1,14 @@
 // o_senc.cpp 的制图线简化先作用于一条原始空间边的中间点，连接节点单独保留。
 #include "senc_lines.h"
-#include "../../third_party/opencpn/geoprim/LOD_reduce.h"
+#include "../src/senc_coordinates.h"
+#include "../src/senc_edge_order.h"
 #include <algorithm>
 #include <cmath>
 
 namespace enc::qt {
 namespace {
-constexpr double rad = 3.14159265358979323846 / 180., radius = 6378137. * .9996;
-// OpenCPN toSM 的球面墨卡托北坐标。
-double northing(double lat)
-{
-    const double s = std::sin(std::clamp(lat, -89.999999, 89.999999) * rad);
-    return .5 * std::log((1 + s) / (1 - s)) * radius;
-}
+constexpr double rad = senc::radians, radius = senc::radius;
+using senc::northing;
 }
 SencLines::SencLines(const GeoPoint& origin, int scale, double longitude, OverlayProjection projection)
     : origin_(origin), north_(northing(origin.lat)), scale_(scale), longitude_(longitude),
@@ -57,8 +53,9 @@ std::optional<GlLinePlacement> SencLines::placement(const QTransform& screen) co
 
 QPointF SencLines::projectPoint(const GeoPoint& p) const
 {
-    return projectMeters(
-        {std::remainder(p.lon - origin_.lon, 360.) * rad * radius, northing(p.lat) - north_});
+    const auto xy = senc::projectedPoint(p,origin_,north_);
+    const double y = projection_ == OverlayProjection::WebMercator ? xy.second : std::atan(std::sinh(xy.second*rad))/rad;
+    return {longitude_ + std::remainder(xy.first-longitude_,360.),y};
 }
 
 QPointF SencLines::projectMeters(QPointF meters) const
@@ -84,38 +81,13 @@ QPainterPath SencLines::compile(const Line& line, double tolerance) const
         const auto last = edge.end;
         if (last <= first || last >= line.meters.size())
             break;
-        const auto count = last - first - 1;
-        if (!count) {
-            result.moveTo(vertex(first));
-            result.lineTo(vertex(last));
-            first = last;
-            continue;
-        }
-        std::vector<std::size_t> indices;
-        std::vector<double> input;
-        const auto step = count / 1000 + 1;
-        for (std::size_t j = 0; j < count; j += step) {
-            const auto i = edge.reversed ? last - 1 - j : first + 1 + j;
-            indices.push_back(i);
-            input.push_back(line.meters[i].x());
-            input.push_back(line.meters[i].y());
-        }
-        std::vector<int> retained;
-        if (indices.size() > 5 && tolerance > .01) {
-            retained = {0, int(indices.size() - 1)};
-            DouglasPeucker(input.data(), 0, retained.back(), tolerance, &retained);
-            std::sort(retained.begin(), retained.end());
-        } else
-            for (int i = 0; i < int(indices.size()); ++i)
-                retained.push_back(i);
-        const auto firstInside = indices[retained.front()], lastInside = indices[retained.back()];
-        result.moveTo(vertex(first));
-        result.lineTo(vertex(edge.reversed ? lastInside : firstInside));
-        result.moveTo(vertex(firstInside));
-        for (std::size_t j = 1; j < retained.size(); ++j)
-            result.lineTo(vertex(indices[retained[j]]));
-        result.moveTo(vertex(edge.reversed ? firstInside : lastInside));
-        result.lineTo(vertex(last));
+        senc::edgeRuns(first,edge,tolerance,[&](std::size_t i) {
+            const auto p=line.meters[i];
+            return std::make_pair(p.x(),p.y());
+        },[&](const auto& indices) {
+            result.moveTo(vertex(indices.front()));
+            for (std::size_t i=1;i<indices.size();++i) result.lineTo(vertex(indices[i]));
+        });
         first = last;
     }
     return result;

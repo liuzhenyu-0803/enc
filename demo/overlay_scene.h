@@ -18,7 +18,7 @@ class QLabel;
 class OverlayScene final : public QDialog {
 public:
     // 区分同一投影下输入不同的参考场景。
-    enum class Kind { Single, Quilt, Native, NativeBase };
+    enum class Kind { Single, Quilt, Native, NativeBase, NativeHazards, NativeChart };
     // 将读取和编译交给窗口工作线程，只在界面线程发布完成的叠加层。
     OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double scale, enc::qt::OverlayProjection projection,
                  QThreadPool& workers, QWidget* parent);

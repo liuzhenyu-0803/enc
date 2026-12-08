@@ -1,3 +1,4 @@
+#include <enc/area_procedure.h>
 // 将海图要素按显示模式编译为查找记录，静态指令可跨帧复用。
 #include "day_portrayal.h"
 #include "geo_path.h"
@@ -48,15 +49,8 @@ QString resolve(const LookupRule& rule, const FeatureInfo& feature, int primitiv
             return "SY(LOWACC01)";
         }
         if (procedure == "SLCONS03") {
-            if (primitive == 1)
-                return inaccurate ? "SY(LOWACC01)" : "";
-            QString result = primitive == 3 ? "AP(CROSSX01);" : "";
-            const auto state = feature.attribute("CONDTN"), type = feature.attribute("CATSLC");
-            if (inaccurate) return result + "LC(LOWACC21)";
-            if (state == "1" || state == "2") return result + "LS(DASH,1,CSTLN)";
-            if (type == "6" || type == "15" || type == "16") return result + "LS(SOLD,4,CSTLN)";
-            const auto water = feature.attribute("WATLEV");
-            return result + (water == "3" || water == "4" ? "LS(DASH,2,CSTLN)" : "LS(SOLD,2,CSTLN)");
+            const auto cmd=chartAreaProcedure("SLCONS03",feature,settings,priority,primitive,quality);
+            return QString::fromStdString(*cmd);
         }
         return {};
     });

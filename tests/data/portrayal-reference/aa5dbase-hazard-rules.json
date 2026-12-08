@@ -1,0 +1,159 @@
+{
+  "commit": "bd6986a0854d89c662a3d3cab011e629337fcb88",
+  "sha256Cell": "012d08bfc42a3c7e7a2e2032020365bb76eca00501efb9ae2c42975c4c77c743",
+  "source": "libs/s52plib/src/s52cnsy.cpp",
+  "sha256Source": "b173c6cb47ba21e5c913c212eb21386d30913b2b70a89be5009564506fe082c9",
+  "functions": [
+    "_parseList",
+    "_DEPVAL01",
+    "_UDWHAZ03",
+    "CSQUAPNT01",
+    "SNDFRM02",
+    "OBSTRN04",
+    "WRECKS02"
+  ],
+  "objects": [
+    {
+      "object": "WRECKS",
+      "rcid": 113,
+      "coordinates": [
+        9.8469977,
+        10.0054839
+      ],
+      "VALSOU": 10.0,
+      "WATLEV": 3,
+      "area": {
+        "RCID": 111,
+        "DRVAL1": 10.0,
+        "DRVAL2": 30.0
+      }
+    },
+    {
+      "object": "UWTROC",
+      "rcid": 114,
+      "coordinates": [
+        9.8393611,
+        10.0050249
+      ],
+      "VALSOU": 10.0,
+      "WATLEV": 3,
+      "area": {
+        "RCID": 111,
+        "DRVAL1": 10.0,
+        "DRVAL2": 30.0
+      }
+    }
+  ],
+  "results": [
+    {
+      "object": "WRECKS",
+      "rcid": 113,
+      "safetyContour": 10,
+      "safetyDepth": 10,
+      "instructions": [
+        "SY(ISODGR51)"
+      ]
+    },
+    {
+      "object": "WRECKS",
+      "rcid": 113,
+      "safetyContour": 5,
+      "safetyDepth": 5,
+      "instructions": [
+        "SY(DANGER52)",
+        "TX('Wk',3,1,2,'15110',2,0,CHBLK,21)",
+        "SY(SOUNDG21)",
+        "SY(SOUNDG10)"
+      ]
+    },
+    {
+      "object": "WRECKS",
+      "rcid": 113,
+      "safetyContour": 5,
+      "safetyDepth": 10,
+      "instructions": [
+        "SY(DANGER52)",
+        "TX('Wk',3,1,2,'15110',2,0,CHBLK,21)",
+        "SY(SOUNDG21)",
+        "SY(SOUNDG10)"
+      ]
+    },
+    {
+      "object": "WRECKS",
+      "rcid": 113,
+      "safetyContour": 5,
+      "safetyDepth": 11,
+      "instructions": [
+        "SY(DANGER52)",
+        "TX('Wk',3,1,2,'15110',2,0,CHBLK,21)",
+        "SY(SOUNDS21)",
+        "SY(SOUNDS10)"
+      ]
+    },
+    {
+      "object": "WRECKS",
+      "rcid": 113,
+      "safetyContour": 11,
+      "safetyDepth": 11,
+      "instructions": [
+        "SY(DANGER51)",
+        "TX('Wk',3,1,2,'15110',2,0,CHBLK,21)",
+        "SY(SOUNDS21)",
+        "SY(SOUNDS10)"
+      ]
+    },
+    {
+      "object": "UWTROC",
+      "rcid": 114,
+      "safetyContour": 10,
+      "safetyDepth": 10,
+      "instructions": [
+        "SY(ISODGR51)"
+      ]
+    },
+    {
+      "object": "UWTROC",
+      "rcid": 114,
+      "safetyContour": 5,
+      "safetyDepth": 5,
+      "instructions": [
+        "SY(DANGER51)",
+        "SY(SOUNDG21)",
+        "SY(SOUNDG10)"
+      ]
+    },
+    {
+      "object": "UWTROC",
+      "rcid": 114,
+      "safetyContour": 5,
+      "safetyDepth": 10,
+      "instructions": [
+        "SY(DANGER51)",
+        "SY(SOUNDG21)",
+        "SY(SOUNDG10)"
+      ]
+    },
+    {
+      "object": "UWTROC",
+      "rcid": 114,
+      "safetyContour": 5,
+      "safetyDepth": 11,
+      "instructions": [
+        "SY(DANGER51)",
+        "SY(SOUNDS21)",
+        "SY(SOUNDS10)"
+      ]
+    },
+    {
+      "object": "UWTROC",
+      "rcid": 114,
+      "safetyContour": 11,
+      "safetyDepth": 11,
+      "instructions": [
+        "SY(DANGER51)",
+        "SY(SOUNDS21)",
+        "SY(SOUNDS10)"
+      ]
+    }
+  ]
+}

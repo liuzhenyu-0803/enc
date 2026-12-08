@@ -21,6 +21,8 @@ ChartBaseLayer::ChartBaseLayer(std::shared_ptr<const ChartBase> chart) : chart_(
 bool ChartBaseLayer::initialize(const ResolveProc& resolve, bool openGles, std::string& error)
 {
     lastView_.reset();
+    mesh_ = {};
+    clip_ = {};
     return renderer_.initialize(resolve, openGles, error);
 }
 
@@ -42,7 +44,9 @@ bool ChartBaseLayer::draw(const ChartBaseView& view, const std::array<int,4>& sc
             palette[i] = rgb;
         }
         try {
-            if (!renderer_.upload(chart_->vertices(view, settings, palette), error)) return false;
+            auto mesh = chart_->mesh(view,settings,palette);
+            if (!renderer_.upload(mesh.vertices,error)) return false;
+            mesh_ = std::move(mesh);
         } catch (const std::exception& failure) {
             error = failure.what();
             return false;
@@ -57,10 +61,22 @@ bool ChartBaseLayer::draw(const ChartBaseView& view, const std::array<int,4>& sc
     frame.localToClip = {float(2*view.worldPixels/view.width),0,0,0, 0,float(-2*view.worldPixels/view.height),0,0,
                          0,0,1,0, 0,0,0,1};
     frame.scissor = scissor;
-    renderer_.draw(frame);
+    renderer_.drawRange(frame,0,mesh_.vertices.size(),&clip_);
     return true;
 }
 
-void ChartBaseLayer::release() { lastView_.reset(); renderer_.release(); }
-void ChartBaseLayer::contextLost() { lastView_.reset(); renderer_.contextLost(); }
+std::vector<FeatureInfo> ChartBaseLayer::featuresAt(double x, double y) const
+{
+    std::vector<FeatureInfo> result;
+    if (!lastView_ || !(x >= clip_[0] && x < double(clip_[0])+clip_[2] &&
+                        y >= clip_[1] && y < double(clip_[1])+clip_[3])) return result;
+    const auto& view = *lastView_;
+    for (int id : mesh_.objectsAt((x-view.width/2)/view.worldPixels,(y-view.height/2)/view.worldPixels)) {
+        if (const auto* feature = chart_->feature(id)) result.push_back(*feature);
+    }
+    return result;
+}
+
+void ChartBaseLayer::release() { lastView_.reset(); mesh_ = {}; renderer_.release(); }
+void ChartBaseLayer::contextLost() { lastView_.reset(); mesh_ = {}; renderer_.contextLost(); }
 }

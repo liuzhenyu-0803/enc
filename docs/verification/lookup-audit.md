@@ -29,16 +29,16 @@
 
 逐条检查 AC、AP、LS、LC、SY、TX、TE、CS 的参数个数和固定文字格式，以及三张色表中的色名。对图形另查 HPGL 操作与笔色、位图矩形是否落入三张原始 PNG 的范围。点符号按最后发布的定义及其 prefer-bitmap 字段选择实际绘制的资源。空指令仍是有效结果，50 条候选符合这一条件。9 条有闭括号缺失或多余，`syntax` 保留原始问题，解释器按单条指令解析。[资源检查](../../tools/lookup_resources.py) · [Qt 图形解释](../../sdk/qt/lookup_graphics.cpp) · [Qt 绘制操作](../../sdk/qt/lookup_paint.cpp)
 
-92 条候选引用的名称在固定 XML 的对应原始资源库找不到。SDK 的补充图形、名称归一和专用危险物路径处理其中 35 条。余下 57 条的原名见 `unresolved_resources`，包括内河 46 条、来源未明 8 条、制图辅助 2 条，以及 1 条含有超出对象字典属性的海上对象记录。按海上对象查找，原库缺项分布如下。
+92 条候选有原始名称缺项，均保存在 `source_issues`。其中 1 条带尾随竖线的 TOWERS74 通过上游八字节键命中原图。余下 88 条 SY 和 3 条 LC 在固定版统一回退至点表 QUESMRK1，因此运行时未解析资源数为 0。该计数描述指令派发，专门的像素证据按场景记录。[固定版派发代码](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52plib.cpp#L999) · [回退资源与尺寸](lookup-engine.md)
 
-| 原始缺项 | 候选行 | 运行时和验证范围 |
+| 海上对象原始缺项 | 候选行 | 实际绘制与验证 |
 | --- | ---: | --- |
-| SY(FLTHAZ02) | 16 | OBSTRN/UWTROC 专用过程有独立图元，存有浮障点线面的实图控制点。各查找行仍分别保留证据等级。[障碍物控制点](obstructions.md) |
-| SY/LC(NEWOBJ01) 及带空格的同名记录 | 5 | 采用公开符号定义，查找引擎专项检查新对象和编码指令。 |
-| SY(ESSARE01)、SY(PSSARE01) | 4 | 从公开符号附册补中心标志，边界使用源 XML 的 LC(ESSARE01)。AA5STNDR #85 与 #86 分别核对。[实图用例](traffic-land.md) |
-| LC(ARCSLN01) | 2 | 普通与符号化面界均使用补入的群岛海道线型。专项核对图案重复和三角形墨迹。[群岛海道符号图示](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20PresLib%20Ed%204.0.3%20Part%20I%20Addendum_Clean.pdf#page=486) |
-| SY(DGPS01DRFSTA01)、SY(BOYSPH79)、SY(TOPSHP33) | 3 | 差分站使用 DRFSTA01。BOYLAT 的图形按锥形和上下两色选 BOYCON79，纸图昼标沿用 TOPSHP29 形状并按输入交换红绿。独立图形测试核对了这三处。[图形断言](../../tests/lookup_engine_test.cpp) |
-| SY(BCNCON81) | 1 | 源行 1782 要求 BCNSPP 含 BOYSHP=1。字典给该立标登记的是 BCNSHP，未登记 BOYSHP。人工构造这些属性可以选中该行，符合本版对象字典的海上 ENC 无法编码此组合。保留源库缺名和字典差异，见 `dictionary_absent`。 |
+| SY(FLTHAZ02) | 16 | Qt 和原生图层均取 QUESMRK1。浮障点线面各自保留独立行证据。[障碍物控制点](obstructions.md) |
+| SY/LC(NEWOBJ01) 及带空格的点名 | 5 | 点取问号原图，线取同一点 Rule 的 HPGL。 |
+| SY(ESSARE01)、SY(PSSARE01) | 4 | 中心均显示原版问号，边界取原 XML 的 LC(ESSARE01)。[实图用例](traffic-land.md) |
+| LC(ARCSLN01) | 2 | 普通与符号化边界均使用点表问号的 HPGL 及布局。 |
+| SY(DGPS01DRFSTA01)、SY(BOYSPH79)、SY(TOPSHP33) | 3 | 三者均取原版问号。[Qt 图形断言](../../tests/lookup_engine_test.cpp) · [原生图块及线型断言](../../tests/native_marks_test.cpp) |
+| SY(BCNCON81) | 1 | 源行 1782 同时要求 BCNSPP 和 BOYSHP=1。字典给该立标登记 BCNSHP，无法按本版字典编码此组合。人工提供时取 QUESMRK1。 |
 
 所有 1764 条基础地理或元对象候选所引用的条件过程均有对应代码入口。开发回归分别检查限制区和附加限制、定位质量、岸工、深度、测深、灯光、顶标、水下危险、覆盖界线及新对象的编码指令。不同条件分支及正式库差异需对照相应场景。还有 16 条来自其他输入或来源未明的候选，在映射的派发路径内缺少对应 CS，包括内河及小写对象的 DEPARE02、OBSTRN04、TOPMARI1 和自船等航海员对象。使用 `unhandled_cs` 查看具体行。[新对象和覆盖过程](../../sdk/qt/lookup_conditions.cpp) · [条件限制](../../sdk/qt/traffic_rules.cpp)
 

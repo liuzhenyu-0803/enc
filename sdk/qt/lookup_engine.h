@@ -3,6 +3,7 @@
 
 #include <enc/color_scheme.h>
 #include <enc/feature_info.h>
+#include <enc/lookup_rules.h>
 #include <QImage>
 #include <QPainterPath>
 #include <QSet>
@@ -15,7 +16,7 @@ class QPainter;
 namespace enc::qt {
 struct GlLinePlacement;
 namespace lookup { struct Graphic; }
-enum class LookupTable { Simplified, Paper, Lines, Plain, Symbolized };
+using enc::LookupTable;
 // 同一优先级的面填充须先于边线。软件绘制与命中探针可一次执行全部指令。
 enum class PaintPass { All, AreaFill, Details, Labels };
 
@@ -34,8 +35,6 @@ public:
     QString error() const;
     // 先取指定表和对象类，再按编码属性优先次序匹配；可禁用未知类通配回退。
     const LookupRule* find(const FeatureInfo& feature, LookupTable table, bool fallback = true) const;
-    // 校验 ENC 内编码的绘制指令，仅允许已知样式及资源，无递归条件过程。
-    bool acceptsEncodedInstructions(const QString& instructions) const;
     // 供带专用定位逻辑的灯光复用同一份毫米制矢量笔迹。
     const lookup::Graphic* symbolGraphic(const QString& name) const;
     // 从指定配色图集裁取原始 RGBA 像素，供使用同一资源的宿主图层上传。

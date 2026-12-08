@@ -1,0 +1,224 @@
+{
+  "desktop": {
+    "cell": "US5BALBA",
+    "edition": 6,
+    "update": 3,
+    "renderer": "Intel(R) Arc(TM) Graphics",
+    "gl": "3.0.0 - Build 32.0.101.8132",
+    "width": 2122,
+    "height": 1203,
+    "safety_contour": 10,
+    "safety_depth": 10,
+    "first_frame": {
+      "ink_pixels": 1768943,
+      "rgba_sha256": "1eecfef57ebfe73e746e499b5b171b35588b493e2570df0e842a62e238b2b84c"
+    },
+    "zoomed_frame": {
+      "ink_pixels": 482955,
+      "rgba_sha256": "26a449d64e446315d4edfc623bd2f54c46c4cce4cae5f15e98de8ef6b48bf15d"
+    },
+    "rounds": 3,
+    "startup_ms": {
+      "catalog": 30.8786,
+      "compile_and_release_source": 6.545599999999993,
+      "decode": 41.1362,
+      "draw_complete": 73.88659999999996,
+      "initialize": 2.5202999999999918,
+      "prepare_resources": 127.0638,
+      "total": 278.03159999999997
+    },
+    "stationary": {
+      "complete_ms": {
+        "max": 3.074099999999987,
+        "p50": 1.2818000000000325,
+        "p95": 2.252900000000011
+      },
+      "frames": 64,
+      "submit_ms": {
+        "max": 0.8680999999999699,
+        "p50": 0.16070000000001983,
+        "p95": 0.3591999999999871
+      }
+    },
+    "pan_zoom_return": {
+      "complete_ms": {
+        "max": 12.775100000000066,
+        "p50": 5.010400000000004,
+        "p95": 10.628400000000056
+      },
+      "frames": 64,
+      "submit_ms": {
+        "max": 11.484000000000037,
+        "p50": 3.979000000000042,
+        "p95": 9.29460000000006
+      }
+    },
+    "peak_working_set_mib": 212.8359375,
+    "open_datasets_after_each_run": [
+      0,
+      0,
+      0
+    ],
+    "quilt": {
+      "prepare_ms": {
+        "max": 0.8196000000000367,
+        "p50": 0.20190000000002328,
+        "p95": 0.5512999999998556
+      },
+      "submit_ms": {
+        "max": 25.389599999999973,
+        "p50": 14.607299999999668,
+        "p95": 19.649900000000343
+      },
+      "complete_ms": {
+        "max": 26.72550000000001,
+        "p50": 15.789900000000216,
+        "p95": 21.661200000000008
+      },
+      "peak_working_set_mib": 316.5,
+      "cache_bytes": 61994875,
+      "cached_sources": 3,
+      "cached_layers": 4,
+      "compiled_layers": 4,
+      "cache_evictions": 0,
+      "glyph_cache": {
+        "budget_bytes": 67108864,
+        "bytes": 17875650,
+        "entries": 42,
+        "evictions": 0
+      },
+      "stops_ms": [
+        383.4054,
+        283.88999999999993,
+        21.59789999999998,
+        41.39620000000002
+      ],
+      "window": [
+        886,
+        430
+      ],
+      "dpi": 192,
+      "moving_frames": 64,
+      "decodes": [
+        1,
+        3,
+        3,
+        3
+      ],
+      "renderer": "Intel(R) Arc(TM) Graphics",
+      "gl": "3.0.0 - Build 32.0.101.8132",
+      "source_datasets_at_end": 0
+    }
+  },
+  "angle": {
+    "cell": "US5BALBA",
+    "edition": 6,
+    "update": 3,
+    "renderer": "ANGLE (Intel(R) Arc(TM) Graphics Direct3D11 vs_5_0 ps_5_0)",
+    "gl": "OpenGL ES 3.0 (ANGLE 2.1.0.57ea533f79a7)",
+    "width": 2122,
+    "height": 1203,
+    "safety_contour": 10,
+    "safety_depth": 10,
+    "first_frame": {
+      "ink_pixels": 1768943,
+      "rgba_sha256": "ae1f1686a25c851f6a6d88ac1044315e09f4c40a4d3a976ad03d1ffde28ef54a"
+    },
+    "zoomed_frame": {
+      "ink_pixels": 482955,
+      "rgba_sha256": "6de6e30fd42d9463938521e3fd962ca71f0c3c45a63647ce43ff2554dd6cec56"
+    },
+    "rounds": 3,
+    "startup_ms": {
+      "catalog": 30.162499999999998,
+      "compile_and_release_source": 7.9417999999999935,
+      "decode": 35.978899999999996,
+      "draw_complete": 69.91230000000002,
+      "initialize": 35.5548,
+      "prepare_resources": 127.3314,
+      "total": 312.4094
+    },
+    "stationary": {
+      "complete_ms": {
+        "max": 4.461599999999976,
+        "p50": 0.8623999999999796,
+        "p95": 1.7043999999999642
+      },
+      "frames": 64,
+      "submit_ms": {
+        "max": 0.6478000000000179,
+        "p50": 0.1110999999999649,
+        "p95": 0.33089999999998554
+      }
+    },
+    "pan_zoom_return": {
+      "complete_ms": {
+        "max": 19.708000000000027,
+        "p50": 4.341200000000072,
+        "p95": 8.778699999999958
+      },
+      "frames": 64,
+      "submit_ms": {
+        "max": 10.122699999999952,
+        "p50": 3.422900000000027,
+        "p95": 7.356400000000008
+      }
+    },
+    "peak_working_set_mib": 261.66796875,
+    "open_datasets_after_each_run": [
+      0,
+      0,
+      0
+    ],
+    "quilt": {
+      "prepare_ms": {
+        "max": 0.6841999999999189,
+        "p50": 0.23610000000007858,
+        "p95": 0.554700000000139
+      },
+      "submit_ms": {
+        "max": 28.639700000000175,
+        "p50": 14.82490000000007,
+        "p95": 22.550900000000183
+      },
+      "complete_ms": {
+        "max": 36.44320000000016,
+        "p50": 16.236899999999878,
+        "p95": 24.547900000000027
+      },
+      "peak_working_set_mib": 360.73828125,
+      "cache_bytes": 61994875,
+      "cached_sources": 3,
+      "cached_layers": 4,
+      "compiled_layers": 4,
+      "cache_evictions": 0,
+      "glyph_cache": {
+        "budget_bytes": 67108864,
+        "bytes": 17875650,
+        "entries": 42,
+        "evictions": 0
+      },
+      "stops_ms": [
+        436.4985,
+        390.14250000000004,
+        55.51739999999995,
+        123.4081000000001
+      ],
+      "window": [
+        886,
+        430
+      ],
+      "dpi": 192,
+      "moving_frames": 64,
+      "decodes": [
+        1,
+        3,
+        3,
+        3
+      ],
+      "renderer": "ANGLE (Intel(R) Arc(TM) Graphics Direct3D11 vs_5_0 ps_5_0)",
+      "gl": "OpenGL ES 3.0 (ANGLE 2.1.0.57ea533f79a7)",
+      "source_datasets_at_end": 0
+    }
+  }
+}

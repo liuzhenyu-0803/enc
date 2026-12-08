@@ -52,13 +52,38 @@ OverlayCanvas::OverlayCanvas(std::shared_ptr<const enc::Catalog> catalog, enc::G
 OverlayCanvas::OverlayCanvas(std::shared_ptr<const enc::qt::ChartOverlay> reference,
                              std::shared_ptr<const enc::qt::NativeObjects> objects, enc::GeoPoint anchor,
                              double scale, QLabel* hit, QLabel* status, QWidget* parent,
-                             std::shared_ptr<const enc::gl::ChartBase> base)
+                             std::shared_ptr<const enc::gl::ChartBase> base, std::shared_ptr<enc::gl::ChartLayer> layer,
+                             std::shared_ptr<const enc::gl::HazardSymbols> symbols, std::string cellId)
     : OverlayCanvas(OverlayBasemap(enc::qt::OverlayProjection::WebMercator, anchor, OverlayBasemap::Marks::Wreck),
                     scale, hit, parent)
 {
     overlay_ = std::move(reference);
-    native_ = new NativeGlCanvas(*this, std::move(objects), std::move(base), status);
+    if (layer) {
+        settings_.textGroups={-1};
+        settings_.declutterText=true;
+        settings_.symbolizedBoundaries=true;
+        settings_.showAtonText=false;
+        settings_.showAnchorInfo=false;
+    }
+    native_ = new NativeGlCanvas(*this, std::move(objects), std::move(base), status,
+                                 std::move(layer), std::move(symbols), std::move(cellId));
     native_->setGeometry(rect());
+}
+
+// 独立测深点沿用原生与 Qt 共用的显示设置。
+void OverlayCanvas::setSoundings(bool enabled)
+{
+    settings_.showSoundings=enabled;
+    if (native_) native_->update();
+    update();
+}
+
+// 调整独立航海员设置，绘制及拾取同时采用新的规则。
+void OverlayCanvas::setSafety(double contour, double depth)
+{
+    settings_.safetyContour=contour;
+    settings_.safetyDepth=depth;
+    changed();
 }
 
 // 切换仅替换显示表面；宿主持有的相机和当前图层状态可直接复用。
@@ -162,7 +187,8 @@ void OverlayCanvas::mouseReleaseEvent(QMouseEvent* event)
 void OverlayCanvas::showPick(const QPointF& screen)
 {
     const auto view = frame();
-    const auto hits = quilt_ ? quilt_->featuresAt(screen, view, logicalDpiX(), settings_)
+    const auto displayed = native_ ? native_->featuresAt(screen) : std::nullopt;
+    const auto hits = displayed ? *displayed : quilt_ ? quilt_->featuresAt(screen, view, logicalDpiX(), settings_)
                              : overlay_->featuresAt(screen, view, logicalDpiX(), settings_);
     QStringList records;
     for (const auto& hit : hits) {

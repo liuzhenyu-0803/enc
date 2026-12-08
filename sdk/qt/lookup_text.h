@@ -11,6 +11,7 @@ struct LookupTextSpec {
 struct LookupTextImage {
     QRectF bounds; // 相对对象标位的逻辑像素。
     QImage image;
+    QSize textureExtent; // RenderText 以屏幕 DC 实测宽高分配的二次幂纹理。
     QRectF collisionBounds; // 上游以屏幕 DC 的尺寸进行避让。
 };
 

@@ -11,7 +11,7 @@ namespace enc {
 // 标识与显示库的具体符号一一对应，None 表示无需中心符号。
 enum class HazardGlyph { None, DANGER01, DANGER02, DANGER03, WRECKS01, WRECKS04, WRECKS05, ISODGR01,
                          FOULGND1, FLTHAZ02, ACHARE02, OBSTRN01, OBSTRN03, OBSTRN11, UWTROC03, UWTROC04,
-                         LOWACC01, DANGER51, DANGER52, WRECKS07, LNDARE01, DANGER53 };
+                         LOWACC01, DANGER51, DANGER52, WRECKS07, LNDARE01, DANGER53, ISODGR51 };
 
 // 解码后即可确定的测深、符号属性与邻接水域阈值。推定深度只用来判断危险。
 struct HazardRules {
@@ -46,4 +46,7 @@ struct HazardStyle {
 HazardRules prepareHazard(const UnderwaterHazard& hazard);
 // 优先判断是否位于安全水域，再按已知深度、外露状态和空间类型选符号。
 HazardStyle hazardStyle(const HazardRules& rules, const DepthDisplaySettings& settings);
+// 点危险物的 SY 标识与 SNDFRM02 米制标深指令，供所有宿主共用。
+const char* hazardSymbolName(HazardGlyph glyph);
+std::vector<std::string> soundingSymbolNames(double depth, double safetyDepth, bool swept, bool unreliable);
 } // namespace enc

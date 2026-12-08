@@ -79,6 +79,9 @@ using HazardEdge = WreckEdge;
 enum class HazardKind { Wreck, Obstruction, Rock };
 enum class HazardGeometry { Point, Line, Area };
 
+// 按连续经度保留源几何的范围；线面 SY 的显示中心与要素查询的可见锚点用途不同。
+struct HazardExtent { double west,south,east,north; };
+
 // 一个障碍几何部件。保留原 Wreck 聚合的名称和字段次序，旧 SDK 调用方可继续按位置初始化。
 struct Wreck {
     GeoPoint position;
@@ -91,6 +94,7 @@ struct Wreck {
     std::vector<WreckWater> waters;
     HazardKind kind = HazardKind::Wreck;
     HazardGeometry geometry = HazardGeometry::Point;
+    std::optional<HazardExtent> sourceExtent;
 };
 
 // 水下障碍共用相同的数据；类别和几何字段追加于原聚合末尾。

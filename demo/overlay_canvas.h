@@ -10,7 +10,7 @@ class QThreadPool;
 class QuiltSceneLayer;
 class NativeGlCanvas;
 namespace enc::qt { struct NativeObjects; }
-namespace enc::gl { class ChartBase; }
+namespace enc::gl { class ChartBase; class ChartLayer; class HazardSymbols; }
 
 // 宿主先绘制独立底图，再将同一组屏幕变换交给叠加层绘制和点选。
 class OverlayCanvas final : public QWidget {
@@ -25,7 +25,10 @@ public:
     OverlayCanvas(std::shared_ptr<const enc::qt::ChartOverlay> reference,
                   std::shared_ptr<const enc::qt::NativeObjects> objects, enc::GeoPoint anchor,
                   double scale, QLabel* hit, QLabel* status, QWidget* parent,
-                  std::shared_ptr<const enc::gl::ChartBase> base = {});
+                  std::shared_ptr<const enc::gl::ChartBase> base = {}, std::shared_ptr<enc::gl::ChartLayer> layer = {},
+                  std::shared_ptr<const enc::gl::HazardSymbols> symbols = {}, std::string cellId = {});
+    void setSafety(double contour, double depth);
+    void setSoundings(bool enabled);
     void setNativeBackend(bool enabled);
     // 网格准备、Qt 画面与点选共用同一组参考设置。
     static enc::DepthDisplaySettings referenceSettings();

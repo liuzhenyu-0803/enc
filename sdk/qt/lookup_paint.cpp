@@ -45,6 +45,8 @@ const QVector<Command>& parse(const QString& input)
             } else field += ch;
         }
         command.args.append(field.trimmed());
+        if (command.op=="SY" || command.op=="LC" || command.op=="AP")
+            command.args[0]=word.mid(3,8); // StringToRules 直接复制左括号后的八个字节。
         commands.append(std::move(command));
     }
     return cache.insert(input, std::move(commands)).value();
@@ -151,7 +153,7 @@ QRectF paintText(QPainter* painter, const Command& command, const FeatureInfo& f
         const auto run = lookupTextImage(line,spec,color,pixelsPerMm*25.4,ratio,painter,clip ? &localClip : nullptr);
         const auto target = run.bounds.translated(anchor);
         bounds = bounds.united(collision ? run.collisionBounds.translated(anchor) : target);
-        if (painter && !run.image.isNull()) drawStraightImage(*painter, target, run.image, ImageInk::Text);
+        if (painter && !run.image.isNull()) drawStraightImage(*painter, target, run.image, ImageInk::Text,{},run.textureExtent);
         anchor.ry() += run.bounds.height();
     }
     if (painter) painter->restore();
@@ -180,51 +182,6 @@ void paintLine(QPainter& painter, const QStringList& args, const QPainterPath& p
     else if (args[0] != "SOLD") return;
     painter.strokePath(path,pen);
 }
-}
-
-bool LookupEngine::acceptsEncodedInstructions(const QString& input) const
-{
-    if (!ready() || input.isEmpty() || input.size()>2048) return false;
-    // 有界文字语法允许引号内的单个参数组，命令段完整关闭；不会将源文本传给脚本或 printf。
-    static const QRegularExpression word("^(SY|LC|LS|AC|AP|TX|TE)\\((?:[A-Za-z0-9_$., =+%-]|'[^'();\\x00-\\x1f]{0,128}')+\\)$");
-    const auto words = input.split(';',Qt::SkipEmptyParts);
-    if (words.isEmpty() || words.size()>24) return false;
-    for (const auto& part : words)
-        if (!word.match(part.trimmed()).hasMatch()) return false;
-    const auto& colors = data_->palettes[0].colors;
-    for (const auto& cmd : parse(input)) {
-        const auto& args = cmd.args;
-        const auto& id = args.front();
-        if (cmd.op == "SY") {
-            if (args.size()>2 || !symbolGraphic(id)) return false;
-            if (args.size()==2) {
-                bool numeric = false;
-                const auto angle = args[1].toDouble(&numeric);
-                if (!(numeric && std::isfinite(angle)) && args[1] != "ORIENT") return false;
-            }
-        } else if (cmd.op == "LC") {
-            if (args.size()!=1 || !data_->lines.contains(id)) return false;
-        } else if (cmd.op == "AP") {
-            if (args.size()!=1 || !data_->patterns.contains(id)) return false;
-        } else if (cmd.op == "AC") {
-            if (args.size()>2 || !colors.contains(id)) return false;
-            if (args.size()==2 && (args[1].size()!=1 || !QString("01234").contains(args[1]))) return false;
-        } else if (cmd.op == "LS") {
-            if (args.size()!=3 || (id!="SOLD" && id!="DASH" && id!="DOTT") || !colors.contains(args[2])
-                || args[1].size()!=1 || !QString("123456789").contains(args[1])) return false;
-        } else {
-            const int pos = cmd.op == "TX" ? 1 : 2;
-            if (args.size()!=pos+8 || !colors.contains(args[pos+6])) return false;
-            static const QRegularExpression chars("^'[12][456][12][0-9]{1,2}'$");
-            if (!chars.match(args[pos+3]).hasMatch()) return false;
-            for (int i : {0,1,2,4,5,7}) {
-                bool valid = false;
-                const int n = args[pos+i].toInt(&valid);
-                if (!valid || std::abs(double(n))>99) return false;
-            }
-        }
-    }
-    return true;
 }
 
 double LookupEngine::boundaryMarkReach(double pixelsPerMm) const
