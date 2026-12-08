@@ -3,6 +3,7 @@
 
 #include <enc/color_scheme.h>
 #include <enc/feature_info.h>
+#include <QImage>
 #include <QPainterPath>
 #include <QSet>
 #include <QString>
@@ -33,6 +34,8 @@ public:
     bool acceptsEncodedInstructions(const QString& instructions) const;
     // 供带专用定位逻辑的灯光复用同一份毫米制矢量笔迹。
     const lookup::Graphic* symbolGraphic(const QString& name) const;
+    // 从指定配色图集裁取原始 RGBA 像素，供使用同一资源的宿主图层上传。
+    QImage symbolBitmap(const QString& name, ColorScheme scheme) const;
     // 计算 96 DPI 时锚点或几何向外延伸的最大笔迹，用于视口和命中初筛。
     double margin96(const QString& instructions, const FeatureInfo& feature) const;
     // 以屏幕逻辑像素作画。可见边仅用于线指令，填充和图案仍使用完整面及其孔洞。

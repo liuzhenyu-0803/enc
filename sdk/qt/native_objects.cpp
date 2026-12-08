@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <memory>
 #include <stdexcept>
 
@@ -30,6 +31,58 @@ int objectIndex(const DayChart& chart, const char* objectClass, int id)
 
 // 地理坐标以局部投影度输入，符号坐标以 96 DPI 的像素输入。
 enum class VertexSpace { ProjectedDegrees, SymbolPixels };
+
+// 在编译场景时打包本次使用的符号。每个图块只产生两个三角形，移动相机时复用纹理。
+class AtlasBuilder {
+public:
+    // 顶点先保存图集像素坐标，等所有图块加入后一次归一化。
+    void add(NativeObjects& scene, const QImage& image, const QRectF& box)
+    {
+        const QRect tile(1, height_ + 1, image.width(), image.height());
+        tiles_.push_back(image);
+        width_ = std::max(width_, image.width() + 2);
+        height_ += image.height() + 2;
+        const auto corner = [&](bool right, bool bottom) -> gl::Vertex {
+            return {0, 0, float(right ? box.right() : box.left()), float(bottom ? box.bottom() : box.top()),
+                    1, 1, 1, 1, float(tile.x() + (right ? tile.width() : 0)),
+                    float(tile.y() + (bottom ? tile.height() : 0))};
+        };
+        const auto tl = corner(false, false), tr = corner(true, false);
+        const auto bl = corner(false, true), br = corner(true, true);
+        scene.vertices.insert(scene.vertices.end(), {tl, tr, br, tl, br, bl});
+    }
+
+    // 四边各复制一个边缘像素，保证线性过滤在缩放时不会读到相邻符号。
+    void finish(NativeObjects& scene) const
+    {
+        if (tiles_.empty()) return;
+        auto& atlas = scene.atlas;
+        atlas.width = width_;
+        atlas.height = height_;
+        atlas.rgba.resize(std::size_t(width_) * height_ * 4);
+        int top = 0;
+        for (const auto& image : tiles_) {
+            for (int y = -1; y <= image.height(); ++y) {
+                const auto* source = image.constScanLine(std::clamp(y, 0, image.height() - 1));
+                auto* row = atlas.rgba.data() + std::size_t(top + y + 1) * width_ * 4;
+                std::memcpy(row, source, 4);
+                std::memcpy(row + 4, source, image.width() * 4);
+                std::memcpy(row + 4 + image.width() * 4, source + (image.width() - 1) * 4, 4);
+            }
+            top += image.height() + 2;
+        }
+        for (auto i = scene.areaVertexCount; i < scene.vertices.size(); ++i) {
+            auto& vertex = scene.vertices[i];
+            if (vertex.u < 0) continue;
+            vertex.u /= width_;
+            vertex.v /= height_;
+        }
+    }
+
+private:
+    std::vector<QImage> tiles_;
+    int width_ = 0, height_ = 0;
+};
 
 // 同一次剖分提交所有轮廓，保留填充规则、内环和凹边界。复杂曲线在编译期一次展平。
 void appendTriangles(std::vector<gl::Vertex>& vertices, const QPainterPath& path, QColor color, VertexSpace space)
@@ -138,22 +191,42 @@ NativeObjects buildNativeObjects(const Cell& cell, const DayChart& chart, int ar
     result.wreckScaleMinimum = style.ignoreScaleMinimum ? 0 : wreck.scaleMinimum;
     if (!coverage.contains(anchor) || (settings.displayCategory < 2 && !style.displayBase))
         return result;
-    // 先主符号，再叠测深与定位质量。所有符号部件共享同一地理锚点。
-    const auto addMark = [&](HazardGlyph glyph) {
-        for (const auto& part : hazardSymbol(glyph).parts) {
+    AtlasBuilder atlas;
+    const auto addVector = [&](const NavSymbol& symbol) {
+        for (const auto& part : symbol.parts) {
+            if (!part.visible(&settings.textGroups)) continue;
             auto color = chartColor(scheme, part.color);
             color.setAlphaF((4 - part.transparency) / 4.);
             appendTriangles(result.vertices, part.shape, color, VertexSpace::SymbolPixels);
         }
     };
+    const auto addMark = [&](HazardGlyph glyph) {
+        if (const auto* bitmap = hazardBitmap(glyph, scheme))
+            atlas.add(result, bitmap->image, bitmap->bounds96);
+        else
+            addVector(hazardSymbol(glyph));
+    };
+    // 按上游指令叠放中心符号、文字、净空线、测深和位置质量标志。
     addMark(style.glyph);
+    if (style.showWreckLabel)
+        addVector(wreckLabelSymbol());
+    if (style.showSafeClearance)
+        addMark(HazardGlyph::WRECKS07);
     if (style.showDepth && rules.depth) {
-        const auto shape = soundingOutline(*rules.depth, rules.swept, rules.unreliable);
-        const auto ink = *rules.depth <= settings.safetyDepth ? ChartColor::SNDG2 : ChartColor::SNDG1;
-        appendTriangles(result.vertices, shape, chartColor(scheme, ink), VertexSpace::SymbolPixels);
+        if (style.glyph == HazardGlyph::DANGER51 || style.glyph == HazardGlyph::DANGER52) {
+            for (const auto* digit : wreckSoundingGlyphs(*rules.depth, settings.safetyDepth, rules.swept, rules.unreliable, scheme)) {
+                if (digit->image.isNull()) addVector(digit->vector);
+                else atlas.add(result, digit->image, digit->bounds96);
+            }
+        } else {
+            const auto shape = soundingOutline(*rules.depth, rules.swept, rules.unreliable);
+            const auto ink = *rules.depth <= settings.safetyDepth ? ChartColor::SNDG2 : ChartColor::SNDG1;
+            appendTriangles(result.vertices, shape, chartColor(scheme, ink), VertexSpace::SymbolPixels);
+        }
     }
     if (style.lowAccuracy)
         addMark(HazardGlyph::LOWACC01);
+    atlas.finish(result);
     return result;
 }
 

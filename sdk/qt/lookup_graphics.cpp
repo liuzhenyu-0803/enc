@@ -6,6 +6,18 @@
 #include <algorithm>
 #include <cmath>
 
+namespace enc::qt {
+// 返回未预乘的 RGBA，保留源图自身的半透明混色与各配色的独立 RGB。
+QImage LookupEngine::symbolBitmap(const QString& name, ColorScheme scheme) const
+{
+    const auto* graphic = symbolGraphic(name);
+    if (!graphic || graphic->raster.isEmpty()) return {};
+    const auto& atlas = data_->palettes.at(static_cast<std::size_t>(scheme)).atlas;
+    if (!atlas.rect().contains(graphic->raster)) return {};
+    return atlas.copy(graphic->raster).convertToFormat(QImage::Format_RGBA8888);
+}
+}
+
 namespace enc::qt::lookup {
 namespace {
 // XML 中位图和矢量定义可各自规定一套定位点。
@@ -142,6 +154,7 @@ QString readGraphic(QXmlStreamReader& xml, Graphic& graphic)
             graphic.inkBounds = graphic.inkBounds.united(part.path.controlPointRect());
     } else if (!bitmap.size.isEmpty()) {
         graphic.raster = QRect(bitmap.location, bitmap.size);
+        graphic.rasterPivot = bitmap.pivot;
         graphic.inkBounds = graphic.bounds;
     }
     return id;

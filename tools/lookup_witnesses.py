@@ -8,42 +8,38 @@ from collections import defaultdict
 def predicates(entry):
     """读取六字符属性名及枚举表、存在、缺失等条件，保留文字字段原义。"""
     values = [a.text or "" for a in entry.findall("attrib-code")]
-    return [(s[:6], s[6:].strip()) for s in values if len(s) >= 6]
+    return [(s[:6], s[6:]) for s in values if len(s) >= 6]
 
 
 def match(attributes, predicate):
-    """对同一条完整属性值核对枚举列表前缀、标量或数值等价形式。"""
+    """以 SENC 类型比较。列表按字符串；固定表中唯一有常量的浮点字段为 BURDEP。"""
     key, expected = predicate
-    raw = attributes.get(key, "")
-    if expected == "?":
-        return not raw
-    if not raw:
+    if key not in attributes or expected.startswith("?"):
         return False
-    if not expected or raw == expected or raw.startswith(expected + ","):
+    if not expected or expected.startswith(" "):
         return True
-    try:
-        return float(raw) == float(expected)
-    except ValueError:
-        return False
+    raw = attributes[key]
+    if key == "BURDEP":
+        try:
+            return float(raw) == float(expected)
+        except ValueError:
+            return False
+    return raw == expected
 
 
 def witnesses(entries, final):
-    """先比较更具体的行，再用源次序解同分。为缺省行尝试避开缺失属性排他条件。"""
+    """独立按条件数、XML id 与 wxSortedArray 的同分插入次序求出期待 RCID。"""
     groups = defaultdict(list)
-    for (table, obj, _), ordinal in final.items():
-        groups[table, obj].append((ordinal, predicates(entries[ordinal-1])))
+    for ordinal in final.values():
+        entry = entries[ordinal-1]
+        groups[entry.findtext("table-name"), entry.get("name")].append((ordinal, predicates(entry)))
     results = {}
     for (table, obj), rows in groups.items():
-        ranked = sorted(rows, key=lambda row: -len(row[1]))
+        ranked = sorted(rows, key=lambda row: (-len(row[1]), int(entries[row[0]-1].get("id")), -row[0]))
         for ordinal, conditions in rows:
-            attributes = {k: (v or "~") for k, v in conditions if v != "?"}
-            defaults = {k: "~" for _, p in rows for k, v in p if v == "?"}
-            def choose(attrs):
-                """选取完全满足条件的第一行。没有具体匹配时最后才取缺省行。"""
-                return next((n for n, p in ranked if all(match(attrs, item) for item in p)), -1)
-            chosen = choose(attributes)
-            if not conditions and chosen != ordinal and choose(defaults) == ordinal:
-                chosen, attributes = ordinal, defaults
+            attributes = {k: (v if v.strip() else "~") for k, v in conditions if not v.startswith("?")}
+            # 无谓词的行在排序后位于末尾，可以自然成为回退；整组均有谓词时回到首行。
+            chosen = next((n for n, p in ranked if all(match(attributes, item) for item in p)), ranked[0][0])
             results[ordinal] = (chosen, {"table": table, "object": obj, "attributes": attributes})
     return results
 

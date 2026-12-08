@@ -16,6 +16,7 @@ struct NativeObjects {
     std::vector<gl::Vertex> vertices;
     std::size_t areaVertexCount = 0;
     int wreckScaleMinimum = 0;
+    gl::SymbolAtlas atlas;
 };
 
 // 按源类与记录号提取两条对象；保留沉船所处水域与质量信息，用于 Qt 参考绘制和点选。

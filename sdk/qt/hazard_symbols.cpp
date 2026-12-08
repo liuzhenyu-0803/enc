@@ -1,6 +1,12 @@
-// 水下危险物的矢量图形。尺寸和定位点采用 IHO 符号附册 4.0(.3) 中的毫米值。
+// 水下危险物的矢量笔迹与固定版 OpenCPN 图集，共用符号定位点与文字几何。
 #include "hazard_portrayal.h"
+#include "lookup_graphics.h"
 #include "nav_parts.h"
+#include <QApplication>
+#include <QFontDatabase>
+#include <QFontMetrics>
+#include <QGuiApplication>
+#include <algorithm>
 #include <array>
 #include <cmath>
 
@@ -157,7 +163,10 @@ NavSymbol makeGlyph(HazardGlyph glyph)
 {
     NavSymbol symbol;
     switch (glyph) {
-    case HazardGlyph::None: break;
+    case HazardGlyph::None:
+    case HazardGlyph::DANGER51:
+    case HazardGlyph::DANGER52:
+    case HazardGlyph::WRECKS07: break; // 原始位图从 hazardBitmap 取得。
     case HazardGlyph::DANGER01: dottedEllipse(symbol, {-3.95, -3.18, 8, 6.32}, 20, ChartColor::DEPVS); break;
     case HazardGlyph::DANGER02: dottedEllipse(symbol, {-4.05, -3.28, 8, 6.28}, 20, {}); break;
     case HazardGlyph::DANGER03: dottedEllipse(symbol, {-3.95, -3.18, 8, 6.32}, 20, ChartColor::DEPIT); break;
@@ -190,11 +199,81 @@ NavSymbol makeGlyph(HazardGlyph glyph)
 const NavSymbol& hazardSymbol(HazardGlyph glyph)
 {
     static const auto symbols = [] {
-        std::array<NavSymbol, static_cast<std::size_t>(HazardGlyph::LOWACC01) + 1> result;
+        std::array<NavSymbol, static_cast<std::size_t>(HazardGlyph::WRECKS07) + 1> result;
         for (std::size_t i = 0; i < result.size(); ++i)
             result[i] = makeGlyph(static_cast<HazardGlyph>(i));
         return result;
     }();
     return symbols[static_cast<std::size_t>(glyph)];
+}
+
+// OpenCPN 桌面默认缩放以一个源像素对应一个逻辑像素，定位点保留在原图坐标系。
+const HazardBitmap* hazardBitmap(HazardGlyph glyph, ColorScheme scheme)
+{
+    // 枚举与原库名称共用同一份映射，颜色变化时重新选用对应图块。
+    using Entry = std::pair<HazardGlyph, const char*>;
+    static constexpr std::array<Entry,3> glyphs{{{HazardGlyph::DANGER51, "DANGER51"},
+                                                {HazardGlyph::DANGER52, "DANGER52"},
+                                                {HazardGlyph::WRECKS07, "WRECKS07"}}};
+    const auto it = std::find_if(glyphs.begin(), glyphs.end(), [glyph](const Entry& entry) {
+        return entry.first == glyph;
+    });
+    if (it == glyphs.end()) return nullptr;
+    static const auto bitmaps = [] {
+        std::array<std::array<HazardBitmap,3>,glyphs.size()> result;
+        const auto& engine = lookupEngine();
+        for (std::size_t i = 0; i < glyphs.size(); ++i) {
+            const auto name = QString::fromLatin1(glyphs[i].second);
+            const auto* graphic = engine.symbolGraphic(name);
+            if (!graphic) continue;
+            for (std::size_t color = 0; color < result[i].size(); ++color) {
+                auto& mark = result[i][color];
+                mark.image = engine.symbolBitmap(name, static_cast<ColorScheme>(color));
+                mark.bounds96 = QRectF(-graphic->rasterPivot, mark.image.size());
+            }
+        }
+        return result;
+    }();
+    const auto& mark = bitmaps[it - glyphs.begin()].at(static_cast<std::size_t>(scheme));
+    return mark.image.isNull() ? nullptr : &mark;
+}
+
+// 按 WRECKS02 的 TX('Wk',3,1,2,'15110',2,0,CHBLK,21) 准备桌面默认 GL 标签。
+const NavSymbol& wreckLabelSymbol()
+{
+    static const NavSymbol empty;
+    if (!qobject_cast<QGuiApplication*>(QCoreApplication::instance())) return empty;
+    static const auto symbol = [] {
+        // TX 的 15110 给出 10 pt、普通字重。RenderT_All 用规格字体量 X，独立于实际文字字号。
+        auto font = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
+        QFont specFont = font;  // 与 wxFONTFAMILY_SWISS 相同，使用系统选取的缺省面名。
+        specFont.setStyleHint(QFont::SansSerif);
+        specFont.setWeight(QFont::Normal);
+        specFont.setPixelSize(qRound(10 * 96. / 72.));
+        const int offset = 2 * QFontMetrics(specFont).horizontalAdvance(QLatin1Char('X'));
+#ifdef Q_OS_WIN
+        // Windows 的默认 ChartTexts 使用本地界面字体。Qt 的普通字体有时是不同的旧版桌面字体。
+        if (qobject_cast<QApplication*>(QCoreApplication::instance()))
+            font = QApplication::font("QMessageBox");
+#endif
+        // 实际正文在 ChartTexts 默认字号上加 floor(10/20*4) 个点，最小 10 pt。
+        const int points = std::max(10, font.pointSize() + 2);
+        font.setPixelSize(qRound(points * 96. / 72.));
+        font.setWeight(QFont::Normal);
+        const QFontMetrics metrics(font);
+        // 默认桌面 GL 路径将整词纹理左上方放在锚点上方，以相同的整数运算换算为 Qt 基线。
+        const int charHeight = (metrics.height() - metrics.descent()) * 8 / 10;
+        const QPointF baseline(offset, metrics.ascent() - charHeight * 10 / 8);
+        NavSymbol label;
+        label.label = QStringLiteral("Wk");
+        QPainterPath path;
+        path.addText(baseline, font, label.label);
+        if (!path.isEmpty()) {
+            nav::fill(label, path, ChartColor::CHBLK);
+            label.parts.back().textGroup = 21;
+        }
+        return label;
+    }();
+    return symbol;
 }
 }

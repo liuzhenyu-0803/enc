@@ -23,6 +23,7 @@ struct Graphic {
     double spacing = 0;
     bool staggered = false;
     QRect raster;
+    QPoint rasterPivot; // 原图像素定位点，可以位于图框外。
     QVector<Ink> ink;
 };
 
@@ -35,6 +36,7 @@ struct Palette {
 // 字符串条件分别保留属性名与匹配模式，避免每个对象重复分解源条件。
 struct RuleEntry {
     LookupRule rule;
+    int sequence = 0; // 上游 CompareLUPObjects 使用 XML 的 id 决定同条件数量的顺序。
     QVector<QPair<std::string,QString>> predicates;
 };
 

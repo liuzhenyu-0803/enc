@@ -4,8 +4,10 @@
 #include "../sdk/qt/day_portrayal.h"
 #include <QDir>
 #include <QFileInfo>
+#include <QHash>
 #include <QPainter>
 #include <QtTest>
+#include <QtMath>
 #include <algorithm>
 #include <cmath>
 
@@ -19,7 +21,7 @@ constexpr enc::GeoPoint dryWreck{9.8542193, 10.0117818};
 constexpr enc::GeoPoint submerged{9.8469977, 10.0054839};
 constexpr enc::GeoPoint areaInside{9.866, 10.013};
 constexpr QRgb dangerInk = qRgb(197, 69, 195), dryInk = qRgb(125, 137, 140);
-constexpr QRgb shallowFill = qRgb(115, 182, 239), brown = qRgb(177, 145, 57);
+constexpr QRgb brown = qRgb(177, 145, 57);
 constexpr QRgb coastInk = qRgb(82, 90, 92), black = qRgb(7, 7, 7);
 
 // 地理控制点按实际相机投影成像素，避免把 DPI 或视口尺寸写死。
@@ -64,6 +66,65 @@ int order(const Hits& hits, std::string_view kind, int rcid)
     return found == hits.end() ? -1 : static_cast<int>(found - hits.begin());
 }
 
+// 背景对照只移除要核验的沉船，保留邻近危险物及其同组标注。
+void removeWreck(enc::DayChart& chart, int rcid)
+{
+    chart.wrecks.erase(std::remove_if(chart.wrecks.begin(), chart.wrecks.end(), [&](const auto& wreck) {
+        return chart.objects[wreck.objectIndex].recordId == rcid;
+    }), chart.wrecks.end());
+}
+
+// 直接用 5.14.2 发布图集的像素框和定位点重建该处条件指令的输出。
+void checkWreckAtlas(const QImage& image, const QImage& background, QPoint anchor, double dpi,
+                     bool filled, int rcid)
+{
+    const QDir directory(qEnvironmentVariable("ENC_S52_DATA_DIR", QStringLiteral(ENC_S52_TEST_DATA_DIR)));
+    const QImage atlas(directory.filePath("rastersymbols-day.png"));
+    QVERIFY2(!atlas.isNull(), qPrintable(directory.absolutePath()));
+    const double scale = dpi / 96.;
+    QImage expected = background.copy();
+    QPainter painter(&expected);
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+    const auto draw = [&](QRect source, QPoint pivot) {
+        const QRectF target(QPointF(anchor) - QPointF(pivot) * scale, QSizeF(source.size()) * scale);
+        painter.drawImage(target, atlas.copy(source).convertToFormat(QImage::Format_RGBA8888));
+        return target.toAlignedRect();
+    };
+    const auto box = draw({filled ? 443 : 482, 415, 29, 21}, {16, 10});
+    if (rcid == 352) {
+        draw({496,454,6,10}, {5,4});     // SOUNDS13，整数 3。
+        draw({1098,454,4,10}, {-2,0});   // SOUNDS51，小数 1。
+    } else {
+        QCOMPARE(rcid, 113);
+        draw({1022,415,4,10}, {11,4});   // SOUNDG21，十位 1。
+        draw({848,415,6,10}, {5,4});     // SOUNDG10，个位 0。
+    }
+    painter.end();
+
+    // 真图可能在沉船上叠画更高优先级的等深线。只核对删去该沉船后为均匀水色的像素。
+    QHash<QRgb,int> histogram;
+    for (int y = box.top(); y <= box.bottom(); ++y)
+        for (int x = box.left(); x <= box.right(); ++x)
+            ++histogram[background.pixel(x,y)];
+    const auto water = std::max_element(histogram.constBegin(), histogram.constEnd()).key();
+    int ink = 0, clear = 0;
+    for (int y = box.top(); y <= box.bottom(); ++y) {
+        for (int x = box.left(); x <= box.right(); ++x) {
+            if (background.pixel(x,y) != water) continue;
+            const auto color = expected.pixel(x,y);
+            if (color == water) ++clear; else ++ink;
+            const auto actual = image.pixel(x,y);
+            const int delta = std::max({std::abs(qRed(actual) - qRed(color)),
+                                        std::abs(qGreen(actual) - qGreen(color)),
+                                        std::abs(qBlue(actual) - qBlue(color))});
+            QVERIFY2(delta <= 2, qPrintable(QStringLiteral("WRECKS #%1 at (%2,%3), RGB %4 expected %5")
+                .arg(rcid).arg(x - anchor.x()).arg(y - anchor.y())
+                .arg(QColor(actual).name(), QColor(color).name())));
+        }
+    }
+    QVERIFY2(ink >= 25 && clear >= 12, "Expected visible source ink and transparent water in this view");
+}
+
 // 固定局部投影，仅改变传给 SDK 的显示比例，隔离 SCAMIN 条件与附近其他图元。
 void checkScaleLimit(const enc::DayChart& chart)
 {
@@ -90,9 +151,10 @@ void checkScaleLimit(const enc::DayChart& chart)
     };
     const enc::DepthDisplaySettings ordinary{5, 10, false}, isolated{10, 10, false};
     QVERIFY(picked(ordinary, 200000));
-    QVERIFY(countInk(draw(ordinary, 200000), center, 14, shallowFill) >= 10);
+    const auto before = draw(ordinary, 200000);
     QVERIFY(!picked(ordinary, 200001));
-    QCOMPARE(countInk(draw(ordinary, 200001), center, 14, shallowFill), 0);
+    const auto after = draw(ordinary, 200001);
+    QVERIFY(before.copy(QRect(50,52,28,24)) != after.copy(QRect(50,52,28,24)));
     QVERIFY(picked(isolated, 200001));
     QVERIFY(countInk(draw(isolated, 200001), center, 12, dangerInk, 12) >= 5);
 }
@@ -140,7 +202,18 @@ private slots:
         // 关闭独立 SOUNDG 图层应保留带最浅水深的沉船符号。
         map.setDepthDisplaySettings({10, 10, false});
         QVERIFY(order(map.featuresAt(at), "WRECKS", 352) >= 0);
+        enc::DepthDisplaySettings settings{10, 10, false};
+        settings.textGroups = {21};
+        map.setDepthDisplaySettings(settings);
+        const auto withLabel = frame(map);
+        settings.textGroups.clear();
+        map.setDepthDisplaySettings(settings);
         const auto wreckOnly = frame(map);
+        const auto factor = map.logicalDpiX() / 96.;
+        // 组 21 的 Wk 位于标深右方，单独关掉文字后仍应能点到沉船、看见标深。
+        const QRect label(at + QPoint(qRound(15 * factor), -qRound(24 * factor)),
+                          QSize(qRound(64 * factor), qRound(40 * factor)));
+        QVERIFY(order(map.featuresAt(at), "WRECKS", 352) >= 0);
         // 只在内存副本中去掉 0.1 米，小数位的下降笔迹必须随之消失，其余符号保留。
         auto altered = chart;
         auto wreck = std::find_if(altered.wrecks.begin(), altered.wrecks.end(), [&](const auto& w) {
@@ -150,14 +223,26 @@ private slots:
         wreck->depth = 3.0;
         map.setDayChart(0, &altered);
         const auto integer = frame(map);
-        const auto factor = map.logicalDpiX() / 96.;
         const QRect decimal(at + QPoint(qRound(2 * factor), qRound(1 * factor)),
                             QSize(int(std::ceil(6 * factor)), int(std::ceil(10 * factor))));
         QVERIFY(wreckOnly.copy(decimal) != integer.copy(decimal));
-        QVERIFY(countInk(wreckOnly, at, 15, shallowFill) > 10);
-        chart.wrecks.clear();
+        removeWreck(chart, 352);
         map.setDayChart(0, &chart);
         const auto background = frame(map);
+        checkWreckAtlas(wreckOnly, background, at, map.logicalDpiX(), true, 352);
+        QVERIFY(!QTest::currentTestFailed());
+        settings.textGroups = {21};
+        map.setDepthDisplaySettings(settings);
+        const auto backgroundWithLabel = frame(map);
+        int labelInk = 0;
+        for (int y = label.top(); y <= label.bottom(); ++y)
+            for (int x = label.left(); x <= label.right(); ++x) {
+                const auto marked = withLabel.pixel(x,y);
+                if (qGray(marked) < 100 && qGray(wreckOnly.pixel(x,y)) > qGray(marked) + 35 &&
+                    backgroundWithLabel.pixel(x,y) == background.pixel(x,y))
+                    ++labelInk;
+            }
+        QVERIFY2(labelInk > 5, "Missing text group 21 ink for WRECKS #352");
         const int wreckInk = countInk(wreckOnly, at, 16, black, 24);
         QVERIFY2(wreckInk > countInk(background, at, 16, black, 24) + 6, "Missing wreck ink over original contours");
         QVERIFY(order(map.featuresAt(at), "WRECKS", 352) < 0);
@@ -216,17 +301,36 @@ private slots:
         // 5 米、10 米都选择图中的 10 米线；只有请求 10 米时同时满足两侧等号。
         const auto selected = map.frameSafetyContours();
         QVERIFY(selected.size() == 1 && selected[0].second == 10.);
-        map.setDepthDisplaySettings({5, 10, false});
+        // 独立图集对照仅含圈和数字；文字组 21 的 Wk 墨迹在港图单独检验。
+        enc::DepthDisplaySettings atlasSettings{5, 10, false};
+        atlasSettings.textGroups.clear();
+        map.setDepthDisplaySettings(atlasSettings);
         QVERIFY(map.frameSafetyContours() == selected);
+        const auto deepSymbol = frame(map);
+        QCOMPARE(countInk(deepSymbol, at, 15, dangerInk), 0);
+        // VALSOU=10 高于请求的 5 米安全等深线，普通符号的左半部须透出水域。
+        auto noWreck = chart;
+        removeWreck(noWreck, 113);
+        map.setDayChart(0, &noWreck);
+        checkWreckAtlas(deepSymbol, frame(map), at, map.logicalDpiX(), false, 113);
+        QVERIFY(!QTest::currentTestFailed());
+        map.setDayChart(0, &chart);
+        atlasSettings.safetyDepth = 9;
+        map.setDepthDisplaySettings(atlasSettings);
+        const auto deeperSymbol = frame(map);
+        map.setDayChart(0, &noWreck);
+        checkWreckAtlas(deeperSymbol, frame(map), at, map.logicalDpiX(), false, 113);
+        QVERIFY(!QTest::currentTestFailed());
+        map.setDayChart(0, &chart);
+        atlasSettings.safetyContour = 15;
+        atlasSettings.safetyDepth = 10;
+        map.setDepthDisplaySettings(atlasSettings);
         const auto shallowSymbol = frame(map);
         QCOMPARE(countInk(shallowSymbol, at, 15, dangerInk), 0);
-        QVERIFY(countInk(shallowSymbol, at, 14, shallowFill) >= 10);
-        map.setDepthDisplaySettings({5, 9, false});
-        const auto deeperSymbol = frame(map);
-        QCOMPARE(countInk(deeperSymbol, at, 14, shallowFill), 0);
-        QVERIFY(countInk(deeperSymbol, at, 20, black, 35) > 2);
-        map.setDepthDisplaySettings({15, 10, false});
-        QCOMPARE(countInk(frame(map), at, 15, dangerInk), 0);
+        map.setDayChart(0, &noWreck);
+        checkWreckAtlas(shallowSymbol, frame(map), at, map.logicalDpiX(), true, 113);
+        QVERIFY(!QTest::currentTestFailed());
+        map.setDayChart(0, &chart);
         map.setDepthDisplaySettings({10, 10, false});
         QCOMPARE(frame(map), isolated);
         checkScaleLimit(chart);

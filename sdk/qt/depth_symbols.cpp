@@ -1,6 +1,7 @@
 // 按 SNDFRM02 的米制码位独立绘制数字。所有点共用字形，不依赖系统字体。
 #include "depth_symbols.h"
 #include "chart_palette.h"
+#include "lookup_graphics.h"
 
 #include <QPainter>
 #include <QPainterPath>
@@ -106,7 +107,100 @@ void visitSoundingStrokes(double depth, bool swept, bool unreliable, const Draw&
 }
 
 constexpr double penWidth = 1.15;
+
+// 查找实际 SY 资源。日、昏、夜使用同一定位点，位图尺寸沿用桌面源像素。
+WreckSoundingGlyph soundingGlyph(const QString& name, ColorScheme scheme)
+{
+    WreckSoundingGlyph glyph;
+    glyph.name = name;
+    const auto& library = lookupEngine();
+    const auto* graphic = library.symbolGraphic(name);
+    if (!graphic) return glyph;
+    if (graphic->ink.isEmpty()) {
+        glyph.image = library.symbolBitmap(name, scheme);
+        glyph.bounds96 = QRectF(-graphic->rasterPivot, glyph.image.size());
+    } else {
+        const auto pixels = QTransform::fromScale(96. / 25.4, 96. / 25.4);
+        for (const auto& ink : graphic->ink) {
+            const auto color = ink.color == QLatin1String("SNDG2") ? ChartColor::SNDG2 : ChartColor::SNDG1;
+            auto shape = pixels.map(ink.path);
+            glyph.vector.bounds = glyph.vector.bounds.united(shape.boundingRect());
+            glyph.vector.parts.push_back({std::move(shape), color, 0, ink.transparency});
+        }
+        glyph.bounds96 = glyph.vector.bounds;
+    }
+    return glyph;
+}
+
+// 一次读取所有米制码位，避免每帧裁剪相同的图集区域。
+const QHash<QString,WreckSoundingGlyph>& soundingAlphabet(ColorScheme scheme)
+{
+    static const auto tables = [] {
+        std::array<QHash<QString,WreckSoundingGlyph>,3> bank;
+        QStringList suffixes{QStringLiteral("A1"), QStringLiteral("B1"), QStringLiteral("C2")};
+        for (int slot = 0; slot <= 5; ++slot)
+            for (int digit = 0; digit <= 9; ++digit)
+                suffixes.append(QString::number(slot) + QString::number(digit));
+        for (std::size_t i = 0; i < bank.size(); ++i)
+            for (const auto& prefix : {QStringLiteral("SOUNDS"), QStringLiteral("SOUNDG")})
+                for (const auto& suffix : suffixes) {
+                    const auto name = prefix + suffix;
+                    bank[i].insert(name, soundingGlyph(name, static_cast<ColorScheme>(i)));
+                }
+        return bank;
+    }();
+    return tables.at(static_cast<std::size_t>(scheme));
+}
 } // namespace
+
+QVector<const WreckSoundingGlyph*> wreckSoundingGlyphs(double depth, double safetyDepth, bool swept,
+                                                       bool unreliable, ColorScheme scheme)
+{
+    QVector<const WreckSoundingGlyph*> result;
+    if (!std::isfinite(depth) || !std::isfinite(safetyDepth)) return result;
+
+    // SNDFRM02 以米值偏移 0.01 消除源数据舍入误差，随后选择深浅色、确定码位。
+    if (depth > 40000.) depth = 99999.;
+    if (depth < -1000.) depth = 0.;
+    depth += depth > 0. ? 0.01 : -0.01;
+    const auto prefix = depth <= safetyDepth ? QStringLiteral("SOUNDS") : QStringLiteral("SOUNDG");
+    const auto& glyphs = soundingAlphabet(scheme);
+    const auto append = [&](const QString& suffix) {
+        // 上游 StringToRules 取 SY 参数的前八个字符查图，极端负水深会产生额外一位。
+        const auto it = glyphs.constFind(prefix + suffix.left(2));
+        if (it != glyphs.cend()) result.append(&it.value());
+    };
+    if (swept) append(QStringLiteral("B1"));
+    if (unreliable) append(QStringLiteral("C2"));
+
+    const double magnitude = std::abs(depth);
+    const int whole = int(magnitude);
+    const int tenth = int((magnitude - whole) * 10.);
+    const auto digit = [&](int slot, int value) {
+        append(QString::number(slot) + QString::number(value));
+    };
+    if (magnitude < 10. || (magnitude < 31. && magnitude != whole)) {
+        if (whole >= 10) digit(2, whole / 10);
+        digit(1, whole % 10);
+        if (tenth > 0) digit(5, tenth);
+        if (depth < 0.) append(QStringLiteral("A1"));
+    } else if (magnitude < 100.) {
+        digit(depth < 0. ? 2 : 1, whole / 10);
+        digit(depth < 0. ? 1 : 0, whole % 10);
+        if (depth < 0.) append(QStringLiteral("A1"));
+    } else if (depth < 1000.) {
+        digit(2, whole / 100);
+        digit(1, whole / 10 % 10);
+        digit(0, whole % 10);
+    } else {
+        if (whole >= 10000) digit(3, whole / 10000);
+        digit(2, whole / 1000 % 10);
+        digit(1, whole / 100 % 10);
+        digit(0, whole / 10 % 10);
+        digit(4, whole % 10);
+    }
+    return result;
+}
 
 QPainterPath soundingOutline(double depth, bool swept, bool unreliable)
 {

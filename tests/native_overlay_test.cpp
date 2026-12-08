@@ -9,6 +9,7 @@
 namespace {
 using enc::gl::Frame;
 using enc::gl::OverlayRenderer;
+using enc::gl::SymbolAtlas;
 using enc::gl::Vertex;
 
 // 两个半透明三角形盖住整个视口，用蓝底验证正确混合以及裁剪边界。
@@ -56,11 +57,23 @@ std::vector<GLint> state(QOpenGLExtraFunctions& gl)
     std::vector<GLint> values;
     for (GLenum key : {GL_CURRENT_PROGRAM, GL_VERTEX_ARRAY_BINDING, GL_ARRAY_BUFFER_BINDING,
                        GL_FRAMEBUFFER_BINDING, GL_BLEND_SRC_RGB, GL_BLEND_DST_RGB, GL_BLEND_EQUATION_RGB,
-                       GL_BLEND_SRC_ALPHA, GL_BLEND_DST_ALPHA, GL_BLEND_EQUATION_ALPHA}) {
+                       GL_BLEND_SRC_ALPHA, GL_BLEND_DST_ALPHA, GL_BLEND_EQUATION_ALPHA,
+                       GL_ACTIVE_TEXTURE, GL_TEXTURE_BINDING_2D, GL_SAMPLER_BINDING,
+                       GL_PIXEL_UNPACK_BUFFER_BINDING, GL_UNPACK_ALIGNMENT, GL_UNPACK_ROW_LENGTH,
+                       GL_UNPACK_SKIP_PIXELS, GL_UNPACK_SKIP_ROWS}) {
         GLint value;
         gl.glGetIntegerv(key, &value);
         values.push_back(value);
     }
+    // 绘制临时选择零号单元；宿主的活动单元可能是另一个，两个都要核对。
+    GLint active = 0, texture = 0, sampler = 0;
+    gl.glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+    gl.glActiveTexture(GL_TEXTURE0);
+    gl.glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+    gl.glGetIntegerv(GL_SAMPLER_BINDING, &sampler);
+    gl.glActiveTexture(active);
+    values.push_back(texture);
+    values.push_back(sampler);
     for (GLenum key : {GL_VIEWPORT, GL_SCISSOR_BOX, GL_COLOR_WRITEMASK}) {
         GLint box[4];
         gl.glGetIntegerv(key, box);
@@ -138,6 +151,69 @@ private slots:
                     }
                 }
             }
+
+            // 两行两列的源图检验顶部方位、半透明预乘、全透明与线性插值。
+            const SymbolAtlas atlas{2, 2, {255,0,0,128, 0,255,0,128, 255,0,255,0, 255,255,255,255}};
+            auto textured = quad();
+            for (auto& vertex : textured) {
+                vertex.r = vertex.g = vertex.b = vertex.a = 1;
+                vertex.u = (vertex.x + 1) * .5f;
+                vertex.v = (1 - vertex.y) * .5f;
+            }
+            // 同一批次再追加小块绿底，验证纯色指令不会意外采样图集。
+            for (auto vertex : quad()) {
+                vertex.x *= .1f;
+                vertex.y = vertex.y * .1f - .65f;
+                vertex.r = 0;
+                vertex.g = vertex.a = 1;
+                textured.push_back(vertex);
+            }
+            QVERIFY(fbo.bind());
+            gl.glDisable(GL_SCISSOR_TEST);
+            gl.glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+            gl.glClearColor(0,0,1,1);
+            gl.glClear(GL_COLOR_BUFFER_BIT);
+            GLuint hostTextures[2]{}, sampler = 0, pbo = 0;
+            gl.glGenTextures(2, hostTextures);
+            gl.glGenSamplers(1, &sampler);
+            gl.glSamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            gl.glActiveTexture(GL_TEXTURE0);
+            gl.glBindTexture(GL_TEXTURE_2D, hostTextures[0]);
+            gl.glBindSampler(0, sampler);
+            gl.glActiveTexture(GL_TEXTURE2);
+            gl.glBindTexture(GL_TEXTURE_2D, hostTextures[1]);
+            gl.glGenBuffers(1, &pbo);
+            gl.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, pbo);
+            gl.glBufferData(GL_PIXEL_UNPACK_BUFFER, 64, nullptr, GL_STATIC_DRAW);
+            gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 8);
+            gl.glPixelStorei(GL_UNPACK_ROW_LENGTH, 5);
+            gl.glPixelStorei(GL_UNPACK_SKIP_PIXELS, 1);
+            gl.glPixelStorei(GL_UNPACK_SKIP_ROWS, 2);
+            const auto beforeTexture = state(gl);
+            QVERIFY2(layer.upload(textured, error, atlas), error.c_str());
+            QCOMPARE(state(gl), beforeTexture);
+            QVERIFY(!layer.upload(textured, error, {2,2,{255}}));
+            QVERIFY(!layer.upload(textured, error));
+            Frame whole = frame;
+            whole.scissor = {0,0,64,64};
+            layer.draw(whole);
+            QCOMPARE(state(gl), beforeTexture);
+            QCOMPARE(gl.glGetError(), GLenum(GL_NO_ERROR));
+            const auto sampled = fbo.toImage();
+            const auto red = sampled.pixelColor(4,4), green = sampled.pixelColor(59,4);
+            QVERIFY(std::abs(red.red()-128) <= 1 && red.green()==0 && std::abs(red.blue()-127) <= 1);
+            QVERIFY(green.red()==0 && std::abs(green.green()-128) <= 1 && std::abs(green.blue()-127) <= 1);
+            const auto middle = sampled.pixelColor(31,4);
+            QVERIFY(std::abs(middle.red()-66) <= 2 && std::abs(middle.green()-62) <= 2);
+            QCOMPARE(sampled.pixelColor(4,59), QColor(Qt::blue));
+            // 左侧红色和全透明的洋红色之间，过滤只减弱红色，透明像素自身的蓝色不渗出。
+            const auto fade = sampled.pixelColor(4,31);
+            QVERIFY(std::abs(fade.red()-66) <= 2 && fade.green()==0 && std::abs(fade.blue()-189) <= 2);
+            QCOMPARE(sampled.pixelColor(59,59), QColor(Qt::white));
+            QCOMPARE(sampled.pixelColor(32,53), QColor(0,255,0));
+            gl.glDeleteBuffers(1,&pbo);
+            gl.glDeleteTextures(2,hostTextures);
+            gl.glDeleteSamplers(1,&sampler);
             if (generation == 0)
                 layer.contextLost();
             else

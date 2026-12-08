@@ -24,7 +24,8 @@ struct Comparison {
 
 // 各像素在另一幅图的给定邻域内应有同类笔迹。反向检查可检出额外图元。
 template<class Matches>
-Comparison compareMask(const QImage& image, const QImage& other, QRect region, int tolerance, Matches matches)
+Comparison compareMask(const QImage& image, const QImage& other, QRect region, int tolerance, Matches matches,
+                       int channelTolerance = 0)
 {
     Comparison out;
     for (int y = region.top(); y <= region.bottom(); ++y) {
@@ -34,6 +35,11 @@ Comparison compareMask(const QImage& image, const QImage& other, QRect region, i
             ++out.samples;
             out.bounds |= QRect(x,y,1,1);
             if (matches(other.pixel(x,y)))
+                continue;
+            // Qt 的定点与 GPU 的纹理插值在同一位置可能相差一个色阶，刚好跨过墨迹阈值。
+            const auto a = image.pixel(x,y), b = other.pixel(x,y);
+            if (std::max({std::abs(qRed(a)-qRed(b)), std::abs(qGreen(a)-qGreen(b)),
+                          std::abs(qBlue(a)-qBlue(b))}) <= channelTolerance)
                 continue;
             const auto neighbors = QRect(x-tolerance,y-tolerance,2*tolerance+1,2*tolerance+1).intersected(other.rect());
             bool found = false;
@@ -50,6 +56,12 @@ Comparison compareMask(const QImage& image, const QImage& other, QRect region, i
 bool water(QRgb pixel) { return pixel == qRgb(115,182,239); }
 bool dark(QRgb pixel) { return std::max({qRed(pixel),qGreen(pixel),qBlue(pixel)}) < 100; }
 bool base(QRgb pixel) { return pixel == qRgb(244,246,239); }
+// DANGER51 日间图集中部为 RGBA(230,236,245,128)，与水色进行标准透明度合成。
+bool wreckFill(QRgb pixel)
+{
+    return std::abs(qRed(pixel)-173) <= 2 && std::abs(qGreen(pixel)-209) <= 2 &&
+           std::abs(qBlue(pixel)-242) <= 2;
+}
 
 // 独立计算归一化坐标，以三角形有向边判断测试点是否落入已经编译的水域。
 bool insideWater(const enc::qt::NativeObjects& mesh, enc::GeoPoint point)
@@ -118,6 +130,21 @@ private slots:
         QVERIFY(!insideWater(mesh,{.06,.02})); // 单元排除区。
         QVERIFY(!insideWater(mesh,{.09,.04})); // 海图面仍延伸到单元覆盖外。
         QVERIFY(!insideWater(mesh,{.07,.07})); // 凹面的缺口。
+        // WRECKS02 的 TX('Wk',...) 位于危险物右方且仅属于文字组 21。
+        enc::DepthDisplaySettings groups;
+        groups.textGroups = {21};
+        const auto withLabel = enc::qt::buildNativeObjects(cell,chart,373,352,groups);
+        groups.textGroups = {23};
+        const auto withoutLabel = enc::qt::buildNativeObjects(cell,chart,373,352,groups);
+        const auto rightEdge = [](const enc::qt::NativeObjects& objects) {
+            float right = 0;
+            for (const auto& vertex : objects.vertices)
+                right = std::max(right, vertex.dx);
+            return right;
+        };
+        QCOMPARE(withLabel.areaVertexCount, withoutLabel.areaVertexCount);
+        QCOMPARE(rightEdge(mesh), rightEdge(withLabel));
+        QVERIFY(rightEdge(withLabel) > rightEdge(withoutLabel) + 4);
     }
 
     void realChartAndCamera()
@@ -168,15 +195,23 @@ private slots:
             const auto px = QPointF(anchor)*dpr;
             const int margin = qCeil(8 * gl->logicalDpiX()/25.4 * dpr);
             const auto mark = QRect(px.toPoint()-QPoint(margin,margin),QSize(2*margin+1,2*margin+1)).intersected(plot);
-            const auto forward = compareMask(qt,native,mark,neighborhood,dark);
-            const auto reverse = compareMask(native,qt,mark,neighborhood,dark);
+            const auto forward = compareMask(qt,native,mark,neighborhood,dark,2);
+            const auto reverse = compareMask(native,qt,mark,neighborhood,dark,2);
             qInfo() << "water_px" << a.samples << "clear_px" << clear.samples
                     << "wreck_qt_gl_px" << forward.samples << reverse.samples
                     << "missing_qt_gl" << forward.missing << reverse.missing << "bounds" << reverse.bounds;
             QVERIFY(forward.samples > 20 && reverse.samples > 20);
             QCOMPARE(forward.missing, 0);
             QCOMPARE(reverse.missing, 0);
-            QVERIFY((reverse.bounds.center()-px.toPoint()).manhattanLength() <= 3*neighborhood);
+            // 源图的 pivot 为 (16,10)，左侧 (4..8,6..14) 平坦区应在锚点左方。
+            const double step = gl->logicalDpiX() / 96. * dpr;
+            const auto interior = QRectF(px + QPointF(-12,-4) * step,
+                                         QSizeF(5*step,9*step)).toAlignedRect().intersected(mark);
+            const auto qtFill = compareMask(qt,native,interior,neighborhood,wreckFill);
+            const auto glFill = compareMask(native,qt,interior,neighborhood,wreckFill);
+            QVERIFY(qtFill.samples > 8 && glFill.samples > 8);
+            QCOMPARE(qtFill.missing,0);
+            QCOMPARE(glFill.missing,0);
             if (initial)
                 originalMark = reverse.bounds.size();
             else {

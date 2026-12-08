@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -15,6 +16,14 @@ namespace enc::gl {
 // r/g/b/a 为 0 到 1 的非预乘颜色，三角形按传入顺序叠放。
 struct Vertex {
     float x, y, dx, dy, r, g, b, a;
+    // u 为负时使用纯色，否则对符号图集采样。v 从图集顶行向下增加。
+    float u = -1, v = -1;
+};
+
+// 按行紧密排列的非预乘 RGBA8 图集，空图集用于只有纯色三角形的场景。
+struct SymbolAtlas {
+    int width = 0, height = 0;
+    std::vector<std::uint8_t> rgba;
 };
 
 // 矩阵按 OpenGL 列主序排列，将场景局部坐标变为裁剪坐标。符号位移换算到 NDC，
@@ -41,7 +50,7 @@ public:
     // 在当前上下文编译程序；失败时返回诊断，随后可直接重试。
     bool initialize(const ResolveProc& resolve, bool openGLES, std::string& error);
     // 替换有序网格。可传空数组撤下图层，上传失败时继续使用上一批三角形。
-    bool upload(const std::vector<Vertex>& vertices, std::string& error);
+    bool upload(const std::vector<Vertex>& vertices, std::string& error, const SymbolAtlas& atlas = {});
     // 在已绑定的帧缓冲内绘制，叠加宿主已有裁剪；可按显示比例尺仅绘制前缀中的完整三角形。
     void draw(const Frame& frame, std::size_t vertexLimit = (std::numeric_limits<std::size_t>::max)()) const;
     // 原来的上下文仍为当前上下文时释放 GPU 对象。

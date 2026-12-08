@@ -17,11 +17,13 @@ void readLookups(QXmlStreamReader& xml, Tables& tables)
     static const QStringList priorities{"No data","Group 1","Area 1","Area 2","Point Symbol",
                                         "Line Symbol","Area Symbol","Routing","Hazards","Mariners"};
     static const QStringList categories{"Displaybase","Standard","Other","Mariners"};
+    std::array<QHash<int,QString>,5> owners;
     while (xml.readNextStartElement()) {
         if (xml.name() != QLatin1String("lookup")) { xml.skipCurrentElement(); continue; }
         const auto key = xml.attributes().value("name").toString();
         RuleEntry entry;
         entry.rule.rcid = xml.attributes().value("RCID").toInt();
+        entry.sequence = xml.attributes().value("id").toInt();
         int table = -1;
         while (xml.readNextStartElement()) {
             const QString field = xml.name().toString();
@@ -33,25 +35,32 @@ void readLookups(QXmlStreamReader& xml, Tables& tables)
                 entry.rule.category = category < 0 ? 2 : category;
             } else if (field == "instruction") entry.rule.instruction = value;
             else if (field == "attrib-code" && value.size() >= 6) {
-                entry.predicates.append(qMakePair(value.left(6).toStdString(), value.mid(6).trimmed()));
+                entry.predicates.append(qMakePair(value.left(6).toStdString(), value.mid(6)));
             }
         }
         if (table >= 0 && !key.isEmpty() && entry.rule.priority >= 0) {
-            auto& records = tables[std::size_t(table)][key];
-            // 同一表及对象类中重复发布的 RCID 替换原行，保留与其他匹配的相对顺序。
-            auto previous = std::find_if(records.begin(), records.end(), [&](const auto& record) {
-                return record.rule.rcid == entry.rule.rcid;
+            auto& groups = tables[std::size_t(table)];
+            auto& owner = owners[std::size_t(table)];
+            // BuildLookup 在整张表内以 RCID 替换，桌面扩展有跨对象类覆盖的实例。
+            const auto previous = owner.constFind(entry.rule.rcid);
+            if (previous != owner.cend()) {
+                auto bucket = groups.find(previous.value());
+                auto& old = bucket.value();
+                old.erase(std::find_if(old.begin(), old.end(), [&](const RuleEntry& r) {
+                    return r.rule.rcid == entry.rule.rcid;
+                }));
+                if (old.isEmpty()) groups.erase(bucket);
+            }
+            owner.insert(entry.rule.rcid, key);
+            auto& records = groups[key];
+            // wxSortedArray::Add 以 lower_bound 插入，相同属性数与 id 时后定义行在先。
+            auto position = std::lower_bound(records.begin(), records.end(), entry, [](const auto& a, const auto& b) {
+                if (a.predicates.size() != b.predicates.size()) return a.predicates.size() > b.predicates.size();
+                return a.sequence < b.sequence;
             });
-            if (previous == records.end()) records.append(std::move(entry));
-            else *previous = std::move(entry);
+            records.insert(position, std::move(entry));
         }
     }
-    // XML 追加的桌面扩展行不总排在较宽的条件前；5.14.2 按条件个数降序，同数保留原序。
-    for (auto& table : tables)
-        for (auto& records : table)
-            std::stable_sort(records.begin(),records.end(),[](const auto& left, const auto& right) {
-                return left.predicates.size()>right.predicates.size();
-            });
 }
 
 // 每个配色读取自己的令牌值与含 alpha 的图集。缺少任一配色时不发布部分库。
@@ -76,19 +85,24 @@ void readColors(QXmlStreamReader& xml, const QDir& directory, std::array<Palette
     }
 }
 
-// 保留查找表定义的顺序和列表值顺序。更多末尾枚举值不使已匹配的前缀失效。
+// OpenCPN 的 SENC 把列表与文本都作为字符串比较，编码整数已由 GDAL 转为十进制。
 bool matches(const FeatureInfo& feature, const QPair<std::string,QString>& predicate)
 {
-    const auto raw = feature.attribute(predicate.first);
     const auto& expected = predicate.second;
-    if (expected == "?") return raw.empty();
-    if (raw.empty()) return false;
-    if (expected.isEmpty()) return true;
+    // 5.14.2 的问号分支即使缺属性也不增加匹配数。保留这个版本的实际选择。
+    if (expected.startsWith('?')) return false;
+    const auto raw = feature.attribute(predicate.first);
+    if (!raw.data()) return false;
+    if (expected.isEmpty() || expected.startsWith(' ')) return true;
     const auto actual = QString::fromUtf8(raw.data(), static_cast<int>(raw.size()));
-    if (actual == expected || actual.startsWith(expected + ',')) return true;
-    bool numericActual = false, numericExpected = false;
-    const double a = actual.toDouble(&numericActual), b = expected.toDouble(&numericExpected);
-    return numericActual && numericExpected && a == b;
+    // 五张固定表中 BURDEP 是唯一带数值常量的浮点谓词，源程序将表值读作 float。
+    if (predicate.first == "BURDEP") {
+        bool number = false, constant = false;
+        const auto value = actual.toDouble(&number);
+        const auto reference = expected.toFloat(&constant);
+        return number && constant && value == reference;
+    }
+    return actual == expected;
 }
 
 // 既可将资源随应用放入 s57data，也可在启动时指定一份自己有权使用的桌面目录。
@@ -202,7 +216,8 @@ const LookupRule* LookupEngine::find(const FeatureInfo& feature, LookupTable tab
             return &entry.rule;
         }
     }
-    return defaultRule;
+    // FindBestLUP 的非严格模式在缺省行也不存在时保留该类的第一行。
+    return defaultRule ? defaultRule : &it.value().front().rule;
 }
 
 const LookupEngine& lookupEngine()

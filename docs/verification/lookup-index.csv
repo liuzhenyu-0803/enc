@@ -28,7 +28,6 @@ Lines,Line,unresolved,candidate,self,lookup,,,,,,unsampled,other-line,,21,CHNWIR
 Paper,Point,auxiliary-catalog,candidate,self,lookup,,,,,,unsampled,other-point,,89,$CSYMB $TEXTS,2881-2904 2906-2970
 Paper,Point,auxiliary-catalog,candidate,self,lookup,SY:DANGER53:missing,SY:DANGER53:missing,,,,unsampled,other-point,,1,$CSYMB,2905
 Paper,Point,fallback,candidate,self,lookup-fallback,,,,,,unsampled,other-point,,1,######,1712
-Paper,Point,geo-meta,candidate,other,lookup-paper-nav,,,,,,unsampled,other-point,,6,BOYLAT,3031-3034 3041-3042
 Paper,Point,geo-meta,candidate,self,depth-coast,,,,,,unsampled,other-point,,1,SOUNDG,2375
 Paper,Point,geo-meta,candidate,self,hazard,,,,,,unsampled,other-point,,9,OBSTRN UWTROC WRECKS,2307 2309 2311 2313 2315 2509 2529-2531
 Paper,Point,geo-meta,candidate,self,hazard,SY:FLTHAZ02:missing,,,,,unsampled,other-point,,5,OBSTRN,2306 2308 2310 2312 2314
@@ -40,16 +39,16 @@ Paper,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,structures,,16,BERTHS 
 Paper,Point,geo-meta,candidate,self,lookup,,,,parenthesis,,unsampled,other-point,,1,LNDARE,2207
 Paper,Point,geo-meta,candidate,self,lookup,SY:NEWOBJ01:missing,,,,,unsampled,other-point,,1,NEWOBJ,2305
 Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,,,unsampled,other-point,,100,BCNCAR BCNISD BCNLAT BCNSAW BCNSPP BOYCAR BOYINB BOYISD BOYLAT BOYSAW BOYSPP DAYMAR,1725-1730 1733-1738 1751-1752 1757-1759 1765-1770 1773 1776-1781 1804 1810-1811 1813-1818 1824 1854-1862 1865 1872-1880 1918-1926 1933-1934 1936-1939 1965 1985-1986 1988-1994 1996 2120 2142 2144-2148 2167-2172 2176-2177
-Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,,,unsampled,other-point,day-png-restored-dusk-night,2,BCNLAT,3028-3029
-Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,,,unsampled,other-point,three-png,321,BCNCAR BCNISD BCNLAT BCNSAW BCNSPP BOYCAR BOYINB BOYISD BOYLAT BOYSAW BOYSPP DAYMAR,1717-1724 1731-1732 1739-1750 1753-1756 1760-1764 1771-1772 1774-1775 1783-1784 1786-1803 1805-1809 1812 1819-1823 1826-1853 1863-1864 1866-1871 1881-1886 1888-1917 1927-1932 1935 1940-1964 1966-1984 1987 1995 2035-2039 2041-2047 2049-2055 2057 2059-2066 2068-2076 2078-2082 2084-2119 2121-2141 2143 2149-2166 2173-2175 2999-3003 3010-3011 3035-3036
+Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,,,unsampled,other-point,day-png-restored-dusk-night,4,BCNLAT BOYLAT,3028-3029 3033-3034
+Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,,,unsampled,other-point,three-png,325,BCNCAR BCNISD BCNLAT BCNSAW BCNSPP BOYCAR BOYINB BOYISD BOYLAT BOYSAW BOYSPP DAYMAR,1717-1724 1731-1732 1739-1750 1753-1756 1760-1764 1771-1772 1774-1775 1783-1784 1786-1803 1805-1809 1812 1819-1823 1826-1853 1863-1864 1866-1871 1881-1886 1888-1917 1927-1932 1935 1940-1964 1966-1984 1987 1995 2035-2039 2041-2047 2049-2055 2057 2059-2066 2068-2076 2078-2082 2084-2119 2121-2141 2143 2149-2166 2173-2175 2999-3003 3010-3011 3031-3032 3035-3036 3041-3042
 Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,parenthesis,,unsampled,other-point,three-png,6,DAYMAR,2040 2048 2058 2067 2077 2083
 Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,CATLAM,,,unsampled,other-point,,1,BCNSPP,1785
 Paper,Point,geo-meta,candidate,self,lookup-paper-nav,SY:BCNCON81:missing,SY:BCNCON81:missing,BOYSHP,,,unsampled,other-point,,1,BCNSPP,1782
 Paper,Point,geo-meta,candidate,self,lookup-paper-nav,SY:BOYSPH79:missing,,,,,unsampled,other-point,,1,BOYLAT,1887
 Paper,Point,geo-meta,candidate,self,lookup-paper-nav,SY:TOPSHP33:missing,,,,,unsampled,other-point,,1,DAYMAR,2056
-Paper,Point,geo-meta,candidate,self,nav,,,,,,unsampled,other-point,,82,LIGHTS TOPMAR,2200 2378-2452 3020-3021 3037 3044 3053-3054
+Paper,Point,geo-meta,candidate,self,nav,,,,,,unsampled,other-point,,82,LIGHTS TOPMAR,2378-2452 3020-3021 3037 3044 3049 3053-3054
 Paper,Point,geo-meta,duplicate-match,other,lookup-paper-nav,,,,,,not-selected,,,1,BOYLAT,3025
-Paper,Point,geo-meta,duplicate-match,other,nav,,,,,,not-selected,,,4,LIGHTS,3049-3052
+Paper,Point,geo-meta,duplicate-match,other,nav,,,,,,not-selected,,,4,LIGHTS,2200 3050-3052
 Paper,Point,geometry-review,candidate,self,lookup,,,,,,unsampled,other-point,,3,M_NPUB SLOTOP,2303 2371-2372
 Paper,Point,inland,candidate,self,outside-input,,,,,,unsampled,other-point,,245,achare achbrt bcnwtw berths boywtw bridge bunsta dismar hrbfac notmrk refdmp sistat sistaw termnl topmar trnbsn,2532-2533 2544-2545 2574-2602 2611-2619 2633-2638 2641-2649 2657-2763 2787 2789-2798 2801-2810 2817-2828 2832-2873 3018-3019 3022-3024 3030
 Paper,Point,inland,candidate,self,outside-input,,,CATDIS,,,unsampled,other-point,,1,dismar,2630
@@ -61,8 +60,7 @@ Paper,Point,inland,candidate,self,outside-input,SY:BOYLAT56:missing,SY:BOYLAT56:
 Paper,Point,mariner-overlay,candidate,self,outside-input,,,,,,unsampled,other-point,,34,cursor dnghlt events marfea marnot mnufea plnpos positn refpnt tidcur waypnt,2626 2639-2640 2650-2656 2765-2781 2788 2829-2831 2877-2879
 Paper,Point,mariner-overlay,candidate,self,outside-input,,,,,OWNSHP02,unsampled,other-point,,1,ownshp,2764
 Paper,Point,mariner-overlay,candidate,self,outside-input,,,,,VESSEL01,unsampled,other-point,,1,vessel,2876
-Paper,Point,unresolved,candidate,other,lookup,,,,,,unsampled,other-point,,2,boylat,3006 3038
-Paper,Point,unresolved,candidate,self,lookup,,,,,,unsampled,other-point,,136,ACHPNT ANNOTA BUIREL GENNAV MONUMT TOWERS _RDOCAL _bcngn _boygn _extgn _slgto _texto bcnlat boylat chkpnt cranes curent cursor slcons wtwgag,1715 1999 2294 2453-2468 2470-2478 2480-2496 2534-2543 2546-2573 2620-2625 2627 2782-2786 2799-2800 2880 2971-2979 2982-2986 2989 2992-2998 3004-3005 3007-3009 3012-3017 3026-3027 3039-3040 3043
+Paper,Point,unresolved,candidate,self,lookup,,,,,,unsampled,other-point,,138,ACHPNT ANNOTA BUIREL GENNAV MONUMT TOWERS _RDOCAL _bcngn _boygn _extgn _slgto _texto bcnlat boylat chkpnt cranes curent cursor slcons wtwgag,1715 1999 2294 2453-2468 2470-2478 2480-2496 2534-2543 2546-2573 2620-2625 2627 2782-2786 2799-2800 2880 2971-2979 2982-2986 2989 2992-2998 3004-3009 3012-3017 3026-3027 3038-3040 3043
 Paper,Point,unresolved,candidate,self,lookup,,,,,OBSTRN04,unsampled,other-point,,1,uwtroc,2874
 Paper,Point,unresolved,candidate,self,lookup,SY:BOYSPR02:missing,SY:BOYSPR02:missing,,,,unsampled,other-point,,1,_slgto,2981
 Paper,Point,unresolved,candidate,self,lookup,SY:BOYSPR03:missing,SY:BOYSPR03:missing,,,,unsampled,other-point,,1,_slgto,2980
@@ -71,8 +69,8 @@ Paper,Point,unresolved,candidate,self,lookup,SY:VEHTRF01:missing,SY:VEHTRF01:mis
 Paper,Point,unresolved,duplicate-match,other,lookup,,,,,,not-selected,,,1,TOWERS,2479
 Plain,Area,auxiliary-catalog,candidate,self,lookup,,,,,,unsampled,other-area,,28,$AREAS $TEXTS,313-340
 Plain,Area,fallback,candidate,self,lookup-fallback,,,,,,unsampled,other-area,,1,######,1
+Plain,Area,geo-meta,candidate,other,depth-coast,,,,,,sampled,depth-unknown,,1,DEPARE,40
 Plain,Area,geo-meta,candidate,self,depth-coast,,,,,,sampled,depth-fill,,1,DEPARE,41
-Plain,Area,geo-meta,candidate,self,depth-coast,,,,,,sampled,depth-unknown,,1,DEPARE,40
 Plain,Area,geo-meta,candidate,self,hazard,,,,,,partial,wreck-safety,,1,WRECKS,243
 Plain,Area,geo-meta,candidate,self,hazard,,,,,,sampled,wreck-remains,,2,WRECKS,241-242
 Plain,Area,geo-meta,candidate,self,hazard,,,,,,unsampled,other-area,,5,OBSTRN,121 123-124 126 128
@@ -134,8 +132,7 @@ Simplified,Point,geo-meta,candidate,self,nav,,,,,,sampled,lights,,1,LIGHTS,1132
 Simplified,Point,geo-meta,candidate,self,nav,,,,,,sampled,topmarks,,3,TOPMAR,1263 3055-3056
 Simplified,Point,geo-meta,candidate,self,nav,,,,,,unsampled,other-point,,103,BCNCAR BCNISD BCNLAT BCNSAW BCNSPP BOYCAR BOYINB BOYISD BOYLAT BOYSAW BOYSPP DAYMAR,966-1021 1023-1042 1045-1065 1105-1109 3057
 Simplified,Point,geometry-review,candidate,self,lookup,,,,,,unsampled,other-point,,3,M_NPUB SLOTOP,1188 1256-1257
-Simplified,Point,inland,candidate,self,outside-input,,,,,,sampled,topmarks,,2,notmrk,1488-1489
-Simplified,Point,inland,candidate,self,outside-input,,,,,,unsampled,other-point,,160,achare achbrt bcnwtw berths boywtw bridge bunsta dismar hrbfac notmrk rdocal refdmp sistat sistaw termnl trnbsn,1300-1301 1330-1331 1385-1386 1388-1393 1406-1410 1413-1421 1429-1487 1490-1529 1552-1553 1555-1564 1567-1576 1583-1594 1599
+Simplified,Point,inland,candidate,self,outside-input,,,,,,unsampled,other-point,,159,achare achbrt bcnwtw berths boywtw bridge bunsta dismar hrbfac notmrk rdocal refdmp sistat sistaw termnl trnbsn,1300-1301 1330-1331 1385-1386 1388-1393 1406-1410 1413-1421 1429-1487 1491-1529 1552-1553 1555-1564 1567-1576 1583-1594 1599
 Simplified,Point,inland,candidate,self,outside-input,,,,,TOPMARI1,unsampled,other-point,,1,topmar,1598
 Simplified,Point,inland,candidate,self,outside-input,,,CATDIS|hunits,,,unsampled,other-point,,4,dismar,1402-1405
 Simplified,Point,inland,candidate,self,outside-input,,,cathaf,,,unsampled,other-point,,6,termnl,1577-1582
@@ -147,6 +144,7 @@ Simplified,Point,inland,candidate,self,outside-input,SY:BOYLAT56:missing,SY:BOYL
 Simplified,Point,inland,candidate,self,outside-input,SY:boyspp50:missing,SY:boyspp50:missing,,,,unsampled,other-point,,2,boywtw,1384 1387
 Simplified,Point,inland,candidate,self,outside-input,SY:rdocal02:missing,,,,,unsampled,other-point,,3,rdocal,1548-1550
 Simplified,Point,inland,candidate,self,outside-input,SY:rdocal03:missing,,,,,unsampled,other-point,,1,rdocal,1551
+Simplified,Point,inland,replaced,other,outside-input,,,,,,not-selected,,,3,notmrk,1488-1490
 Simplified,Point,mariner-overlay,candidate,self,outside-input,,,,,,unsampled,other-point,,34,cursor dnghlt events marfea marnot mnufea plnpos positn refpnt tidcur waypnt,1400 1411-1412 1422-1428 1531-1547 1554 1595-1597 1603-1605
 Simplified,Point,mariner-overlay,candidate,self,outside-input,,,,,OWNSHP02,unsampled,other-point,,1,ownshp,1530
 Simplified,Point,mariner-overlay,candidate,self,outside-input,,,,,VESSEL01,unsampled,other-point,,1,vessel,1602
@@ -157,7 +155,8 @@ Simplified,Point,unresolved,candidate,self,lookup,SY:BOYSPR03:missing,SY:BOYSPR0
 Simplified,Point,unresolved,candidate,self,lookup,SY:VEHTRF01:missing,SY:VEHTRF01:missing,,,,unsampled,other-point,,1,vehtrf,1601
 Symbolized,Area,auxiliary-catalog,candidate,self,lookup,,,,,,unsampled,other-area,,28,$AREAS $TEXTS,660-687
 Symbolized,Area,fallback,candidate,self,lookup-fallback,,,,,,unsampled,other-area,,1,######,341
-Symbolized,Area,geo-meta,candidate,self,depth-coast,,,,,,unsampled,other-area,,2,DEPARE,380-381
+Symbolized,Area,geo-meta,candidate,other,depth-coast,,,,,,unsampled,other-area,,1,DEPARE,380
+Symbolized,Area,geo-meta,candidate,self,depth-coast,,,,,,unsampled,other-area,,1,DEPARE,381
 Symbolized,Area,geo-meta,candidate,self,hazard,,,,,,unsampled,other-area,,8,OBSTRN WRECKS,463 465-466 468 470 582-584
 Symbolized,Area,geo-meta,candidate,self,hazard,SY:FLTHAZ02:missing,,,,,unsampled,other-area,,3,OBSTRN,464 467 469
 Symbolized,Area,geo-meta,candidate,self,land-and-label,,,,,,unsampled,other-area,,1,LNDARE,3048

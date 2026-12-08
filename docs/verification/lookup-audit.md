@@ -6,20 +6,22 @@
 
 | 表 | 源记录 | 可参与匹配的候选 |
 | --- | ---: | ---: |
-| 简化点 Simplified | 756 | 756 |
+| 简化点 Simplified | 756 | 753 |
 | 纸图点 Paper | 1335 | 1329 |
 | 线 Lines | 275 | 275 |
 | 普通面界 Plain | 342 | 338 |
 | 符号化面界 Symbolized | 349 | 345 |
-| 合计 | 3057 | 3043 |
+| 合计 | 3057 | 3040 |
 
-源序号从 1 开始。4 条早先的 ACHARE、LNDARE 记录被同表同类同 RCID 的末次定义替换，另有 10 条记录与先选的一行具有完全相同的属性条件。源行、替换关系和候选数均可重建。例子包括 Plain/ACHARE 第 3 行被第 3045 行替换，Plain/LNDARE 第 85 行被第 3047 行替换。显示库 RCID 与原海图中的要素 RCID 独立编号。
+源序号从 1 开始。7 条记录被同表同 RCID 的末次定义替换，其中 4 条为同类 ACHARE、LNDARE，3 条为简化表中跨类替换的 notmrk（1488–1490 行），另有 10 条记录与先选的一行具有完全相同的属性条件。源行、替换关系和候选数均可重建。例子包括 Plain/ACHARE 第 3 行被第 3045 行替换，Plain/LNDARE 第 85 行被第 3047 行替换。显示库 RCID 与原海图中的要素 RCID 独立编号。
 
-每条有效定义都有一组独立构造的输入，包含对象类、表、已知值、属性存在或缺失等条件。按谓词数优先、并以源顺序解同分，计算预期 RCID。候选中 3035 条可在这一组属性下选中自己，另 8 条在该输入下选中其他匹配记录。精确的替换目标见 `selected_row`，本次输入实际可期望的行见 `witness_row`。同一条件行能否经别的合法真实编码选中，仍需结合 ENC 编码约束检查。[上游查找表排序](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52plib.cpp#L220) · [独立生成输入](../../tools/lookup_witnesses.py)
+每条有效定义都有一组独立构造的输入，包含对象类、表、已知值、属性存在或缺失等条件。按谓词数降序、XML id 升序排序，两者并列时取后插入的行。3040 条候选中，3038 条在构造的属性下命中本行。另两条是包含 `DRVAL1?` 和 `DRVAL2?` 的 DEPARE，固定版程序对问号不加匹配分，所以第 40、380 行的见证分别选中缺省行 41、381。通用选行与专用水深着色路径的实图结果分别记录。精确的替换目标见 `selected_row`，本次输入实际可期望的行见 `witness_row`。同一条件行能否经别的合法真实编码选中，仍需结合 ENC 编码约束检查。[上游查找表排序](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52plib.cpp#L220) · [独立生成输入](../../tools/lookup_witnesses.py)
 
 ## 范围和调用路径
 
-3043 条候选中，1764 条的类、几何匹配 GDAL 编号小于 1000 的地理或元对象，10 条类名匹配而几何待确认，5 条为各表的未知对象回退。另有内河 631 条、航海员叠加 90 条、制图辅助等字典类 283 条和无法从同版字典确定来源的 260 条。正式适用范围以海上 ENC 产品规范及目标显示库为准。[固定版 GDAL 字典](https://github.com/OSGeo/gdal/blob/v3.12.3/ogr/ogrsf_frmts/s57/data/s57objectclasses.csv)
+任务 15 将固定标签的 `FindBestLUP`、排序函数及 RCID 替换循环独立编译运行。测试外壳适配 wx 容器和属性表示，从同一份显示表构造上游和 SDK 的输入。3,050 组有效源定义、3,312 组列表增尾、倒序或缺字段变体和 15 个单独控制用例，共 6,377 次查询，选中的 RCID 逐次相同。五张表分别覆盖普通面 532、符号化面 547、线 313、简化点 1,428、纸图点 3,557 次。未知类别按关闭 SDK 扩展回退的入口比较。此处核对选行，条件指令及成像另按对象验证。[上游原函数](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib/src/s52plib.cpp#L811) · [可重复执行的 SDK 批量校验](../../tools/audit_lookups.py)
+
+3040 条候选中，1764 条的类、几何匹配 GDAL 编号小于 1000 的地理或元对象，10 条类名匹配而几何待确认，5 条为各表的未知对象回退。另有内河 628 条、航海员叠加 90 条、制图辅助等字典类 283 条和无法从同版字典确定来源的 260 条。正式适用范围以海上 ENC 产品规范及目标显示库为准。[固定版 GDAL 字典](https://github.com/OSGeo/gdal/blob/v3.12.3/ogr/ogrsf_frmts/s57/data/s57objectclasses.csv)
 
 索引的 `route` 区分通用要素、纸图航标、原生水深与岸线、危险物、原生航标、陆地底图与名称、未知对象回退和其他输入。它表示实际派发位置。每行的属性、类别、优先级、操作类型、CS 名称和源资源问题均可按行展开。[SDK 读取入口](../../sdk/src/day_chart.cpp) · [查找表编译](../../sdk/qt/chart_lookup_items.cpp) · [显示及点选次序](../../sdk/qt/feature_query.cpp)
 
@@ -49,7 +51,7 @@
 | 疏浚区、未测水域、海藻和海床 | AA5DBASE、AA5OTHER 及港图更新链的水深、边界、安全线、海藻点和面。[海床控制点](seabed.md) |
 | 地标、陆地点线、桥梁、航行区域 | 原图名称、显著性、方向、填充、边界、敏感区标记、叠画和实际命中。文字组 29 的保护区正例使用构造属性。[两组重放](traffic-land.md) |
 
-索引中 `sampled` 的 34 条有独立场景预期，`partial` 的 14 条已有部分绘制或条件断言。其余 2995 条候选中，另有 360 条得到下面的位图级证据。该项只验证直接 SY 的符号墨迹、配色、尺寸和定位。目标版本 IHO Annex A 4.0(.4) 完整资料、配套 Chart 1 和对应的逐分支对照仍是正式覆盖结论的依据。[版本和获取条件](s52-sources.md)
+索引中 `sampled` 的 32 条有独立场景预期，`partial` 的 14 条已有部分绘制或条件断言。2994 条尚未登记独立场景预期。另有 366 条候选得到下面的位图级证据。该项只验证直接 SY 的符号墨迹、配色、尺寸和定位。目标版本 IHO Annex A 4.0(.4) 完整资料、配套 Chart 1 和对应的逐分支对照仍是正式覆盖结论的依据。[版本和获取条件](s52-sources.md)
 
 ### 位图与定位的独立像素核查
 
@@ -59,7 +61,7 @@
 
 2688 帧直接对照原 PNG。另外 12 帧来自三种符号的黄昏、夜间空切片。BCNSTK82、BCNSTK83 和 TOPSHPD5 的日间切片提供完整逐像素 alpha，色块通过两套色表中的 CHBLK、CHRED、CHGRN、CHWHT 原色值独立复原，核对各配色在两种方向上都有预期墨迹。
 
-给海上对象关联证据时，要求几何与对象字典相符、谓词可编码、见证实际命中本行、派发至通用绘图并直接引用该符号。结果为 **360 条纸图点规则，281 个不同位图**，其中 358 条标记为 `three-png`，2 条 BCNLAT 标记为 `day-png-restored-dusk-night`。简化点在此筛选范围内使用矢量或专用路径。被替换的行、别名、借用的图形和构造新图形的实现均单列。本次不以单个 SY 的比较扩大文字、条件、图层顺序及整行的证据。用 `--all` 查看每条记录对应的 `atlas_symbols`。
+给海上对象关联证据时，要求几何与对象字典相符、谓词可编码、见证实际命中本行、派发至通用绘图并直接引用该符号。结果为 **366 条纸图点规则，283 个不同位图**，其中 362 条标记为 `three-png`，各 2 条 BCNLAT、BOYLAT 标记为 `day-png-restored-dusk-night`。简化点在此筛选范围内使用矢量或专用路径。被替换的行、别名、借用的图形和构造新图形的实现均单列。本次不以单个 SY 的比较扩大文字、条件、图层顺序及整行的证据。用 `--all` 查看每条记录对应的 `atlas_symbols`。
 
 ## 复跑
 
@@ -73,9 +75,9 @@ python tools/audit_lookups.py $symbols $classes --object FAIRWY
 python tools/audit_lookups.py $symbols $classes --row 3045
 ```
 
-2026-12-05 使用 Release 版 `lookup_probe` 调用实际 SDK，3053 组输入全部返回独立计算的预期 RCID，包括 10 条重复条件的输入。4 条被替换的旧行保留替换关系。探针需要 Qt 与 GDAL 的运行时目录在 PATH 中。加 `--all` 展开全部原始行，加 `--update-index` 重建仓库索引。
+Release 版 `lookup_probe` 为 3050 条有效定义逐一比较 SDK 与独立预期的 RCID，包含 10 条谓词重复的记录。7 条已替换记录保留来源和替换目标。探针需要 Qt 与 GDAL 的运行时目录在 PATH 中。加 `--all` 展开全部原始行，加 `--update-index` 重建仓库索引。
 
 ```powershell
 $env:PATH = 'D:\Qt\5.15.2\msvc2019_64\bin;D:\OSGeo4W\bin;' + $env:PATH
-python tools/audit_lookups.py $symbols $classes --check-runtime .\build\task08final\Release\lookup_probe.exe
+python tools/audit_lookups.py $symbols $classes --check-runtime .\build\task14\Release\lookup_probe.exe
 ```

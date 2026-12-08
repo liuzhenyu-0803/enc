@@ -144,3 +144,10 @@
 - 状态：已完成
 - 交付：实现宿主驱动的 C++ 原生绘制接口。Qt Demo 提供原生和 Qt 两种显示方式，复用源图规则、参考 OpenCPN 绘制顺序，并采用其随附的 libtess2 剖分几何。
 - 验收：同一港图的水深区和 3.1 米沉船通过桌面 GL 与 ES 实窗对照，检查覆盖裁剪、沉船随相机移动、屏幕尺寸、点选和按比例尺隐藏。独立帧缓冲验证透明合成、宿主状态恢复与上下文重建。38 个回归套件通过。[验收记录](../verification/native-gl-overlay.md)
+
+## 15 对齐 OpenCPN 五表选行和普通有标深点状沉船
+
+- 类型：任务
+- 状态：已完成
+- 交付：以 OpenCPN 5.14.2 为首版适用要素的绘制对照，复用同版图集、定位点和米制标深规则。普通点状沉船按 WRECKS02 选择 DANGER51/52、Wk 与净空标记。Qt 和原生 GL 均使用这一结果。五表按上游的同表 RCID 替换、排序、属性比较和缺省行规则匹配。
+- 验收：用上游原函数和 SDK 对照 6,377 组选行输入，RCID 全部相同。用 US5BALBA #352 和 AA5DBASE #113 核对实际图块、标深、文字开关、点选和比例尺。保留了同一沉船的上游软件、上游 OpenGL 与 SDK 局部画面。Windows x64 Release 38 个套件通过，另以 ANGLE OpenGL ES 3.0 复验原生图层及场景。[五表选行](../verification/lookup-audit.md) · [实图与差异](../verification/wrecks.md) · [GPU 复验](../verification/native-gl-overlay.md)

@@ -16,6 +16,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <new>
+#include <string_view>
 #include <type_traits>
 
 namespace enc::gl {
@@ -30,10 +32,25 @@ struct Gl {
     F(GenVertexArrays) F(DeleteVertexArrays) F(BindVertexArray) F(GenBuffers) F(DeleteBuffers) \
     F(BindBuffer) F(BufferData) F(GetBufferParameteriv) F(VertexAttribPointer) F(EnableVertexAttribArray) \
     F(GetIntegerv) F(GetBooleanv) F(IsEnabled) F(Enable) F(Disable) F(Scissor) F(ColorMask) \
-    F(BlendEquationSeparate) F(BlendFuncSeparate) F(UniformMatrix4fv) F(Uniform2fv) F(DrawArrays)
+    F(BlendEquationSeparate) F(BlendFuncSeparate) F(UniformMatrix4fv) F(Uniform2fv) F(DrawArrays) \
+    F(ActiveTexture) F(GenTextures) F(DeleteTextures) F(BindTexture) F(TexParameteri) F(TexImage2D) \
+    F(PixelStorei)
 #define ENC_DECLARE(name) decltype(&::gl##name) name = nullptr;
     ENC_GL_FUNCTIONS(ENC_DECLARE)
 #undef ENC_DECLARE
+
+    decltype(&::glBindSampler) BindSampler = nullptr;
+    decltype(&::glGenFramebuffers) GenFramebuffers = nullptr;
+    decltype(&::glDeleteFramebuffers) DeleteFramebuffers = nullptr;
+    decltype(&::glBindFramebuffer) BindFramebuffer = nullptr;
+    decltype(&::glFramebufferTexture2D) FramebufferTexture2D = nullptr;
+    decltype(&::glCheckFramebufferStatus) CheckFramebufferStatus = nullptr;
+#if defined(_WIN32)
+    using TextureLevelQuery = void (__stdcall *)(GLenum, GLint, GLenum, GLint*);
+#else
+    using TextureLevelQuery = void (*)(GLenum, GLint, GLenum, GLint*);
+#endif
+    TextureLevelQuery GetTexLevelParameteriv = nullptr;
 
     // 指出缺少的具体入口，便于宿主区别上下文能力与着色器错误。
     bool load(const ResolveProc& resolve, std::string& error)
@@ -48,11 +65,40 @@ struct Gl {
 #undef ENC_GL_FUNCTIONS
 };
 
+// 桌面 3.3 之前采样器对象是可选扩展，只有实际支持时才保存/解绑宿主采样器。
+bool samplerObjects(const Gl& gl, const ResolveProc& resolve, bool es, std::string_view version)
+{
+    if (es || version[0] > '3' || (version[0] == '3' && version.size() > 2 && version[2] >= '3'))
+        return true;
+    constexpr std::string_view name = "GL_ARB_sampler_objects";
+    if (version[0] == '3') {
+        auto getStringi = reinterpret_cast<decltype(&::glGetStringi)>(resolve("glGetStringi"));
+        GLint count = 0;
+        gl.GetIntegerv(GL_NUM_EXTENSIONS, &count);
+        for (GLint i = 0; getStringi && i < count; ++i) {
+            const auto* ext = reinterpret_cast<const char*>(getStringi(GL_EXTENSIONS, i));
+            if (ext && name == ext) return true;
+        }
+        return false;
+    }
+    const auto* extensions = reinterpret_cast<const char*>(gl.GetString(GL_EXTENSIONS));
+    std::string_view list = extensions ? extensions : "";
+    while (!list.empty()) {
+        const auto space = list.find(' ');
+        if (list.substr(0, space) == name) return true;
+        if (space == list.npos) break;
+        list.remove_prefix(space + 1);
+    }
+    return false;
+}
+
 constexpr char vertexBody[] = R"(
 ENC_IN vec2 aWorld;
 ENC_IN vec2 aOffset;
 ENC_IN vec4 aColor;
+ENC_IN vec2 aUv;
 ENC_OUT vec4 vColor;
+ENC_OUT vec2 vUv;
 uniform mat4 uLocalToClip;
 uniform vec2 uSymbolToClip;
 void main() {
@@ -60,13 +106,19 @@ void main() {
     clip.xy += aOffset * uSymbolToClip * clip.w;
     gl_Position = clip;
     vColor = aColor;
+    vUv = aUv;
 }
 )";
 
 constexpr char fragmentBody[] = R"(
 ENC_IN vec4 vColor;
+ENC_IN vec2 vUv;
+uniform sampler2D uAtlas;
 void main() {
-    ENC_COLOR = vec4(vColor.rgb * vColor.a, vColor.a);
+    vec4 color = vec4(vColor.rgb * vColor.a, vColor.a);
+    if (vUv.x >= 0.0)
+        color *= ENC_SAMPLE(uAtlas, vUv);
+    ENC_COLOR = color;
 }
 )";
 
@@ -79,8 +131,8 @@ GLuint compileShader(const Gl& gl, GLenum type, const char* version, bool legacy
         syntax = legacy ? "#define ENC_IN attribute\n#define ENC_OUT varying\n" :
                           "#define ENC_IN in\n#define ENC_OUT out\n";
     else
-        syntax = legacy ? "#define ENC_IN varying\n#define ENC_COLOR gl_FragColor\n" :
-                          "#define ENC_IN in\nout vec4 encColor;\n#define ENC_COLOR encColor\n";
+        syntax = legacy ? "#define ENC_IN varying\n#define ENC_COLOR gl_FragColor\n#define ENC_SAMPLE texture2D\n" :
+                          "#define ENC_IN in\nout vec4 encColor;\n#define ENC_COLOR encColor\n#define ENC_SAMPLE texture\n";
     const char* source[] = {version, syntax, vertex ? vertexBody : fragmentBody};
     const GLuint shader = gl.CreateShader(type);
     if (!shader) {
@@ -118,6 +170,7 @@ GLuint createProgram(const Gl& gl, const char* version, bool legacy, std::string
         gl.BindAttribLocation(program, 0, "aWorld");
         gl.BindAttribLocation(program, 1, "aOffset");
         gl.BindAttribLocation(program, 2, "aColor");
+        gl.BindAttribLocation(program, 3, "aUv");
         gl.LinkProgram(program);
     }
     gl.DeleteShader(vertex);
@@ -153,6 +206,7 @@ std::array<int, 4> clipRect(std::array<int, 4> area, const GLint* host)
 // 暂存图层会修改的渲染状态。私有 VAO 隔离属性指针、使能位和索引缓冲。
 struct DrawState {
     GLint program = 0, vao = 0, blend[6]{}, scissor[4]{};
+    GLint activeTexture = 0, texture = 0, sampler = 0;
     GLboolean colorMask[4]{}, enabled[8]{};
     static constexpr GLenum flags[] = {GL_BLEND, GL_SCISSOR_TEST, GL_DEPTH_TEST, GL_STENCIL_TEST,
         GL_CULL_FACE, GL_SAMPLE_ALPHA_TO_COVERAGE, GL_SAMPLE_COVERAGE, GL_RASTERIZER_DISCARD};
@@ -174,8 +228,16 @@ struct DrawState {
     }
 
     // 打开颜色合成和剪裁，关掉会依赖上一图层配置的深度、模板、面剔除与采样掩膜。
-    void apply(const Gl& gl, const std::array<int, 4>& clip) const
+    void apply(const Gl& gl, const std::array<int, 4>& clip, GLuint atlas)
     {
+        gl.GetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
+        gl.ActiveTexture(GL_TEXTURE0);
+        gl.GetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+        if (gl.BindSampler) {
+            gl.GetIntegerv(GL_SAMPLER_BINDING, &sampler);
+            gl.BindSampler(0, 0);
+        }
+        gl.BindTexture(GL_TEXTURE_2D, atlas);
         for (int i = 0; i < flagCount; ++i) {
             const bool desired = i < 2;
             if (desired != bool(enabled[i]))
@@ -187,9 +249,12 @@ struct DrawState {
         gl.BlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     }
 
-    // 不触及宿主 FBO、视口、纹理与深度/模板写掩码。
+    // 还原图集占用的零号纹理单元、采样器以及宿主原活动单元。
     void restore(const Gl& gl) const
     {
+        gl.BindTexture(GL_TEXTURE_2D, texture);
+        if (gl.BindSampler) gl.BindSampler(0, sampler);
+        gl.ActiveTexture(activeTexture);
         gl.UseProgram(program);
         gl.BindVertexArray(vao);
         gl.Scissor(scissor[0], scissor[1], scissor[2], scissor[3]);
@@ -202,12 +267,79 @@ struct DrawState {
         }
     }
 };
+
+// 校验已分配的图像，避免消费宿主已有的 GL 错误。ES 3.0 通过临时颜色附件检查。
+bool hasImageStorage(const Gl& gl, GLuint texture, GLint expectedWidth)
+{
+    if (gl.GetTexLevelParameteriv) {
+        GLint width = 0;
+        constexpr GLenum textureWidth = 0x1000; // GL_TEXTURE_WIDTH 由桌面 GL 提供。
+        gl.GetTexLevelParameteriv(GL_TEXTURE_2D, 0, textureWidth, &width);
+        return width == expectedWidth;
+    }
+    GLint saved = 0;
+    GLuint test = 0;
+    gl.GetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &saved);
+    gl.GenFramebuffers(1, &test);
+    if (!test) return false;
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, test);
+    gl.FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    const bool ok = gl.CheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, saved);
+    gl.DeleteFramebuffers(1, &test);
+    return ok;
+}
+
+// 新图集单独创建，原先展示的网格及纹理到上传全部成功后才替换。
+GLuint uploadAtlas(const Gl& gl, const SymbolAtlas& atlas)
+{
+    // 先预乘、再线性过滤；透明像素中残留的 RGB 不能给相邻的笔画染色。
+    std::vector<std::uint8_t> premultiplied;
+    try {
+        premultiplied = atlas.rgba;
+    } catch (const std::bad_alloc&) {
+        return 0;
+    }
+    for (std::size_t i = 0; i < premultiplied.size(); i += 4) {
+        const auto alpha = premultiplied[i + 3];
+        for (std::size_t channel = i; channel < i + 3; ++channel)
+            premultiplied[channel] = static_cast<std::uint8_t>((premultiplied[channel] * alpha + 127) / 255);
+    }
+    GLuint texture = 0;
+    gl.GenTextures(1, &texture);
+    if (!texture) return 0;
+    GLint previous = 0, pbo = 0, unpack[4]{};
+    constexpr GLenum fields[] = {GL_UNPACK_ALIGNMENT, GL_UNPACK_ROW_LENGTH, GL_UNPACK_SKIP_ROWS, GL_UNPACK_SKIP_PIXELS};
+    gl.GetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
+    gl.GetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &pbo);
+    for (int i = 0; i < 4; ++i) {
+        gl.GetIntegerv(fields[i], &unpack[i]);
+        gl.PixelStorei(fields[i], i == 0 ? 1 : 0);
+    }
+    gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    gl.BindTexture(GL_TEXTURE_2D, texture);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, atlas.width, atlas.height, 0,
+                  GL_RGBA, GL_UNSIGNED_BYTE, premultiplied.data());
+    const bool ok = hasImageStorage(gl, texture, atlas.width);
+    gl.BindTexture(GL_TEXTURE_2D, previous);
+    gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, pbo);
+    for (int i = 0; i < 4; ++i) gl.PixelStorei(fields[i], unpack[i]);
+    if (!ok) {
+        gl.DeleteTextures(1, &texture);
+        return 0;
+    }
+    return texture;
+}
 } // namespace
 
 // 这些名称只属于创建它们的 GL 上下文，不能跨上下文执行删除。
 struct OverlayRenderer::Impl {
     Gl gl;
-    GLuint program = 0, vao = 0, buffer = 0;
+    GLuint program = 0, vao = 0, buffer = 0, texture = 0;
     GLint matrix = -1, symbolScale = -1;
     GLsizei count = 0;
     bool legacy = false;
@@ -217,6 +349,7 @@ struct OverlayRenderer::Impl {
     {
         if (vao) gl.DeleteVertexArrays(1, &vao);
         if (buffer) gl.DeleteBuffers(1, &buffer);
+        if (texture) gl.DeleteTextures(1, &texture);
     }
 };
 
@@ -242,6 +375,30 @@ bool OverlayRenderer::initialize(const ResolveProc& resolve, bool openGLES, std:
         return false;
     }
     state->legacy = !openGLES && version[0] == '2';
+    if (samplerObjects(gl, resolve, openGLES, version)) {
+        gl.BindSampler = reinterpret_cast<decltype(gl.BindSampler)>(resolve("glBindSampler"));
+        if (!gl.BindSampler) {
+            error = "Missing GL function: glBindSampler";
+            return false;
+        }
+    }
+    if (openGLES) {
+#define ENC_FRAMEBUFFER_PROC(name) \
+        gl.name = reinterpret_cast<decltype(gl.name)>(resolve("gl" #name)); \
+        if (!gl.name) { error = "Missing GL function: gl" #name; return false; }
+        ENC_FRAMEBUFFER_PROC(GenFramebuffers)
+        ENC_FRAMEBUFFER_PROC(DeleteFramebuffers)
+        ENC_FRAMEBUFFER_PROC(BindFramebuffer)
+        ENC_FRAMEBUFFER_PROC(FramebufferTexture2D)
+        ENC_FRAMEBUFFER_PROC(CheckFramebufferStatus)
+#undef ENC_FRAMEBUFFER_PROC
+    } else {
+        gl.GetTexLevelParameteriv = reinterpret_cast<Gl::TextureLevelQuery>(resolve("glGetTexLevelParameteriv"));
+        if (!gl.GetTexLevelParameteriv) {
+            error = "Missing GL function: glGetTexLevelParameteriv";
+            return false;
+        }
+    }
     const char* shaderVersion = "#version 300 es\nprecision highp float;\n";
     if (!openGLES) {
         shaderVersion = "#version 150\n";
@@ -264,7 +421,7 @@ bool OverlayRenderer::initialize(const ResolveProc& resolve, bool openGLES, std:
     return true;
 }
 
-bool OverlayRenderer::upload(const std::vector<Vertex>& vertices, std::string& error)
+bool OverlayRenderer::upload(const std::vector<Vertex>& vertices, std::string& error, const SymbolAtlas& atlas)
 {
     error.clear();
     if (!impl_) {
@@ -276,13 +433,26 @@ bool OverlayRenderer::upload(const std::vector<Vertex>& vertices, std::string& e
         return false;
     }
     auto& s = *impl_;
+    const auto& gl = s.gl;
+    const bool hasAtlas = atlas.width != 0 || atlas.height != 0 || !atlas.rgba.empty();
+    if (hasAtlas) {
+        GLint maxDimension = 0;
+        gl.GetIntegerv(GL_MAX_TEXTURE_SIZE, &maxDimension);
+        if (atlas.width <= 0 || atlas.height <= 0 || atlas.width > maxDimension || atlas.height > maxDimension ||
+            std::uint64_t(atlas.width) * atlas.height * 4 != atlas.rgba.size()) {
+            error = "Invalid chart symbol atlas dimensions or RGBA size";
+            return false;
+        }
+    } else if (std::any_of(vertices.begin(), vertices.end(), [](const Vertex& v) { return v.u >= 0; })) {
+        error = "Chart texture coordinates require a symbol atlas";
+        return false;
+    }
     if (vertices.empty()) {
         s.freeMesh();
-        s.vao = s.buffer = 0;
+        s.vao = s.buffer = s.texture = 0;
         s.count = 0;
         return true;
     }
-    const auto& gl = s.gl;
     GLint oldBuffer = 0, oldVao = 0;
     gl.GetIntegerv(GL_ARRAY_BUFFER_BINDING, &oldBuffer);
     gl.GetIntegerv(GL_VERTEX_ARRAY_BINDING, &oldVao);
@@ -300,20 +470,23 @@ bool OverlayRenderer::upload(const std::vector<Vertex>& vertices, std::string& e
         gl.VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
         gl.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, dx)));
         gl.VertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, r)));
-        for (GLuint i = 0; i < 3; ++i)
+        gl.VertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, u)));
+        for (GLuint i = 0; i < 4; ++i)
             gl.EnableVertexAttribArray(i);
         gl.BindVertexArray(oldVao);
         gl.BindBuffer(GL_ARRAY_BUFFER, oldBuffer);
     }
-    if (size != bytes) {
+    const auto texture = size == bytes && hasAtlas ? uploadAtlas(gl, atlas) : 0;
+    if (size != bytes || (hasAtlas && !texture)) {
         gl.DeleteVertexArrays(1, &vao);
         gl.DeleteBuffers(1, &buffer);
-        error = "Could not allocate chart triangle buffer";
+        error = size != bytes ? "Could not allocate chart triangle buffer" : "Could not allocate chart symbol atlas";
         return false;
     }
     s.freeMesh();
     s.vao = vao;
     s.buffer = buffer;
+    s.texture = texture;
     s.count = static_cast<GLsizei>(vertices.size());
     return true;
 }
@@ -328,11 +501,11 @@ void OverlayRenderer::draw(const Frame& frame, std::size_t vertexLimit) const
     if (!count)
         return;
     const auto& gl = s.gl;
-    const DrawState saved(gl, s.legacy);
+    DrawState saved(gl, s.legacy);
     const auto clip = saved.enabled[1] ? clipRect(frame.scissor, saved.scissor) : frame.scissor;
     if (!clip[2] || !clip[3])
         return;
-    saved.apply(gl, clip);
+    saved.apply(gl, clip, s.texture);
     gl.UseProgram(s.program);
     gl.UniformMatrix4fv(s.matrix, 1, GL_FALSE, frame.localToClip.data());
     gl.Uniform2fv(s.symbolScale, 1, frame.symbolToClip.data());

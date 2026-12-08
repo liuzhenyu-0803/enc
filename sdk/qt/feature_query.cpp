@@ -15,6 +15,25 @@
 namespace enc::qt {
 namespace {
 
+// 空心沉船仍可在地理锚点选中，前提是有非透明图集像素落在实际海图覆盖内。
+bool bitmapInClip(const HazardBitmap& mark, QPointF anchor, double dpi, const QPainterPath& clip)
+{
+    QTransform toScreen;
+    toScreen.translate(anchor.x(), anchor.y());
+    toScreen.scale(dpi / 96., dpi / 96.);
+    toScreen.translate(mark.bounds96.x(), mark.bounds96.y());
+    const auto local = toScreen.inverted().map(clip);
+    if (local.contains(QRectF(mark.image.rect()))) return true;
+    const auto pixels = local.boundingRect().toAlignedRect().intersected(mark.image.rect());
+    for (int y = pixels.top(); y <= pixels.bottom(); ++y) {
+        for (int x = pixels.left(); x <= pixels.right(); ++x) {
+            if (qAlpha(mark.image.pixel(x, y)) && local.intersects(QRectF(x, y, 1, 1)))
+                return true;
+        }
+    }
+    return false;
+}
+
 // 顶标或灯光可能偏离所属的海图位置。点击锚点仍可选择任何实际伸入可见覆盖的部分。
 bool hasVisibleSymbol(const NavSymbol& symbol, const QPointF& anchor, double dpi,
                       const QPainterPath& visibleScreen, const std::set<int>* groups = nullptr)
@@ -159,7 +178,13 @@ std::vector<DayPortrayal::Candidate> DayPortrayal::visibleItems(const QRectF& ta
     }), candidates.end());
     // 孤立危险的比例尺豁免取决于航海员当前设置，先按视口查询，再用实际样式筛选。
     const auto firstHazard = candidates.size();
-    query(hazardRoot_, hazardMarginMm * dpi / 25.4 + 1.0, 0);
+    double hazardReach = hazardMarginMm * dpi / 25.4;
+    if (hazardRoot_ && (settings.textGroups.count(-1) || settings.textGroups.count(21))) {
+        const auto box = wreckLabelSymbol().bounds;
+        hazardReach = std::max(hazardReach, dpi / 96. * std::max({std::abs(box.left()), std::abs(box.right()),
+                                                                  std::abs(box.top()), std::abs(box.bottom())}));
+    }
+    query(hazardRoot_, hazardReach + 1.0, 0);
     candidates.erase(std::remove_if(candidates.begin() + firstHazard, candidates.end(), [&](const Candidate& entry) {
         const auto& item = items_[entry.first];
         if (settings.displayCategory < 2 && !hazardStyle(hazards_[item.symbolIndex].rules, settings).displayBase)
@@ -252,8 +277,11 @@ std::vector<FeatureHit> DayPortrayal::hitTest(const QPointF& screen, const QTran
                 const auto offsetFromAnchor = screen - anchor;
                 if (QPointF::dotProduct(offsetFromAnchor, offsetFromAnchor) <= radius * radius) {
                     const auto style = hazardStyle(hazard.rules, settings);
-                    matched = style.glyph != HazardGlyph::None &&
-                              hasVisibleSymbol(hazardSymbol(style.glyph), anchor, dpi, visibleScreen);
+                    if (const auto* bitmap = hazardBitmap(style.glyph, ColorScheme::Day))
+                        matched = bitmapInClip(*bitmap, anchor, dpi, visibleScreen);
+                    else
+                        matched = style.glyph != HazardGlyph::None &&
+                                  hasVisibleSymbol(hazardSymbol(style.glyph), anchor, dpi, visibleScreen);
                 }
             }
             // 重放同一绘制命令到点击小窗，得到虚线间隙、实际字形、定位质量图案和裁剪后的墨迹。

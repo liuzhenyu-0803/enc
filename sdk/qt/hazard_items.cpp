@@ -89,7 +89,15 @@ bool DayPortrayal::visibleHazard(const Item& item, int copy, const QTransform& p
                 .adjusted(-edgeMargin, -edgeMargin, edgeMargin, edgeMargin).intersects(targetScreen))
             return true;
     }
-    auto mark = hazardSymbol(style.glyph).bounds;
+    const auto markBounds = [](HazardGlyph glyph) {
+        const auto* bitmap = hazardBitmap(glyph, ColorScheme::Day);
+        return bitmap ? bitmap->bounds96 : hazardSymbol(glyph).bounds;
+    };
+    auto mark = markBounds(style.glyph);
+    if (style.showWreckLabel && (settings.textGroups.count(-1) || settings.textGroups.count(21)))
+        mark = mark.united(wreckLabelSymbol().bounds);
+    if (style.showSafeClearance)
+        mark = mark.united(markBounds(HazardGlyph::WRECKS07));
     if (style.lowAccuracy)
         mark = mark.united(hazardSymbol(HazardGlyph::LOWACC01).bounds);
     if (style.showDepth) {
@@ -135,7 +143,8 @@ void DayPortrayal::drawHazard(QPainter& painter, const Item& item, const QTransf
             painter.strokePath(path, boundary);
         }
     }
-    drawHazardMark(painter, hazard.rules, style, transform.map(hazard.anchor), dpi, settings.safetyDepth, scheme);
+    drawHazardMark(painter, hazard.rules, style, transform.map(hazard.anchor), dpi, settings.safetyDepth, scheme,
+                   &settings.textGroups);
 }
 
 } // namespace enc::qt

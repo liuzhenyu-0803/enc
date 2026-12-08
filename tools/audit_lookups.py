@@ -155,20 +155,20 @@ def remaining_procedures(procedures, entry, route_name):
 
 
 def source_rows(xml, dictionary):
-    """将原始序号、覆盖关系、检查项与回归场景关联。相同 RCID 只在同表同类内覆盖。"""
+    """将原始序号、覆盖关系、检查项与回归场景关联。相同 RCID 在同表内覆盖。"""
     root = ElementTree.fromstring(verified_bytes(xml, SYMBOLS_SHA))
     resources = Resources(root, xml.parent)
     entries = root.findall("lookups/lookup")
     keys = [(e.findtext("table-name"), e.get("name"), e.get("RCID")) for e in entries]
-    final = {key: i for i, key in enumerate(keys, 1)}
+    final = {(table, rcid): i for i, (table, _, rcid) in enumerate(keys, 1)}
     probes = witnesses(entries, final)
-    # Python 字典与 Qt QVector 的替换均保留最初插入位置。
+    # 谓词相同的行由 XML id 决定先后，完全并列的后发行插在先前记录前面。
     matches = {}
     identical = {}
-    for key, index in final.items():
+    for index in sorted(final.values(), key=lambda i: (int(entries[i-1].get("id")), -i)):
         entry = entries[index - 1]
         predicates = tuple(sorted((a.text or "").strip() for a in entry.findall("attrib-code")))
-        match = (*key[:2], predicates)
+        match = (entry.findtext("table-name"), entry.get("name"), predicates)
         identical[index] = matches.setdefault(match, index)
     result = []
     for i, (entry, key) in enumerate(zip(entries, keys), 1):
@@ -180,7 +180,7 @@ def source_rows(xml, dictionary):
                    for k in (obj[column] if obj else "").split(";") if k}
         absent = sorted({(a.text or "")[:6] for a in entry.findall("attrib-code")} - allowed) if obj else []
         ops, cs, missing, syntax = resources.inspect(entry.findtext("instruction", ""))
-        effective = final[key]
+        effective = final[table, rcid]
         selected = identical[effective]
         selection = "replaced" if i != effective else "duplicate-match" if selected != i else "candidate"
         sampled, scene = EVIDENCE.get(rcid, ("unsampled", GAP_SCENE.get(name, "other-" + entry.findtext("type").lower())))

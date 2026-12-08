@@ -11,7 +11,9 @@ Qt 适配层从指定目录读取 `chartsymbols.xml` 和其中引用的三张 PN
 | rastersymbols-dusk.png | `56d6191b954978d0a85484b490228aab467610bfbf646c814af003428a766c2d` |
 | rastersymbols-dark.png | `179cb516fd1a7795e8ab9ecbb8d4d5d88bf15cf42e5528c2f4e3ea2340320c33` |
 
-该 XML 的 3,057 条原始行分属简化点 756、传统点 1,335、线 275、普通面边界 342、符号化面边界 349，包含海上 ENC、内河及航海员叠加等不同用途。同类别中的同 RCID 后发记录更新原行。桌面扩展追加的条件按属性个数降序匹配，个数相同则保留源次序；有序列表允许额外的末尾值。无属性行、显式空指令和未知对象类各自处理。一个选中的记录同时提供优先级和类别。[OpenCPN 的查找表排序及匹配](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52plib.cpp) · [IHO 公开 Part I 草案第 10.3 节](https://legacy.iho.int/iho_pubs/draft_pubs/PresLib_e4.0.0/Part_I/S-52_PresLib_e4.0.0_Part%20I_Clean_Draft.pdf#page=75)
+该 XML 的 3,057 条原始行分属简化点 756、传统点 1,335、线 275、普通面边界 342、符号化面边界 349，包含海上 ENC、内河及航海员叠加等不同用途。每张表按 RCID 取最后发布的定义。选行时先按要素类查找，再按谓词数降序、XML `id` 升序匹配；两者并列时后插入的记录在先。例如 Paper/LIGHTS 的首选行是 RCID 30378，Paper/BOYSPP 在 `BOYSHP=2`、`COLOUR=6`、`INFORM=white/orange` 下命中 RCID 3024200。[OpenCPN 查找表加载](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/chartsymbols.cpp) · [比较与匹配](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52plib.cpp#L811) · [wxWidgets 排序插入](https://github.com/wxWidgets/wxWidgets/blob/v3.2.9/include/wx/dynarray.h#L155)
+
+OpenCPN 的 S-57 读取器将列表属性编为字符串，SENC 保留该类型，`FindBestLUP` 对列表和文本逐字比较。简化侧面标 `BCNLAT` 只有 `COLOUR=3` 时命中 31052，`3,4,3` 命中 31049，`3,1,7` 使用缺省行 31054。只有六字符属性名或后接空格的谓词要求字段存在。固定版对 `?` 的实现不增加匹配数，因此缺失 DRVAL1 和 DRVAL2 时普通面表返回 32076。某类没有完整匹配时先查无谓词行，当其所有记录都有谓词时取排序第一行。SDK 在调用者允许时保留未知类的问号回退。原始 S-52 正式版仍单独核对。[上游属性建型](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s57-charts/src/s57featuredefns.cpp) · [SENC 读写](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/gui/src/o_senc.cpp) · [固定版运行语义](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52plib.cpp#L811)
 
 ## 绘制规则
 

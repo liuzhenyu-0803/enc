@@ -162,13 +162,34 @@ private slots:
                  QString("SY(ACHARE51);LS(DASH,2,CHMGF);CS(RESTRN01)"));
         QVERIFY(engine.find({"ACHARE"},LookupTable::Symbolized)->instruction.contains("LC(ACHARE51)"));
         FeatureInfo multi{"BCNLAT","",2,{{"COLOUR","3,1,7"}}};
-        const int colorRow = engine.find(multi,LookupTable::Simplified)->rcid;
+        QCOMPARE(engine.find(multi,LookupTable::Simplified)->rcid,31054);
         multi.attributes[0].second = "3";
-        QCOMPARE(engine.find(multi,LookupTable::Simplified)->rcid,colorRow);
-        multi.attributes[0].second = "1,3";
-        QVERIFY(engine.find(multi,LookupTable::Simplified)->rcid != colorRow);
-        const FeatureInfo exact{"TOPMAR","",8,{{"COLOUR","4"},{"INFORM","square|SG"}}};
+        QCOMPARE(engine.find(multi,LookupTable::Simplified)->rcid,31052);
+        multi.attributes[0].second = "3,4,3";
+        QCOMPARE(engine.find(multi,LookupTable::Simplified)->rcid,31049);
+        multi.attributes[0].second = "03"; // L 型单值也是字符串。
+        QCOMPARE(engine.find(multi,LookupTable::Simplified)->rcid,31054);
+        FeatureInfo exact{"TOPMAR","",8,{{"COLOUR","4"},{"INFORM","square|SG"}}};
         QCOMPARE(engine.find(exact,LookupTable::Paper)->rcid,940121);
+        // INFORM 是自由文本，附带说明时回到仅匹配 COLOUR4 的顶标行。
+        exact.attributes[1].second = "square|SG, additional information";
+        QCOMPARE(engine.find(exact,LookupTable::Paper)->rcid,94012);
+    }
+
+    // 直接取 5.14.2 源行检验问号计分、无缺省行、跨类覆盖以及 XML id 并列时的优先级。
+    void desktopSelectionOrder()
+    {
+        const auto& engine = lookupEngine();
+        QCOMPARE(engine.find({"DEPARE"},LookupTable::Plain)->rcid,32076);
+        QCOMPARE(engine.find({"DEPARE","",1,{{"DRVAL1",""},{"DRVAL2",""}}},LookupTable::Plain)->rcid,32076);
+        QCOMPARE(engine.find({"GENNAV"},LookupTable::Paper)->rcid,54026);
+        QCOMPARE(engine.find({"TUNNEL","",1,{{"BURDEP","0.000"}}},LookupTable::Plain)->rcid,32246);
+        QCOMPARE(engine.find({"LIGHTS"},LookupTable::Paper)->rcid,30378);
+        QCOMPARE(engine.find({"BOYSPP","",1,{{"BOYSHP","2"},{"COLOUR","6"},{"INFORM","white/orange"}}},
+                             LookupTable::Paper)->rcid,3024200);
+        const FeatureInfo oldMark{"notmrk","",1,{{"catnmk","48"},{"fnctnm","4"}}};
+        QCOMPARE(engine.find(oldMark,LookupTable::Simplified)->rcid,31578);
+        QCOMPARE(engine.find({"TOPMAR","",1,{{"TOPSHP","16"}}},LookupTable::Simplified)->rcid,31539);
     }
 
     // 原始色表、面孔洞、线掩蔽和笔迹 alpha 都可从结果像素独立检查。

@@ -92,7 +92,7 @@ void NativeGlCanvas::initializeGL()
                            &NativeGlCanvas::releaseContext, Qt::DirectConnection);
     std::string reason;
     uploaded_ = renderer_.initialize([ctx](const char* name) { return ctx->getProcAddress(name); },
-                                     ctx->isOpenGLES(), reason) && renderer_.upload(objects_->vertices, reason);
+                                     ctx->isOpenGLES(), reason) && renderer_.upload(objects_->vertices, reason, objects_->atlas);
     if (!uploaded_)
         error_ = QString::fromStdString(reason);
     updateStatus(true);

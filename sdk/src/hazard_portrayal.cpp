@@ -1,4 +1,4 @@
-// 用 DEPVAL02 与 UDWHAZ05 统一判断水下危险，再按 WRECKS05 或 OBSTRN07 选择图示。
+// 汇总水下危险物属性；有标深的普通点状沉船按 OpenCPN WRECKS02 选择符号。
 #include <enc/hazard_portrayal.h>
 #include "obstruction_portrayal.h"
 #include <algorithm>
@@ -69,6 +69,7 @@ HazardRules prepareHazard(const UnderwaterHazard& hazard)
     rules.waterLevel = hazard.waterLevel;
     rules.lowAccuracy = hazard.positionQuality >= 2 && hazard.positionQuality <= 9;
     rules.swept = has(hazard.technique, 6);
+    rules.safeClearance = has(hazard.quality, 7);
     rules.unreliable = rules.lowAccuracy || has(hazard.status, 18) || has(hazard.quality, 3)
         || has(hazard.quality, 4) || has(hazard.quality, 5) || has(hazard.quality, 8) || has(hazard.quality, 9);
 
@@ -90,7 +91,7 @@ HazardRules prepareHazard(const UnderwaterHazard& hazard)
     return rules;
 }
 
-// 安全等深线决定是否提升为危险物，安全水深独立控制普通危险圈和边界。
+// 安全等深线参与孤立危险和点状沉船判断，安全水深继续控制测深颜色及既有面边界。
 HazardStyle hazardStyle(const HazardRules& rules, const DepthDisplaySettings& settings)
 {
     HazardStyle result;
@@ -108,7 +109,10 @@ HazardStyle hazardStyle(const HazardRules& rules, const DepthDisplaySettings& se
         return result;
     }
     const bool exposed = rules.waterLevel == 1 || rules.waterLevel == 2;
-    result.displayBase = rules.dangerDepth <= settings.safetyContour
+    // OpenCPN 5.14.2 的 WRECKS02 在 QUASOU 含 7 时跳过孤立危险判断，绘制净空标志。
+    const bool safeClearancePoint = rules.kind == HazardKind::Wreck && rules.geometry == HazardGeometry::Point
+        && rules.depth && rules.safeClearance;
+    result.displayBase = !safeClearancePoint && rules.dangerDepth <= settings.safetyContour
         && rules.deepestWaterMinimum && *rules.deepestWaterMinimum >= settings.safetyContour;
     result.ignoreScaleMinimum = result.displayBase && !exposed;
     result.priority = result.displayBase ? 8 : 4;
@@ -120,12 +124,17 @@ HazardStyle hazardStyle(const HazardRules& rules, const DepthDisplaySettings& se
         selectObstruction(rules, settings, result);
         return result;
     }
-    const bool shallow = rules.depth && *rules.depth <= settings.safetyDepth;
     result.showDepth = rules.depth.has_value() && !result.ignoreScaleMinimum;
     if (rules.geometry == HazardGeometry::Point) {
-        if (!result.ignoreScaleMinimum)
-            result.glyph = rules.depth ? (shallow ? HazardGlyph::DANGER01 : HazardGlyph::DANGER02)
-                                      : unknownDepthGlyph(rules);
+        if (result.ignoreScaleMinimum)
+            return result;
+        if (rules.depth) {
+            result.glyph = *rules.depth < settings.safetyContour ? HazardGlyph::DANGER51 : HazardGlyph::DANGER52;
+            result.showWreckLabel = true;
+            result.showSafeClearance = safeClearancePoint;
+        } else {
+            result.glyph = unknownDepthGlyph(rules);
+        }
         return result;
     }
 
@@ -133,6 +142,7 @@ HazardStyle hazardStyle(const HazardRules& rules, const DepthDisplaySettings& se
         result.fill = exposed ? ChartColor::CHBRN :
             (rules.waterLevel == 4 ? ChartColor::DEPIT : ChartColor::DEPVS);
     if (result.ignoreScaleMinimum || rules.depth) {
+        const bool shallow = rules.depth && *rules.depth <= settings.safetyDepth;
         result.boundaryColor = ChartColor::CHBLK;
         result.boundaryStyle = result.ignoreScaleMinimum || shallow ? StrokePattern::Dots : StrokePattern::Dashes;
     } else if (exposed) {
