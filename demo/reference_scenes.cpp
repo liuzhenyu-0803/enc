@@ -47,6 +47,7 @@ struct ReferenceScene {
 };
 
 constexpr ReferenceScene scenes[] = {
+    {"native-gl-wreck352", "原生 OpenGL · 水深区与沉船", harbor, wreck352, 12000, false},
     {"mercator-quilt", "Web Mercator · 多图幅海图叠加", harbor, {-76.575, 39.222}, 120000, false},
     {"mercator-wreck352", "Web Mercator · 港图三点对照", harbor, wreck352, 12000, false},
     {"overlay-wreck352", "底图叠加 · 沉船 #352", harbor, wreck352, 12000, false},
@@ -171,14 +172,20 @@ bool MainWindow::replayReferenceScene(const QString& id, bool locateSample)
             return false;
         }
     }
-    if (quilt || id == QLatin1String("overlay-wreck352") || id == QLatin1String("mercator-wreck352")) {
+    const bool native = id == QLatin1String("native-gl-wreck352");
+    if (native || quilt || id == QLatin1String("overlay-wreck352") || id == QLatin1String("mercator-wreck352")) {
         const auto projection = id == QLatin1String("overlay-wreck352") ? enc::qt::OverlayProjection::Geographic
                                                                         : enc::qt::OverlayProjection::WebMercator;
-        if (overlayScene_ && (!overlayScene_->isVisible() || overlayScene_->projection() != projection || overlayScene_->isQuilt() != quilt))
+        const auto kind = native ? OverlayScene::Kind::Native : quilt ? OverlayScene::Kind::Quilt : OverlayScene::Kind::Single;
+        if (overlayScene_ && (!overlayScene_->isVisible() || overlayScene_->projection() != projection || overlayScene_->kind() != kind))
             delete overlayScene_.data();
         if (!overlayScene_) {
-            overlayScene_ = quilt ? new OverlayScene(catalog_, scene->center, scene->scale, overlayWorkers_, this)
-                                  : new OverlayScene(catalog_->cells[index], scene->center, scene->scale, projection, workers_, this);
+            if (native)
+                overlayScene_ = new OverlayScene(catalog_->cells[index], scene->center, scene->scale, overlayWorkers_, this);
+            else if (quilt)
+                overlayScene_ = new OverlayScene(catalog_, scene->center, scene->scale, overlayWorkers_, this);
+            else
+                overlayScene_ = new OverlayScene(catalog_->cells[index], scene->center, scene->scale, projection, workers_, this);
         }
         overlayScene_->resetView();
         overlayScene_->show();

@@ -1,5 +1,6 @@
 // 宿主独立管理相机，只在视图发生变化时请求新的多图幅帧。
 #include "overlay_canvas.h"
+#include "native_gl_canvas.h"
 #include "quilt_scene_layer.h"
 
 #include <QApplication>
@@ -10,17 +11,24 @@
 #include <algorithm>
 #include <cmath>
 
-// 显示参数沿用沉船场景的设置，独立测深和可选地名默认收起。
+// 宿主统一管理相机和鼠标手势。
 OverlayCanvas::OverlayCanvas(OverlayBasemap basemap, double scale, QLabel* hit, QWidget* parent)
-    : QWidget(parent), basemap_(std::move(basemap)), initialScale_(scale), hit_(hit)
+    : QWidget(parent), basemap_(std::move(basemap)), initialScale_(scale), hit_(hit), settings_(referenceSettings())
 {
     setObjectName("overlayCanvas");
     setMinimumSize(340, 240);
     setCursor(Qt::OpenHandCursor);
-    settings_.safetyContour = settings_.safetyDepth = 10;
-    settings_.showSoundings = false;
-    settings_.textGroups.clear();
     resetCamera();
+}
+
+// 安全等深线与安全水深均为 10 米，关闭独立测深及可选地名。
+enc::DepthDisplaySettings OverlayCanvas::referenceSettings()
+{
+    enc::DepthDisplaySettings settings;
+    settings.safetyContour = settings.safetyDepth = 10;
+    settings.showSoundings = false;
+    settings.textGroups.clear();
+    return settings;
 }
 
 // 单幅场景的画布只持有不可变的已编译海图。
@@ -34,9 +42,30 @@ OverlayCanvas::OverlayCanvas(std::shared_ptr<const enc::qt::ChartOverlay> overla
 // 多幅场景的请求和结果只属于本画布，离开后不可发布到新窗口。
 OverlayCanvas::OverlayCanvas(std::shared_ptr<const enc::Catalog> catalog, enc::GeoPoint anchor, double scale, QThreadPool& workers,
                              QLabel* hit, QLabel* status, QWidget* parent)
-    : OverlayCanvas(OverlayBasemap(enc::qt::OverlayProjection::WebMercator, anchor, true), scale, hit, parent)
+    : OverlayCanvas(OverlayBasemap(enc::qt::OverlayProjection::WebMercator, anchor, OverlayBasemap::Marks::Quilt),
+                    scale, hit, parent)
 {
     quilt_ = new QuiltSceneLayer(std::move(catalog), workers, status, this);
+}
+
+// 两个绘制后端读取相同帧和独立解码的源记录，点选复用 SDK 的空间查询。
+OverlayCanvas::OverlayCanvas(std::shared_ptr<const enc::qt::ChartOverlay> reference,
+                             std::shared_ptr<const enc::qt::NativeObjects> objects, enc::GeoPoint anchor,
+                             double scale, QLabel* hit, QLabel* status, QWidget* parent)
+    : OverlayCanvas(OverlayBasemap(enc::qt::OverlayProjection::WebMercator, anchor, OverlayBasemap::Marks::Wreck),
+                    scale, hit, parent)
+{
+    overlay_ = std::move(reference);
+    native_ = new NativeGlCanvas(*this, std::move(objects), status);
+    native_->setGeometry(rect());
+}
+
+// 切换仅替换显示表面；宿主持有的相机和当前图层状态可直接复用。
+void OverlayCanvas::setNativeBackend(bool enabled)
+{
+    native_->setVisible(enabled);
+    native_->updateStatus(enabled);
+    update();
 }
 
 // 关闭图层同时取消挂起的海图请求及点选。
@@ -68,6 +97,8 @@ void OverlayCanvas::showEvent(QShowEvent*)
 // 重新布局后按实际可绘面积复位控制点，用户手动操作后保留缩放。
 void OverlayCanvas::resizeEvent(QResizeEvent*)
 {
+    if (native_)
+        native_->setGeometry(rect());
     if (atInitialView_)
         resetCamera();
     else
@@ -77,9 +108,14 @@ void OverlayCanvas::resizeEvent(QResizeEvent*)
 // 先绘制宿主底图，再调用 SDK 在可绘区域合成透明海图。
 void OverlayCanvas::paintEvent(QPaintEvent*)
 {
+    if (native_ && !native_->isHidden())
+        return;
     const auto view = frame();
     QPainter painter(this);
-    basemap_.paint(painter, rect(), view);
+    if (native_)
+        native_->paintReferenceBase(painter, view);
+    else
+        basemap_.paint(painter, rect(), view);
     if (layerVisible_) {
         if (quilt_)
             quilt_->paint(painter, view, settings_);
@@ -177,6 +213,8 @@ void OverlayCanvas::changed()
     hit_->clear();
     if (quilt_ && layerVisible_ && isVisible())
         quilt_->request(frame());
+    if (native_ && !native_->isHidden())
+        native_->update();
     update();
 }
 

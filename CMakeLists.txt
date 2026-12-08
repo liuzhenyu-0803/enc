@@ -1,6 +1,6 @@
 # 配置可复用的海图 SDK、Qt 桌面程序和视口验收用例。
 cmake_minimum_required(VERSION 3.22)
-project(EncDemo LANGUAGES CXX)
+project(EncDemo LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,6 +18,21 @@ if(WIN32 AND GDAL_DIR)
 endif()
 find_package(GDAL 3.10 CONFIG REQUIRED)
 find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Concurrent)
+add_library(enc_gl STATIC sdk/gl/overlay_renderer.cpp)
+set_target_properties(enc_gl PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(enc_gl PUBLIC sdk/include)
+if(WIN32)
+    # Qt 的 Windows 包随附 Khronos ES 声明，函数地址由宿主注入。
+    get_target_property(qt_core_includes Qt5::Core INTERFACE_INCLUDE_DIRECTORIES)
+    find_path(enc_gles_include GLES3/gl3.h HINTS ${qt_core_includes} PATH_SUFFIXES QtANGLE REQUIRED)
+    target_include_directories(enc_gl PRIVATE "${enc_gles_include}")
+endif()
+
+# 与参考 OpenCPN 使用同一个填充三角剖分核心，按环处理凹多边形与孔洞。
+set(tess_source third_party/libtess2/Source)
+add_library(enc_tess2 STATIC ${tess_source}/bucketalloc.c ${tess_source}/dict.c ${tess_source}/geom.c
+    ${tess_source}/mesh.c ${tess_source}/priorityq.c ${tess_source}/sweep.c ${tess_source}/tess.c)
+target_include_directories(enc_tess2 PUBLIC third_party/libtess2/Include)
 find_path(ENC_S52_DATA_DIR chartsymbols.xml HINTS ENV ENC_S52_DATA_DIR
     PATHS "D:/OpenCPN/s57data" "/usr/share/opencpn/s57data"
     DOC "OpenCPN S-52 查找表与三套图集所在目录" REQUIRED)
@@ -30,7 +45,7 @@ target_link_libraries(enc_sdk PRIVATE GDAL::GDAL)
 
 # 可复用的 Qt 视口适配层与无 Qt 依赖的目录读取分别提供。
 add_library(enc_qt STATIC sdk/qt/map_view.cpp sdk/qt/gpu_map_canvas.cpp sdk/qt/gpu_text.cpp sdk/qt/geo_path.cpp sdk/qt/chart_quilt.cpp
-    sdk/qt/chart_cache.cpp sdk/qt/viewport_charts.cpp sdk/qt/chart_overlay.cpp sdk/qt/quilt_overlay.cpp
+    sdk/qt/chart_cache.cpp sdk/qt/viewport_charts.cpp sdk/qt/chart_overlay.cpp sdk/qt/quilt_overlay.cpp sdk/qt/native_objects.cpp
     sdk/qt/day_portrayal.cpp sdk/qt/depth_symbols.cpp sdk/qt/nav_symbols.cpp sdk/qt/nav_lights.cpp sdk/qt/nav_text.cpp
     sdk/qt/feature_query.cpp sdk/qt/hazard_items.cpp sdk/qt/hazard_symbols.cpp
     sdk/qt/wreck_portrayal.cpp
@@ -38,12 +53,12 @@ add_library(enc_qt STATIC sdk/qt/map_view.cpp sdk/qt/gpu_map_canvas.cpp sdk/qt/g
     sdk/qt/seabed_rules.cpp sdk/qt/traffic_rules.cpp sdk/qt/lookup_conditions.cpp sdk/qt/coverage_portrayal.cpp
     sdk/include/enc/qt/map_view.h)
 set_target_properties(enc_qt PROPERTIES AUTOMOC ON)
-target_link_libraries(enc_qt PUBLIC enc_sdk Qt5::Widgets PRIVATE GDAL::GDAL)
+target_link_libraries(enc_qt PUBLIC enc_sdk enc_gl Qt5::Widgets PRIVATE GDAL::GDAL enc_tess2)
 target_compile_definitions(enc_qt PRIVATE ENC_S52_DEFAULT_DATA_DIR="${ENC_S52_DATA_DIR}")
 
 add_library(enc_ui STATIC demo/main_window.cpp demo/viewport_charts.cpp demo/depth_controls.cpp
     demo/feature_inspector.cpp demo/reference_scenes.cpp demo/display_controls.cpp demo/overlay_scene.cpp
-    demo/overlay_basemap.cpp demo/overlay_canvas.cpp demo/quilt_scene_layer.cpp)
+    demo/overlay_basemap.cpp demo/overlay_canvas.cpp demo/quilt_scene_layer.cpp demo/native_gl_canvas.cpp)
 target_include_directories(enc_ui PUBLIC demo)
 target_link_libraries(enc_ui PUBLIC enc_qt PRIVATE Qt5::Concurrent)
 
@@ -104,7 +119,7 @@ if(BUILD_TESTING)
     set(enc_test_suites coverage day_chart update_chain update_ui catalog_index chart_cache chart_quilt viewport_ui
         viewport_edge viewport_residency viewport_transition
         depth_reader depth_portrayal depth_ui nav_reader nav_portrayal nav_symbols nav_ui
-        reference_scene chart_overlay overlay_scene mercator_overlay mercator_quilt s52_reference wreck_reader wreck_reference wreck_portrayal
+        reference_scene chart_overlay overlay_scene mercator_overlay mercator_quilt native_overlay native_scene s52_reference wreck_reader wreck_reference wreck_portrayal
         obstruction_reader obstruction_portrayal obstruction_reference traffic_reference seabed_reference lookup_engine lookup_atlas display_reference)
     foreach(suite IN LISTS enc_test_suites)
         add_executable(${suite}_test tests/${suite}_test.cpp)
@@ -123,7 +138,7 @@ if(BUILD_TESTING)
         target_compile_definitions(${suite}_test PRIVATE ENC_S64_DEFAULT_DIR="${CMAKE_CURRENT_BINARY_DIR}/iho-s64")
     endforeach()
     foreach(suite IN ITEMS update_chain update_ui catalog_index chart_cache depth_reader depth_ui nav_reader nav_ui
-            reference_scene chart_overlay overlay_scene mercator_overlay s52_reference wreck_reader wreck_reference seabed_reference display_reference)
+            reference_scene chart_overlay overlay_scene mercator_overlay native_scene s52_reference wreck_reader wreck_reference seabed_reference display_reference)
         target_compile_definitions(${suite}_test PRIVATE
             ENC_UPDATE_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures/ENC_ROOT/US5BALBA")
     endforeach()
@@ -144,5 +159,11 @@ if(BUILD_TESTING)
     if(WIN32)
         set_tests_properties(${enc_test_suites} PROPERTIES ENVIRONMENT_MODIFICATION
             "QT_QPA_FONTDIR=set:$ENV{SystemRoot}/Fonts;PATH=path_list_prepend:${gdal_root}/bin;PATH=path_list_prepend:${qt_bin};OSGEO4W_ROOT=set:${gdal_root};GDAL_DATA=set:${enc_gdal_data};S57_CSV=set:${enc_gdal_data};PROJ_DATA=set:${enc_proj_data};PROJ_LIB=set:${enc_proj_data}")
+        # Windows 的 Qt offscreen 插件不提供原生 GL 上下文，这项测试使用实际窗口系统。
+        set_property(TEST native_overlay native_scene APPEND PROPERTY ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=set:windows")
+    elseif(APPLE OR DEFINED ENV{DISPLAY} OR DEFINED ENV{WAYLAND_DISPLAY})
+        # 桌面会话或 Xvfb 下，使用宿主选择的 Qt 平台以便创建真实 GL 上下文。
+        set_tests_properties(native_overlay native_scene PROPERTIES ENVIRONMENT
+            "QT_FORCE_STDERR_LOGGING=1;ENC_CATALOG_CACHE_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/Testing/catalog-cache")
     endif()
 endif()

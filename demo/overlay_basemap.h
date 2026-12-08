@@ -9,8 +9,10 @@
 // 宿主持有投影与对照点，海图 SDK 从 S-57 文件独立生成对应几何。
 class OverlayBasemap {
 public:
+    // 不同验收场景使用自己的地理控制点。
+    enum class Marks { Chart, Quilt, Wreck };
     // 单幅场景标记地物，多幅场景标记港图接缝两侧及北部沿岸图。
-    OverlayBasemap(enc::qt::OverlayProjection projection, enc::GeoPoint anchor, bool quilt = false);
+    OverlayBasemap(enc::qt::OverlayProjection projection, enc::GeoPoint anchor, Marks marks = Marks::Chart);
     // 经度绕地球一周对应的世界宽度。
     double period() const;
     // 限制相机纬度并将中心移回主世界，在日期线两侧保持可拖动。

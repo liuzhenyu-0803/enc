@@ -16,6 +16,8 @@ SDK 提供 S-57 读取库 `enc_sdk` 和 Qt 绘图控件库 `enc_qt`。打开海�
 
 用 `--scene mercator-quilt` 打开多图幅叠加场景。在“沿岸总览”和“港图接缝”间切换，点击接缝两侧可查看各自的来源单元，状态栏可核对往返前后的解码次数。[多图幅操作与实测](docs/verification/mercator-quilt.md)
 
+用 `--scene native-gl-wreck352` 打开“原生 OpenGL · 水深区与沉船”。同一窗口可以切换原生 OpenGL 与 QPainter，对照巴尔的摩港水深区和 3.1 米沉船。窗口显示实际使用的图形设备。[操作与两种图形接口的核验](docs/verification/native-gl-overlay.md)
+
 点击左侧单元可定位图幅。侧栏显示本帧使用的海图和缓存统计。取消勾选“显示海图”可在同一视口查看覆盖边界，“显示全部”返回全览。
 
 ## 在本机编译并运行

@@ -61,10 +61,9 @@ const std::array<QPainterPath, 10>& digits()
     return paths;
 }
 
-} // namespace
-
-void drawSounding(QPainter& painter, QPointF anchor, double depth, double safetyDepth,
-                  bool swept, bool unreliable, double pixelsPerMm, ColorScheme scheme)
+// 各后端复用相同的码位布局与标记，每次回调给出中心线及其相对标位的偏移。
+template<class Draw>
+void visitSoundingStrokes(double depth, bool swept, bool unreliable, const Draw& draw)
 {
     // 米制数字采用五个整数码位；无有效码位的源值不应变成另一个水深。
     const double magnitude = std::abs(depth);
@@ -73,28 +72,23 @@ void drawSounding(QPainter& painter, QPointF anchor, double depth, double safety
     const int decimetres = int(std::floor(magnitude * 10.0 + 1e-8));
     const int whole = decimetres / 10;
     const int fraction = whole < 31 ? decimetres % 10 : 0;
-    const auto ink = chartColor(scheme, depth <= safetyDepth ? ChartColor::SNDG2 : ChartColor::SNDG1);
-    painter.save();
-    painter.translate(anchor);
-    // 以 96 DPI 处的符号码位为基准，缩放视图不改变符号的物理尺寸。
-    const double unit = pixelsPerMm * 25.4 / 96.0;
-    painter.scale(unit, unit);
-    painter.setBrush(Qt::NoBrush);
-    painter.setPen(QPen(ink, 1.15, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    if (unreliable)
-        painter.drawEllipse(QPointF(0, 0), 14.0, 14.0);
-    if (swept) {
-        const QPointF bracket[] = {{-12, 8}, {-12, 12}, {10, 12}, {10, 8}};
-        painter.drawPolyline(bracket, 4);
+    if (unreliable) {
+        QPainterPath circle;
+        circle.addEllipse(QPointF(), 14., 14.);
+        draw(circle, QPointF());
     }
-    if (depth < 0)
-        painter.drawLine(QPointF(-7, 7.5), QPointF(1, 7.5));
-
-    const auto drawDigit = [&](int digit, int x, int y) {
-        painter.translate(x, y);
-        painter.drawPath(digits()[digit]);
-        painter.translate(-x, -y);
-    };
+    if (swept) {
+        QPainterPath bracket(QPointF(-12,8));
+        bracket.lineTo(-12,12);
+        bracket.lineTo(10,12);
+        bracket.lineTo(10,8);
+        draw(bracket, QPointF());
+    }
+    if (depth < 0) {
+        QPainterPath underline(QPointF(-7,7.5));
+        underline.lineTo(1,7.5);
+        draw(underline, QPointF());
+    }
     // 小数码位在右侧下沉；较大深度的整数利用测点两侧的码位居中排列。
     int unitsX = -5;
     if (whole >= 1000)
@@ -103,12 +97,46 @@ void drawSounding(QPainter& painter, QPointF anchor, double depth, double safety
         unitsX = 2;
     int value = whole;
     do {
-        drawDigit(value % 10, unitsX, -4);
+        draw(digits()[value % 10], QPointF(unitsX, -4));
         unitsX -= 7;
         value /= 10;
     } while (value > 0);
     if (fraction)
-        drawDigit(fraction, 2, 0);
+        draw(digits()[fraction], QPointF(2, 0));
+}
+
+constexpr double penWidth = 1.15;
+} // namespace
+
+QPainterPath soundingOutline(double depth, bool swept, bool unreliable)
+{
+    QPainterPathStroker pen;
+    pen.setWidth(penWidth);
+    pen.setCapStyle(Qt::RoundCap);
+    pen.setJoinStyle(Qt::RoundJoin);
+    QPainterPath outline;
+    outline.setFillRule(Qt::WindingFill);
+    visitSoundingStrokes(depth, swept, unreliable, [&](const QPainterPath& path, QPointF offset) {
+        outline.addPath(pen.createStroke(path).translated(offset));
+    });
+    return outline;
+}
+
+void drawSounding(QPainter& painter, QPointF anchor, double depth, double safetyDepth,
+                  bool swept, bool unreliable, double pixelsPerMm, ColorScheme scheme)
+{
+    const auto ink = chartColor(scheme, depth <= safetyDepth ? ChartColor::SNDG2 : ChartColor::SNDG1);
+    painter.save();
+    painter.translate(anchor);
+    const double unit = pixelsPerMm * 25.4 / 96.0;
+    painter.scale(unit, unit);
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(ink, penWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    visitSoundingStrokes(depth, swept, unreliable, [&](const QPainterPath& path, QPointF offset) {
+        painter.translate(offset);
+        painter.drawPath(path);
+        painter.translate(-offset);
+    });
     painter.restore();
 }
 

@@ -8,6 +8,8 @@
 class QLabel;
 class QThreadPool;
 class QuiltSceneLayer;
+class NativeGlCanvas;
+namespace enc::qt { struct NativeObjects; }
 
 // 宿主先绘制独立底图，再将同一组屏幕变换交给叠加层绘制和点选。
 class OverlayCanvas final : public QWidget {
@@ -18,6 +20,13 @@ public:
     // 多单元按本画布的相机请求后台选图。
     OverlayCanvas(std::shared_ptr<const enc::Catalog> catalog, enc::GeoPoint anchor, double scale, QThreadPool& workers,
                   QLabel* hit, QLabel* status, QWidget* parent);
+    // 同一个相机可切换原生 GL 两条要素与现有的 Qt 栅格参考。
+    OverlayCanvas(std::shared_ptr<const enc::qt::ChartOverlay> reference,
+                  std::shared_ptr<const enc::qt::NativeObjects> objects, enc::GeoPoint anchor,
+                  double scale, QLabel* hit, QLabel* status, QWidget* parent);
+    void setNativeBackend(bool enabled);
+    // 网格准备、Qt 画面与点选共用同一组参考设置。
+    static enc::DepthDisplaySettings referenceSettings();
     // 显示和点选一起切换，保留相机。
     void setLayerVisible(bool visible);
     // 还原参考场景相机，指定分母时切换多图幅预设。
@@ -35,6 +44,7 @@ protected:
     void wheelEvent(QWheelEvent*) override;
 
 private:
+    friend class NativeGlCanvas; // 宿主切换绘图表面时共享同一个视口与开关。
     // 各叠加层共用的画布设置。
     OverlayCanvas(OverlayBasemap basemap, double scale, QLabel* hit, QWidget* parent);
     QRectF plotRect() const;
@@ -46,6 +56,7 @@ private:
 
     std::shared_ptr<const enc::qt::ChartOverlay> overlay_;
     QuiltSceneLayer* quilt_ = nullptr;
+    NativeGlCanvas* native_ = nullptr;
     OverlayBasemap basemap_;
     QPointF center_, press_, pressCenter_;
     std::optional<QPointF> picked_;
