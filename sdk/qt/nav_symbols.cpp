@@ -1,10 +1,13 @@
 // 在单元解码后一次构建航标、灯光和文字的绘制与查询轮廓。
 #include "nav_parts.h"
+#include "nav_flare.h"
+#include "straight_image.h"
 #include <enc/qt/nav_text.h>
 
 #include <QFont>
 #include <QGuiApplication>
 #include <QPainter>
+#include <QPaintEngine>
 #include <QPainterPathStroker>
 #include <algorithm>
 #include <cmath>
@@ -253,6 +256,12 @@ NavSymbol compileNavSymbol(const FeatureInfo& f, int lightIndex, bool colocatedL
         if (lightIndex >= 0) {
             const double width = addLabel(symbol, name, {17, y});
             addLabel(symbol, text, {17 + width, y}, false, 23);
+            if (!text.isEmpty()) {
+                // 固定版 LIGHTS06 对首盏灯与同位的其它灯分别选基线；LITDSN01 由源灯质求值。
+                if (lightIndex > 0) symbol.lightDescriptionCommand = "TX(LITDSN01,3,2,3,'15110',2,1,CHBLK,23)";
+                else if (symbol.flareAt45) symbol.lightDescriptionCommand = "TX(LITDSN01,3,3,3,'15110',2,-1,CHBLK,23)";
+                else symbol.lightDescriptionCommand = "TX(LITDSN01,3,2,3,'15110',2,0,CHBLK,23)";
+            }
         }
     } else if (f.objectClass == "TOPMAR") {
         const int shape = attribute(f, "TOPSHP").toInt();
@@ -291,16 +300,29 @@ NavSymbol compileNavSymbol(const FeatureInfo& f, int lightIndex, bool colocatedL
 }
 
 void drawNavSymbol(QPainter& painter, const NavSymbol& symbol, QPointF anchor, double dpi, ColorScheme scheme,
-                   const std::set<int>* groups)
+                   const std::set<int>* groups, double physicalPixelsPerMm, bool labelsOnly)
 {
     if (symbol.parts.empty() || dpi <= 0)
         return;
     painter.save();
     painter.translate(anchor);
-    painter.scale(dpi / 96., dpi / 96.);
+    const double scale = dpi / 96., ratio = painter.device()->devicePixelRatioF();
+    const auto flare = !labelsOnly && painter.paintEngine()->type() == QPaintEngine::OpenGL2
+        ? lightFlareTexture(symbol, physicalPixelsPerMm > 0 ? physicalPixelsPerMm : dpi*ratio/25.4, scheme) : FlareTexture{};
+    bool submitted = false;
+    painter.scale(scale,scale);
     painter.setRenderHint(QPainter::Antialiasing);
     for (const auto& part : symbol.parts) {
-        if (!part.visible(groups)) continue;
+        if (!part.visible(groups) || (labelsOnly && !part.textGroup)) continue;
+        if (part.lightFlare && flare.active) {
+            if (!submitted && !flare.image.isNull()) {
+                painter.setRenderHint(QPainter::SmoothPixmapTransform);
+                drawStraightImage(painter,QRectF(QPointF{},QSizeF(flare.image.size())/(ratio*scale)),
+                                  flare.image,ImageInk::VectorSymbol);
+            }
+            submitted=true;
+            continue;
+        }
         auto color = chartColor(scheme, part.color);
         color.setAlphaF((4 - part.transparency) / 4.);
         painter.fillPath(part.shape, color);
@@ -308,15 +330,23 @@ void drawNavSymbol(QPainter& painter, const NavSymbol& symbol, QPointF anchor, d
     painter.restore();
 }
 
-bool hitNavSymbol(const NavSymbol& symbol, QPointF offset, double dpi, double tolerancePx, const std::set<int>* groups)
+bool hitNavSymbol(const NavSymbol& symbol, QPointF offset, double dpi, double tolerancePx, const std::set<int>* groups,
+                  double physicalPixelsPerMm, double ratio)
 {
     if (symbol.parts.empty() || dpi <= 0)
         return false;
     const auto p = offset * (96. / dpi);
     const double tolerance = std::max(0., tolerancePx) * 96. / dpi;
+    const auto flare = lightFlareTexture(symbol,physicalPixelsPerMm,ColorScheme::Day);
     // 标位也是可点击的，便于列出同一实际坐标上的航标、灯及顶标。
     if (p.x() * p.x() + p.y() * p.y() <= tolerance * tolerance)
         return true;
+    if (flare.active) {
+        QPainterPath sample;
+        const auto physical = offset*ratio;
+        sample.addEllipse(physical,tolerancePx*ratio,tolerancePx*ratio);
+        if (flare.ink.contains(physical) || flare.ink.intersects(sample)) return true;
+    }
     if (!symbol.bounds.adjusted(-tolerance, -tolerance, tolerance, tolerance).contains(p))
         return false;
     QPainterPath probe;
@@ -324,6 +354,7 @@ bool hitNavSymbol(const NavSymbol& symbol, QPointF offset, double dpi, double to
         probe.addEllipse(p, tolerance, tolerance);
     for (const auto& part : symbol.parts) {
         if (!part.visible(groups)) continue;
+        if (part.lightFlare && flare.active) continue;
         if (part.shape.contains(p) || (tolerance > 0 && part.shape.intersects(probe)))
             return true;
     }
@@ -332,7 +363,8 @@ bool hitNavSymbol(const NavSymbol& symbol, QPointF offset, double dpi, double to
 
 std::size_t navSymbolBytes(const NavSymbol& s)
 {
-    std::size_t size = s.parts.capacity() * sizeof(NavSymbol::Part) + s.label.capacity() * sizeof(QChar);
+    std::size_t size = s.parts.capacity() * sizeof(NavSymbol::Part) +
+                       (s.label.capacity() + s.lightDescriptionCommand.capacity() + s.flareName.capacity()) * sizeof(QChar);
     for (const auto& part : s.parts)
         size += sizeof(QPainterPath::Element) * part.shape.capacity() + 128;
     return size;

@@ -11,7 +11,7 @@ namespace enc {
 // 标识与显示库的具体符号一一对应，None 表示无需中心符号。
 enum class HazardGlyph { None, DANGER01, DANGER02, DANGER03, WRECKS01, WRECKS04, WRECKS05, ISODGR01,
                          FOULGND1, FLTHAZ02, ACHARE02, OBSTRN01, OBSTRN03, OBSTRN11, UWTROC03, UWTROC04,
-                         LOWACC01, DANGER51, DANGER52, WRECKS07 };
+                         LOWACC01, DANGER51, DANGER52, WRECKS07, LNDARE01, DANGER53 };
 
 // 解码后即可确定的测深、符号属性与邻接水域阈值。推定深度只用来判断危险。
 struct HazardRules {

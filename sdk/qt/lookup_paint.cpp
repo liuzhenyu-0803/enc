@@ -1,15 +1,20 @@
 // 执行被选查找表行的显示指令。画布、离屏命中缓冲共用同一套真实墨迹。
+#include "straight_image.h"
 #include "lookup_graphics.h"
-#include <QFontMetricsF>
-#include "gpu_text.h"
+#include <enc/raster_symbol.h>
+#include "gl_chart_color.h"
+#include "gl_area_pattern.h"
+#include "gl_line_style.h"
+#include "lookup_text.h"
+#include "nav_parts.h"
 #include <QGuiApplication>
-#include <QPaintEngine>
 #include <QPainter>
 #include <QRegularExpression>
 #include <algorithm>
 #include <cmath>
 
 namespace enc::qt {
+
 namespace {
 struct Command {
     QString op;
@@ -48,6 +53,7 @@ const QVector<Command>& parse(const QString& input)
 // 引号表示字符串常量；否则读取原始字段。支持显示表内 $JUSTH=3 形式的默认值。
 QString attribute(const FeatureInfo& feature, const QString& key)
 {
+    if (key == "LITDSN01" && feature.objectClass == "LIGHTS") return nav::lightChartText(feature);
     if (key.startsWith('\'') && key.endsWith('\'')) return key.mid(1, key.size() - 2);
     const int separator = key.indexOf('=');
     const auto name = key.left(separator);
@@ -62,13 +68,14 @@ QString attribute(const FeatureInfo& feature, const QString& key)
     }
     if (result.isEmpty() && separator >= 0) return key.mid(separator + 1);
     if (name == "NATSUR") {
-        static const QStringList codes{"","M","Cy","Si","S","St","G","P","Cb","R","","R","","","Co","","","Sh","R"};
+        // OpenCPN 5.14.2 的 NATSUR 显示字典保留列表顺序及无法识别的项。
+        static const QHash<int,QString> names{{1,"mud"},{2,"clay"},{3,"silt"},{4,"sand"},
+            {5,"stone"},{6,"gravel"},{7,"pebbles"},{8,"cobbles"},{9,"rock"},{11,"lava"},
+            {14,"coral"},{17,"shells"},{18,"boulder"},{51,"Wd"},{56,"Bo"}};
         QStringList values;
-        for (const auto& item : result.split(',',Qt::SkipEmptyParts)) {
-            const auto abbreviation = codes.value(item.toInt());
-            if (!abbreviation.isEmpty()) values.append(abbreviation);
-        }
-        return values.join(' ');
+        for (const auto& item : result.split(',',Qt::SkipEmptyParts))
+            values.append(names.value(item.toInt(),QStringLiteral("unk")));
+        return values.join(',');
     }
     return result;
 }
@@ -117,30 +124,10 @@ QString formatText(const Command& command, const FeatureInfo& feature)
     return which == keys.size() ? result + format.mid(cursor) : QString();
 }
 
-// SPACE=3 每行以八个字符为限，单个完整词不会被拆开。
-QStringList linesOf(const QString& value, bool wrap)
-{
-    if (!wrap) return value.split('\n');
-    QStringList lines;
-    for (const auto& source : value.split('\n')) {
-        QString current;
-        for (const auto& word : source.split(' ', Qt::SkipEmptyParts)) {
-            if (!current.isEmpty() && current.size() + word.size() + 1 > 8) {
-                lines.append(current);
-                current.clear();
-            }
-            if (!current.isEmpty()) current += ' ';
-            current += word;
-        }
-        lines.append(current);
-    }
-    return lines;
-}
-
-// 字体指定的是大写字母高度，使用实际字体度量校正 Qt 的 em 字号。
+// OpenCPN 的 RenderT_All 将整条 TX/TE 交给 RenderText，SPACE 不触发重新断行。
 QRectF paintText(QPainter* painter, const Command& command, const FeatureInfo& feature,
                  QPointF anchor, double pixelsPerMm, const lookup::Palette& palette, const QSet<int>& groups,
-                 const QRectF* clip = nullptr)
+                 const QRectF* clip = nullptr, double measureRatio = 1., bool collision = false)
 {
     const auto& args = command.args;
     const int pos = command.op == "TE" ? 2 : 1;
@@ -150,42 +137,22 @@ QRectF paintText(QPainter* painter, const Command& command, const FeatureInfo& f
     if (text.isEmpty() || !color.isValid()) return {};
     const auto chars = attribute(feature,args[pos+3]);
     if (chars.size() < 4) return {};
-    const auto body = std::clamp(chars.mid(3).toInt(),1,100) * .351 * pixelsPerMm;
-    QFont font("Arial");
-    font.setWeight(chars[1] == '6' ? QFont::Bold : chars[1] == '4' ? QFont::Light : QFont::Normal);
-    font.setItalic(chars[2]=='2');
-    font.setPixelSize(100);
-    const auto cap = QFontMetricsF(font).capHeight();
-    font.setPixelSize(std::max(1,qRound(body * 100 / std::max(1.,cap))));
-    const QFontMetricsF metrics(font);
-    const auto lines = linesOf(text, int(number(feature,args[pos+2],2)) == 3);
-    const auto horizontal = int(number(feature,args[pos],3)), vertical = int(number(feature,args[pos+1],1));
-    anchor += QPointF(number(feature,args[pos+4]), number(feature,args[pos+5])) * body;
-    const double height = metrics.capHeight() + (lines.size()-1) * metrics.lineSpacing();
-    double baseline = anchor.y() + metrics.capHeight() - (vertical == 1 ? height : vertical == 2 ? height/2 : 0);
+    const LookupTextSpec spec{std::clamp(chars.mid(3).toInt(),1,100),chars[1].digitValue(),
+                              int(number(feature,args[pos],3)),int(number(feature,args[pos+1],1)),
+                              int(number(feature,args[pos+4])),int(number(feature,args[pos+5]))};
+    const double ratio = painter ? painter->device()->devicePixelRatioF() : measureRatio;
     QRectF bounds;
-    // 避免为屏外标签生成 OpenGL 纹理。普通绘制和点选缓冲直接使用 Qt 原有的裁剪。
-    const bool clipLabels = painter && clip && painter->paintEngine()->type() == QPaintEngine::OpenGL2 &&
-                            painter->worldTransform().type() <= QTransform::TxTranslate;
-    const qreal padding = clipLabels ? 3. + 1. / painter->device()->devicePixelRatioF() : 0.;
     if (painter) {
         painter->save();
-        painter->setFont(font);
-        painter->setPen(color);
+        painter->setRenderHint(QPainter::SmoothPixmapTransform);
     }
-    for (const auto& line : lines) {
-        const double width = metrics.horizontalAdvance(line);
-        const double x = anchor.x() - (horizontal == 2 ? width : horizontal == 1 ? width/2 : 0);
-        const QPointF origin(x,baseline);
-        if (!painter) {
-            bounds = bounds.united(metrics.boundingRect(line).translated(origin));
-        } else if (!clipLabels || clip->contains(origin) ||
-                   clip->intersects(metrics.boundingRect(line).translated(origin)
-                                    .adjusted(-padding,-padding,padding,padding))) {
-            // 锚点的候选范围包含四个方向；排字后只提交伸入视口的行，留出取整和字形纹理边距。
-            drawChartLabel(*painter, origin, line);
-        }
-        baseline += metrics.lineSpacing();
+    for (const auto& line : text.split('\n')) {
+        const auto localClip = clip ? clip->translated(-anchor) : QRectF{};
+        const auto run = lookupTextImage(line,spec,color,pixelsPerMm*25.4,ratio,painter,clip ? &localClip : nullptr);
+        const auto target = run.bounds.translated(anchor);
+        bounds = bounds.united(collision ? run.collisionBounds.translated(anchor) : target);
+        if (painter && !run.image.isNull()) drawStraightImage(*painter, target, run.image, ImageInk::Text);
+        anchor.ry() += run.bounds.height();
     }
     if (painter) painter->restore();
     return bounds;
@@ -193,13 +160,21 @@ QRectF paintText(QPainter* painter, const Command& command, const FeatureInfo& f
 
 // S-52 简单线的笔宽以 0.32 毫米为单位；虚线/点线段长与笔宽独立。
 void paintLine(QPainter& painter, const QStringList& args, const QPainterPath& path,
-               const lookup::Palette& palette, double pixelsPerMm)
+               const lookup::Palette& palette, double pixelsPerMm, double displayPixelsPerMm, const GlLinePlacement* placement)
 {
     if (args.size() < 3) return;
     const auto color = palette.colors.value(args[2]);
     const double width = .32 * args[1].toDouble();
     if (!color.isValid() || width <= 0) return;
-    QPen pen(color,width*pixelsPerMm,Qt::SolidLine,Qt::FlatCap,Qt::RoundJoin);
+    if (painter.paintEngine()->type() == QPaintEngine::OpenGL2) {
+        Qt::PenStyle style = Qt::SolidLine;
+        if (args[0] == "DASH") style = Qt::DashLine;
+        else if (args[0] == "DOTT") style = Qt::DotLine;
+        else if (args[0] != "SOLD") return;
+        strokeGlCartographicLine(painter,path,glChartColor(painter,color),args[1].toDouble(),style,displayPixelsPerMm,nullptr,placement);
+        return;
+    }
+    QPen pen(glChartColor(painter,color),width*pixelsPerMm,Qt::SolidLine,Qt::FlatCap,Qt::RoundJoin);
     if (args[0] == "DASH") pen.setDashPattern({3.6/width,1.8/width});
     else if (args[0] == "DOTT") pen.setDashPattern({.6/width,1.2/width});
     else if (args[0] != "SOLD") return;
@@ -252,9 +227,46 @@ bool LookupEngine::acceptsEncodedInstructions(const QString& input) const
     return true;
 }
 
+double LookupEngine::boundaryMarkReach(double pixelsPerMm) const
+{
+    const auto* graphic=displayGraphic(QStringLiteral("MARSYS51"),true);
+    if (!graphic || pixelsPerMm<=0) return 0;
+    double radius=0;
+    for (const auto& ink : graphic->ink) if (ink.boundaryMarkX) {
+        const auto box=ink.path.boundingRect();
+        radius=std::max(radius,std::hypot(std::max(std::abs(box.left()-*ink.boundaryMarkX),
+                                                   std::abs(box.right()-*ink.boundaryMarkX)),
+                                          std::max(std::abs(box.top()),std::abs(box.bottom()))));
+    }
+    return radius>0 ? radius*pixelsPerMm+2 : 0;
+}
+
+void LookupEngine::drawBoundaryMarks(QPainter& painter, const QPainterPath& edges, const QPainterPath& visibleSource,
+                                     const QRectF& screen, ColorScheme scheme, double pixelsPerMm) const
+{
+    if (const auto* graphic=displayGraphic(QStringLiteral("MARSYS51"),true))
+        lookup::paintComplexLine(painter,*graphic,data_->palettes.at(std::size_t(scheme)),edges,screen,
+                                 pixelsPerMm,&visibleSource);
+}
+
+void LookupEngine::drawBoundaryDashes(QPainter& painter, const QString& command, const QPainterPath& edges,
+                                      const QPainterPath& owned, ColorScheme scheme,
+                                      double displayPixelsPerMm) const
+{
+    for (const auto& op : parse(command)) {
+        if (op.op != "LS" || op.args.size() != 3 || op.args[0] != "DASH") continue;
+        const auto color = data_->palettes.at(std::size_t(scheme)).colors.value(op.args[2]);
+        if (color.isValid())
+            strokeGlCartographicLine(painter,edges,glChartColor(painter,color),op.args[1].toDouble(),
+                                     Qt::DashLine,displayPixelsPerMm,&owned);
+    }
+}
+
 void LookupEngine::draw(QPainter& painter, const QString& instructions, const FeatureInfo& feature,
                         const QPainterPath& path, QPointF anchor, const QRectF& clip, double dpi,
-                        ColorScheme scheme, const QSet<int>& groups, const QPainterPath* visibleEdges) const
+                        ColorScheme scheme, const QSet<int>& groups, const QPainterPath* visibleEdges,
+                        double displayPixelsPerMm, std::optional<QPointF> patternOrigin, const QPainterPath* glDashEdges,
+                        PaintPass pass,const QPainterPath* glSimpleEdges, const GlLinePlacement* placement) const
 {
     if (!ready() || !std::isfinite(dpi) || dpi <= 0 || clip.isEmpty() || instructions.isEmpty()) return;
     const double scale = dpi / 25.4;
@@ -264,25 +276,56 @@ void LookupEngine::draw(QPainter& painter, const QString& instructions, const Fe
     painter.setClipRect(clip,Qt::IntersectClip);
     painter.setRenderHint(QPainter::Antialiasing);
     for (const auto& cmd : parse(instructions)) {
+        const bool fill = cmd.op == "AC" || cmd.op == "AP";
+        if ((pass == PaintPass::AreaFill && !fill) || (pass == PaintPass::Details && fill)) continue;
         const auto& name = cmd.args.front();
         if (cmd.op == "AC") {
             auto color = palette.colors.value(name);
             if (!color.isValid()) continue;
             color.setAlphaF(1 - .25*std::clamp(cmd.args.value(1).toInt(),0,4));
-            painter.fillPath(path,color);
+            painter.fillPath(path,glChartColor(painter,color));
         } else if (cmd.op == "AP") {
             const auto it = data_->patterns.constFind(name);
-            if (it != data_->patterns.cend()) lookup::paintPattern(painter,it.value(),palette,path,clip,scale);
-        } else if (cmd.op == "LS") paintLine(painter,cmd.args,edges,palette,scale);
+            if (it == data_->patterns.cend()) continue;
+            if (painter.paintEngine()->type() == QPaintEngine::OpenGL2)
+                lookup::paintGlAreaPattern(painter, it.value(), palette, path,
+                    physicalPixelsPerMm(painter, displayPixelsPerMm), patternOrigin.value_or(QPointF{}));
+            else
+                lookup::paintPattern(painter,it.value(),palette,path,clip,scale);
+        } else if (cmd.op == "LS") {
+            const bool dash = glDashEdges && (name == "DASH" || name == "DOTT");
+            paintLine(painter,cmd.args,glSimpleEdges ? *glSimpleEdges : dash ? *glDashEdges : edges,palette,scale,displayPixelsPerMm,placement);
+        }
         else if (cmd.op == "LC") {
             if (const auto* graphic = displayGraphic(name,true))
-                lookup::paintComplexLine(painter,*graphic,palette,edges,clip,scale);
+                lookup::paintComplexLine(painter,*graphic,palette,edges,clip,
+                    physicalPixelsPerMm(painter,displayPixelsPerMm)/painter.device()->devicePixelRatioF());
         } else if (cmd.op == "SY") {
-            if (const auto* graphic = displayGraphic(name,false))
+            const auto* graphic = displayGraphic(name,false);
+            if (!graphic) continue;
+            if (!graphic->raster.isEmpty()) {
+                const double ratio = painter.device()->devicePixelRatioF();
+                const auto box = rasterSymbolBox(graphic->raster.width(),graphic->raster.height(),
+                    graphic->rasterPivot.x(),graphic->rasterPivot.y(),dpi*ratio/96.);
+                painter.save();
+                painter.setRenderHint(QPainter::SmoothPixmapTransform);
+                drawStraightImage(painter,QRectF(anchor + QPointF(box.left,box.top)/ratio,
+                    QSizeF(box.width,box.height)/ratio),palette.atlas,ImageInk::Symbol,graphic->raster);
+                painter.restore();
+            } else {
                 lookup::paintGraphic(painter,*graphic,palette,anchor,scale,number(feature,cmd.args.value(1)));
+            }
         } else if (cmd.op == "TX" || cmd.op == "TE") paintText(&painter,cmd,feature,anchor,scale,palette,groups,&clip);
     }
     painter.restore();
+}
+
+QRectF LookupEngine::textBounds(const QString& instruction, const FeatureInfo& feature, QPointF anchor,
+                                double dpi, double ratio, const QSet<int>& groups) const
+{
+    const auto& commands = parse(instruction);
+    if (!ready() || commands.size() != 1) return {};
+    return paintText(nullptr,commands.front(),feature,anchor,dpi/25.4,data_->palettes[0],groups,nullptr,ratio,true);
 }
 
 double LookupEngine::margin96(const QString& instructions, const FeatureInfo& feature) const

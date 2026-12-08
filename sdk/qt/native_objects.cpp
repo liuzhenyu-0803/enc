@@ -4,6 +4,7 @@
 #include "depth_symbols.h"
 #include "geo_path.h"
 #include "hazard_portrayal.h"
+#include "lookup_engine.h"
 #include <tesselator.h>
 
 #include <QPolygonF>
@@ -36,12 +37,15 @@ enum class VertexSpace { ProjectedDegrees, SymbolPixels };
 class AtlasBuilder {
 public:
     // 顶点先保存图集像素坐标，等所有图块加入后一次归一化。
-    void add(NativeObjects& scene, const QImage& image, const QRectF& box)
+    void add(NativeObjects& scene, const QImage& image, const QRectF& box, QRect sourceRect = {})
     {
-        const QRect tile(1, height_ + 1, image.width(), image.height());
-        tiles_.push_back(image);
-        width_ = std::max(width_, image.width() + 2);
-        height_ += image.height() + 2;
+        if (sourceRect.isEmpty()) sourceRect = image.rect();
+        const QRect border = sourceRect.adjusted(-1,-1,1,1).intersected(image.rect());
+        const QRect tile(QPoint(1,height_+1),sourceRect.size());
+        tiles_.push_back({image.copy(border).convertToFormat(QImage::Format_RGBA8888),
+                          sourceRect.translated(-border.topLeft())});
+        width_ = std::max(width_, tile.width() + 2);
+        height_ += tile.height() + 2;
         const auto corner = [&](bool right, bool bottom) -> gl::Vertex {
             return {0, 0, float(right ? box.right() : box.left()), float(bottom ? box.bottom() : box.top()),
                     1, 1, 1, 1, float(tile.x() + (right ? tile.width() : 0)),
@@ -52,7 +56,7 @@ public:
         scene.vertices.insert(scene.vertices.end(), {tl, tr, br, tl, br, bl});
     }
 
-    // 四边各复制一个边缘像素，保证线性过滤在缩放时不会读到相邻符号。
+    // 重排小图集时保留原图集的四邻纹素，只有抵达源纹理外缘时才钳制到边。
     void finish(NativeObjects& scene) const
     {
         if (tiles_.empty()) return;
@@ -61,15 +65,17 @@ public:
         atlas.height = height_;
         atlas.rgba.resize(std::size_t(width_) * height_ * 4);
         int top = 0;
-        for (const auto& image : tiles_) {
-            for (int y = -1; y <= image.height(); ++y) {
-                const auto* source = image.constScanLine(std::clamp(y, 0, image.height() - 1));
-                auto* row = atlas.rgba.data() + std::size_t(top + y + 1) * width_ * 4;
-                std::memcpy(row, source, 4);
-                std::memcpy(row + 4, source, image.width() * 4);
-                std::memcpy(row + 4 + image.width() * 4, source + (image.width() - 1) * 4, 4);
+        for (const auto& tile : tiles_) {
+            const auto& image = tile.image;
+            const auto& box = tile.content;
+            for (int y = -1; y <= box.height(); ++y) {
+                const auto* source = image.constScanLine(std::clamp(box.y()+y,0,image.height()-1));
+                auto* row = atlas.rgba.data() + std::size_t(top+y+1)*width_*4;
+                std::memcpy(row,source+std::max(0,box.left()-1)*4,4);
+                std::memcpy(row+4,source+box.left()*4,box.width()*4);
+                std::memcpy(row+4+box.width()*4,source+std::min(image.width()-1,box.right()+1)*4,4);
             }
-            top += image.height() + 2;
+            top += box.height() + 2;
         }
         for (auto i = scene.areaVertexCount; i < scene.vertices.size(); ++i) {
             auto& vertex = scene.vertices[i];
@@ -80,7 +86,8 @@ public:
     }
 
 private:
-    std::vector<QImage> tiles_;
+    struct Tile { QImage image; QRect content; }; // content 外侧一圈供双线性采样。
+    std::vector<Tile> tiles_;
     int width_ = 0, height_ = 0;
 };
 
@@ -202,26 +209,22 @@ NativeObjects buildNativeObjects(const Cell& cell, const DayChart& chart, int ar
     };
     const auto addMark = [&](HazardGlyph glyph) {
         if (const auto* bitmap = hazardBitmap(glyph, scheme))
-            atlas.add(result, bitmap->image, bitmap->bounds96);
+            atlas.add(result,lookupEngine().symbolAtlas(scheme),bitmap->bounds96,bitmap->atlasRect);
         else
             addVector(hazardSymbol(glyph));
     };
     // 按上游指令叠放中心符号、文字、净空线、测深和位置质量标志。
     addMark(style.glyph);
-    if (style.showWreckLabel)
-        addVector(wreckLabelSymbol());
+    if (style.showWreckLabel && (settings.textGroups.count(-1) || settings.textGroups.count(21))) {
+        const auto run = wreckLabel(96,1,scheme,true);
+        if (!run.image.isNull()) atlas.add(result,run.image,run.bounds);
+    }
     if (style.showSafeClearance)
         addMark(HazardGlyph::WRECKS07);
     if (style.showDepth && rules.depth) {
-        if (style.glyph == HazardGlyph::DANGER51 || style.glyph == HazardGlyph::DANGER52) {
-            for (const auto* digit : wreckSoundingGlyphs(*rules.depth, settings.safetyDepth, rules.swept, rules.unreliable, scheme)) {
-                if (digit->image.isNull()) addVector(digit->vector);
-                else atlas.add(result, digit->image, digit->bounds96);
-            }
-        } else {
-            const auto shape = soundingOutline(*rules.depth, rules.swept, rules.unreliable);
-            const auto ink = *rules.depth <= settings.safetyDepth ? ChartColor::SNDG2 : ChartColor::SNDG1;
-            appendTriangles(result.vertices, shape, chartColor(scheme, ink), VertexSpace::SymbolPixels);
+        for (const auto* digit : wreckSoundingGlyphs(*rules.depth, settings.safetyDepth, rules.swept, rules.unreliable, scheme)) {
+            if (digit->image.isNull()) addVector(digit->vector);
+            else atlas.add(result,lookupEngine().symbolAtlas(scheme),digit->bounds96,digit->atlasRect);
         }
     }
     if (style.lowAccuracy)

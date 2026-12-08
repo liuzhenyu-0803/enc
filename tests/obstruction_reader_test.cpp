@@ -1,5 +1,6 @@
 // 以 IHO S-64 Display Base 的真实几何及水深区核对碍航物和岩礁的读取。
 #include <enc/day_chart.h>
+#include "../sdk/qt/geo_path.h"
 
 #include <QDir>
 #include <QCryptographicHash>
@@ -32,6 +33,59 @@ bool at(enc::GeoPoint point, double lon, double lat)
 class ObstructionReaderTest final : public QObject {
     Q_OBJECT
 private slots:
+    // Ferry Point 面的反向边保留要素次序；GL 点线的内部线段按原空间边方向读取。
+    void ferryPointReversedEdge()
+    {
+        const auto chart = enc::readDayChart(std::filesystem::u8path(ENC_UPDATE_FIXTURE_DIR) / "US5BALBA.000");
+        QVERIFY2(chart.error.empty(), chart.error.c_str());
+        const auto* area = lookup(chart, "OBSTRN", 328);
+        QVERIFY(area);
+        QCOMPARE(area->edges.size(), std::size_t{6});
+        const enc::HazardEdge* reversed = nullptr;
+        const enc::HazardEdge* shared = nullptr;
+        for (const auto& edge : area->edges) {
+            if (edge.recordId == 50) shared = &edge;
+            if (edge.reversed) {
+                QVERIFY(!reversed);
+                reversed = &edge;
+            }
+        }
+        // 岸线和碍航物反向使用同一空间边。只有内部段共用优先级，两端连接线各自判定。
+        QVERIFY(shared && !shared->reversed && shared->startNode != shared->endNode);
+        bool oppositeCoast = false;
+        for (const auto& feature : chart.features) {
+            if (feature.object != enc::DayObject::Coastline) continue;
+            for (const auto& line : feature.lineEdges)
+                for (const auto& edge : line)
+                    if (edge.recordId == shared->recordId && edge.reversed &&
+                        edge.startNode == shared->endNode && edge.endNode == shared->startNode)
+                        oppositeCoast = true;
+        }
+        QVERIFY(oppositeCoast);
+        QVERIFY(reversed);
+        QCOMPARE(reversed->recordId, 907);
+        const auto& points = reversed->points;
+        QCOMPARE(points.size(), std::size_t{8});
+        QVERIFY(at(points[1], -76.5798231, 39.2159029));
+        QVERIFY(at(points[6], -76.5805681, 39.2160599));
+
+        using namespace enc::qt;
+        QPainterPath dashes;
+        geo::appendDashEdge(dashes, points, reversed->reversed, OverlayProjection::Geographic, points[0].lon);
+        const auto pieces = dashes.toSubpathPolygons();
+        QCOMPARE(pieces.size(), 3);
+        const auto projected = [&](int index) { return QPointF(points[index].lon, -points[index].lat); };
+        QCOMPARE(pieces[0].size(), 2);
+        QCOMPARE(pieces[0].front(), projected(0));
+        QCOMPARE(pieces[0].back(), projected(1));
+        QCOMPARE(pieces[1].size(), 6);
+        for (int i = 0; i < pieces[1].size(); ++i)
+            QCOMPARE(pieces[1][i], projected(6 - i));
+        QCOMPARE(pieces[2].size(), 2);
+        QCOMPARE(pieces[2].front(), projected(6));
+        QCOMPARE(pieces[2].back(), projected(7));
+    }
+
     // NOAA 第 32 版的四个点通过 RCNM=120 取位置质量，四个节点均标为 QUAPOS=4。
     void connectedNodeObstructions()
     {

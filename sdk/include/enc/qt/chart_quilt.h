@@ -20,6 +20,7 @@ struct QuiltViewport {
     QRectF bounds;
     double scale = 0;
     double pixelsPerDegree = 0;
+    double boundaryMarkMargin = 0; // 航标制度字样可能从视口外可见源边伸入的逻辑像素距离。
 };
 
 // 同一次附近覆盖分配可复用的选择区间，边界分别遵循 2 倍编图比例尺和 32 像素规则。
@@ -74,6 +75,7 @@ public:
     int usage(int index) const { return entries_.at(index).usage; }
     // 覆盖概览与定位共用选图器缓存的投影路径和顺序。
     const std::vector<QPainterPath>& paths() const { return paths_; }
+    const QPainterPath& footprint(int index) const {return footprints_.at(index);}
     const std::vector<int>& overviewOrder() const { return overviewOrder_; }
     const QRectF& bounds() const { return bounds_; }
 
@@ -87,6 +89,7 @@ private:
     std::vector<Entry> entries_;
     OverlayProjection projection_;
     std::vector<QPainterPath> paths_;
+    std::vector<QPainterPath> footprints_;
     std::vector<int> overviewOrder_;
     QRectF bounds_;
 };

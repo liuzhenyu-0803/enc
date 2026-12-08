@@ -1,5 +1,7 @@
 // 对照真实灯质、三套色表和已知标位，检查符号以及共享的点击轮廓。
 #include "../sdk/qt/nav_symbols.h"
+#include "../sdk/qt/nav_flare.h"
+#include "../sdk/qt/day_portrayal.h"
 #include "../sdk/qt/nav_parts.h"
 #include <enc/day_chart.h>
 #include <enc/feature_info.h>
@@ -46,6 +48,65 @@ bool halfInk(QColor actual, QColor expected)
 class NavSymbolsTest : public QObject {
     Q_OBJECT
 private slots:
+#ifdef Q_OS_WIN
+    // Windows 原版离屏 DC 的 ST2 灯芒保留实心灯色、坐标裁剪与物理尺寸。命中复用这些像素。
+    void cachedGlFlares()
+    {
+        using namespace enc::qt;
+        const double density = 3072./312.;
+        const enc::FeatureInfo source{"LIGHTS", "", 23, {{"LITCHR","2"},{"COLOUR","3"}}};
+        const auto red = compileNavSymbol(source);
+        const auto day = lightFlareTexture(red,density,enc::ColorScheme::Day);
+        QVERIFY(day.active && !day.image.isNull());
+        // 原版缓存整个二次幂纹理。首纹素与透明边距通过 GL_REPEAT 在矩形远角插值。
+        QCOMPARE(day.image.size(),QSize(128,256));
+        QCOMPARE(day.image.pixelColor(0,0),QColor(7,7,7));
+        QCOMPARE(day.image.pixelColor(127,255),QColor(0,0,0,0));
+        const QPointF wrappedCorner(day.image.width()-.25,day.image.height()-.25);
+        QVERIFY(day.ink.contains(wrappedCorner));
+        QCOMPARE(lightFlareTexture(red,density,enc::ColorScheme::Day).image.cacheKey(),day.image.cacheKey());
+        const auto dusk=lightFlareTexture(red,density,enc::ColorScheme::Dusk);
+        QCOMPARE(day.ink,dusk.ink);
+        QVERIFY(dusk.image.cacheKey()!=day.image.cacheKey());
+        QPoint point;
+        for (int y=0; y<day.image.height(); ++y) {
+            for (int x=0; x<day.image.width(); ++x) {
+                const auto color = day.image.pixelColor(x,y);
+                QVERIFY(color.alpha()==0 || color.alpha()==255);
+                if (color==QColor(241,84,105)) {
+                    QCOMPARE(dusk.image.pixelColor(x,y),QColor(80,28,35));
+                    if (x>25 && y>25) point={x,y};
+                }
+            }
+        }
+        QVERIFY(!point.isNull());
+        QVERIFY(hitNavSymbol(red,point+QPointF(.5,.5),96,0,nullptr,density));
+        enc::DayChart chart;
+        chart.objects={source};
+        chart.navPoints.push_back({{0,0},0});
+        DayPortrayal portrayal(chart,0);
+        enc::DepthDisplaySettings settings;
+        settings.displayPixelsPerMm=density;
+        settings.textGroups.clear();
+        const auto camera=QTransform::fromScale(100.,100.);
+        // 只露出远离标位的一截灯芒。其它要素、相邻图或掩膜的空白均不能代替可见笔迹。
+        const QRectF view=camera.inverted().mapRect(QRectF(point,QSize(2,2)));
+        QPainterPath mask;
+        mask.addRect(view);
+        const auto hits=portrayal.hitTest(point+QPointF(.5,.5),camera,mask,view,settings,0,96,1,true);
+        QCOMPARE(hits.size(),std::size_t(1));
+        QCOMPARE(hits.front().feature.recordId,23);
+        QVERIFY(portrayal.hitTest(point+QPointF(.5,.5),camera,{},view,settings,0,96,1,true).empty());
+        const auto cornerView = camera.inverted().mapRect(QRectF(wrappedCorner-QPointF(1,1),QSize(2,2)));
+        QPainterPath cornerClip;
+        cornerClip.addRect(cornerView);
+        const auto edgeHits = portrayal.hitTest(wrappedCorner,camera,cornerClip,cornerView,settings,1,96,1,true);
+        QCOMPARE(edgeHits.size(),std::size_t(1));
+        QCOMPARE(edgeHits.front().feature.recordId,23);
+        const auto coLocated = compileNavSymbol({"LIGHTS","",29,{{"COLOUR","1"}}},0,true);
+        QVERIFY(coLocated.flareAt45 && !lightFlareTexture(coLocated,density,enc::ColorScheme::Day).active);
+    }
+#endif
     // 美国港区红锥和绿罐均按 BOYSHP、CATLAM 和 COLOUR 的组合选取。
     void lateralMarks()
     {

@@ -1,5 +1,6 @@
 // 灯光符号与显示库色名，灯弧和界线按从海上观测的真方位绘制。
 #include "nav_parts.h"
+#include "nav_flare.h"
 #include "lookup_graphics.h"
 #include <algorithm>
 #include <cmath>
@@ -88,12 +89,15 @@ void lightSymbol(NavSymbol& symbol, const char* name, double bearing = 0)
     QTransform transform;
     transform.rotate(bearing);
     transform.scale(mm,mm);
+    const bool flare = !graphic->vectorPivot.isNull();
+    if (flare) {
+        symbol.flareName = QString::fromLatin1(name);
+        symbol.flareBearing = bearing;
+    }
     for (const auto& part : graphic->ink) {
-        const auto token = part.color == "CHBLK" ? ChartColor::CHBLK : part.color == "LITRD" ? ChartColor::LITRD :
-                           part.color == "LITGN" ? ChartColor::LITGN : part.color == "LITYW" ? ChartColor::LITYW :
-                           ChartColor::CHMGD;
-        fill(symbol,transform.map(part.path),token);
+        fill(symbol,transform.map(part.path),lightInkColor(part.color));
         symbol.parts.back().transparency = part.transparency;
+        symbol.parts.back().lightFlare = flare;
     }
 }
 }
@@ -154,6 +158,7 @@ void addLight(NavSymbol& symbol, const FeatureInfo& f, int, bool colocatedLights
         return;
     }
     const bool offsetFlare = colocatedLights && (colours.contains("1") || colours.contains("6") || colours.contains("11"));
+    symbol.flareAt45 = offsetFlare;
     lightSymbol(symbol,flare,offsetFlare ? 45. : 135.);
 }
 }

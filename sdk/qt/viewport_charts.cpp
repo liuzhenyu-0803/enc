@@ -1,6 +1,7 @@
 // 联结覆盖规划与单元绘制缓存，在有局部读取错误时仍发布可用海图。
 #include <enc/qt/viewport_charts.h>
 #include "portrayal_profile.h"
+#include "day_portrayal.h"
 #include <enc/catalog.h>
 
 #include <map>
@@ -40,6 +41,8 @@ ViewportCharts readViewportCharts(const Catalog& catalog, const ChartQuilt& quil
             continue;
         for (auto& patch : plan.visible) {
             const auto& data = loaded.at(patch.index);
+            if (patch.mask.isEmpty() && !data.portrayal->hasBoundaryMarks())
+                continue;
             result.hasDayFeatures |= data.items != 0;
             result.layers.push_back({std::move(patch), data.portrayal});
         }

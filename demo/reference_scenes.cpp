@@ -47,6 +47,7 @@ struct ReferenceScene {
 };
 
 constexpr ReferenceScene scenes[] = {
+    {"native-gl-harbor", "原生 OpenGL · 港图水深、陆地与岸线", harbor, wreck352, 6093, false},
     {"native-gl-wreck352", "原生 OpenGL · 水深区与沉船", harbor, wreck352, 12000, false},
     {"mercator-quilt", "Web Mercator · 多图幅海图叠加", harbor, {-76.575, 39.222}, 120000, false},
     {"mercator-wreck352", "Web Mercator · 港图三点对照", harbor, wreck352, 12000, false},
@@ -65,8 +66,8 @@ constexpr ReferenceScene scenes[] = {
     {"s64-base", "S-64 基本显示测试页（AA5DBASE）", base, {9.91666665, 10.08333335}, 60000, false},
     {"landmark2", "显著地标（标准显示 #2）", standard, {10.15545,10.10963}, 12000, false},
     {"fairway43", "航道（标准显示 #43）", standard, {10.121545,10.153585}, 16000, false},
-    {"anchorage197", "锚地（标准显示 #197）", standard, {10.011172,10.156080}, 16000, false},
-    {"restricted161", "限制区（标准显示 #161）", standard, {10.131081,10.069913}, 16000, false},
+    {"anchorage197", "锚地（标准显示 #197）", standard, {10.011455,10.15770502}, 16000, false},
+    {"restricted161", "限制区（标准显示 #161）", standard, {10.1314835,10.07057837}, 16000, false},
     {"dredged57", "疏浚区（基本显示 #57）", base, {9.913,10.074}, 22000, false},
     {"kelp64", "海藻点（其他显示 #64）", other, {10.3113588,10.0229631}, 12000, true},
     {"kelp70", "海藻面（其他显示 #70）", other, {10.30009,10.021985}, 12000, true},
@@ -172,16 +173,18 @@ bool MainWindow::replayReferenceScene(const QString& id, bool locateSample)
             return false;
         }
     }
-    const bool native = id == QLatin1String("native-gl-wreck352");
+    const bool harborBase = id == QLatin1String("native-gl-harbor");
+    const bool native = harborBase || id == QLatin1String("native-gl-wreck352");
     if (native || quilt || id == QLatin1String("overlay-wreck352") || id == QLatin1String("mercator-wreck352")) {
         const auto projection = id == QLatin1String("overlay-wreck352") ? enc::qt::OverlayProjection::Geographic
                                                                         : enc::qt::OverlayProjection::WebMercator;
-        const auto kind = native ? OverlayScene::Kind::Native : quilt ? OverlayScene::Kind::Quilt : OverlayScene::Kind::Single;
+        const auto kind = harborBase ? OverlayScene::Kind::NativeBase : native ? OverlayScene::Kind::Native :
+                          quilt ? OverlayScene::Kind::Quilt : OverlayScene::Kind::Single;
         if (overlayScene_ && (!overlayScene_->isVisible() || overlayScene_->projection() != projection || overlayScene_->kind() != kind))
             delete overlayScene_.data();
         if (!overlayScene_) {
             if (native)
-                overlayScene_ = new OverlayScene(catalog_->cells[index], scene->center, scene->scale, overlayWorkers_, this);
+                overlayScene_ = new OverlayScene(catalog_->cells[index], scene->center, scene->scale, overlayWorkers_, this, kind);
             else if (quilt)
                 overlayScene_ = new OverlayScene(catalog_, scene->center, scene->scale, overlayWorkers_, this);
             else

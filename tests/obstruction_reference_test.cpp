@@ -1,5 +1,7 @@
 // 从 Qt Demo 的参考场景入口读取 IHO 原图，核对对象、实际墨迹、邻近水域及参数切换。
 #include "main_window.h"
+#include "../sdk/qt/depth_symbols.h"
+#include "../sdk/qt/hazard_portrayal.h"
 #include <enc/qt/map_view.h>
 #include <QDir>
 #include <QDoubleSpinBox>
@@ -13,7 +15,7 @@ namespace {
 using enc::qt::MapView;
 using enc::qt::FeatureHit;
 constexpr QRgb water = qRgb(186, 213, 225), magenta = qRgb(197, 69, 195);
-constexpr QRgb land = qRgb(201, 185, 122), shallow = qRgb(115, 182, 239);
+constexpr QRgb landMark = qRgb(83, 89, 93), shallow = qRgb(115, 182, 239);
 
 // 物理图元由地图按设备 DPI 绘制；投影控制点使用实际视口的逻辑像素。
 QPoint pixel(const MapView& map, double lon, double lat)
@@ -149,9 +151,41 @@ private slots:
             contour->setValue(5);
             const auto ordinary = frame(*map);
             QCOMPARE(ink(ordinary, center, magenta), 0);
-            QVERIFY(ink(ordinary, center, shallow) > 10);
+            // DANGER51 的浅色半透明中心取自图集。安全水深只改变 SNDFRM02 数字。
             depth->setValue(9);
-            QCOMPARE(ink(frame(*map), center, shallow), 0);
+            const auto atNine = frame(*map);
+            // 上游比较 10.01 米与安全水深，11 米才切换为浅水码位。
+            depth->setValue(11);
+            const auto changedDigits = frame(*map);
+            // 在图集投影后的透明度掩膜中挑出有墨迹且不可能触及数字的像素，比较所有这些像素。
+            const auto anchor = pixel(*map,9.8393611,10.0050249);
+            const double dpi = ordinary.logicalDpiX(), ratio = ordinary.devicePixelRatioF();
+            const auto* danger = enc::qt::hazardBitmap(enc::HazardGlyph::DANGER51,enc::ColorScheme::Day);
+            QVERIFY(danger);
+            const auto body = enc::qt::hazardBitmapBounds(danger->bounds96,dpi,ratio).translated(anchor);
+            QRegion number;
+            for (double threshold : {9.,10.,11.}) {
+                for (const auto* digit : enc::qt::wreckSoundingGlyphs(10.,threshold,false,false,enc::ColorScheme::Day)) {
+                    const auto box = enc::qt::hazardBitmapBounds(digit->bounds96,dpi,ratio).translated(anchor);
+                    number += box.adjusted(-2,-2,2,2).toAlignedRect();
+                }
+            }
+            int outsideDigits = 0, changedFromIsolated = 0;
+            for (int y=qCeil(body.top()); y<body.bottom(); ++y) {
+                for (int x=qCeil(body.left()); x<body.right(); ++x) {
+                    const QPoint pt(x,y);
+                    const int i = int((x+.5-body.x()) * danger->image.width()/body.width());
+                    const int j = int((y+.5-body.y()) * danger->image.height()/body.height());
+                    if (number.contains(pt) || !danger->image.rect().contains(i,j) || danger->image.pixelColor(i,j).alpha() < 100)
+                        continue;
+                    ++outsideDigits;
+                    changedFromIsolated += ordinary.pixel(pt) != original.pixel(pt);
+                    QCOMPARE(atNine.pixel(pt),ordinary.pixel(pt));
+                    QCOMPARE(changedDigits.pixel(pt),ordinary.pixel(pt));
+                }
+            }
+            QVERIFY(outsideDigits > 10 && changedFromIsolated > 0);
+            QVERIFY(changedDigits.copy(number.boundingRect()) != ordinary.copy(number.boundingRect()));
             depth->setValue(10);
             contour->setValue(15);
             QCOMPARE(ink(frame(*map), center, magenta), 0);
@@ -159,12 +193,13 @@ private slots:
             QCOMPARE(ink(original, center, magenta), 0);
             if (rcid == 89) {
                 QVERIFY(feature.attribute("VALSOU") == "10" && feature.attribute("WATLEV") == "1");
-                QVERIFY(ink(original, center, land, 12) > 2);
+                QVERIFY(ink(original, center, landMark, 8) > 2);
                 depth->setValue(9);
-                QCOMPARE(ink(frame(*map), center, land, 12), 0);
+                QCOMPARE(frame(*map).copy(QRect(center-QPoint(6,6),QSize(13,13))),
+                         original.copy(QRect(center-QPoint(6,6),QSize(13,13))));
             } else {
                 QVERIFY(feature.attribute("VALSOU").empty() && feature.attribute("WATLEV") == "2");
-                QVERIFY(ink(original, center, qRgb(7, 7, 7), 32) > 3);
+                QVERIFY(ink(original, center, landMark, 8) > 2);
             }
         }
         depth->setValue(10);

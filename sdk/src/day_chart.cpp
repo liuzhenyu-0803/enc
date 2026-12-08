@@ -193,14 +193,17 @@ void appendLinkedLine(const LinkedLine& source, const std::unordered_map<int, Ed
             part->scaleMinimum = source.scaleMinimum;
             part->positionQuality = edge.quality;
         }
-        if (part->lines.empty() || previousNode != start)
+        if (part->lines.empty() || previousNode != start) {
             part->lines.push_back({*nodes.at(start)});
+            part->lineEdges.emplace_back();
+        }
         Ring& line = part->lines.back();
         if (link.reversed)
             line.insert(line.end(), edge.interior.rbegin(), edge.interior.rend());
         else
             line.insert(line.end(), edge.interior.begin(), edge.interior.end());
         line.push_back(*nodes.at(end));
+        part->lineEdges.back().push_back({line.size()-1,link.reversed,link.id,start,end});
         previousNode = end;
     }
 }
@@ -266,7 +269,7 @@ void readAreasAndLines(GDALDataset& dataset, DayChart& result, s57::HazardReader
         points.insert(points.end(), edge.interior.begin(), edge.interior.end());
         points.push_back(*nodes.at(edge.lastNode));
         if (hazards.edgeRefs.count(entry.first))
-            hazards.appendEdge(entry.first, points, edge.quality);
+            hazards.appendEdge(entry.first, points, edge.quality, edge.firstNode, edge.lastNode);
         lookup.attachEdge(entry.first, points, edge.quality);
     }
     for (const auto& line : lines) {
@@ -370,6 +373,7 @@ DayChart readChart(const std::filesystem::path& file, const Cell* indexed, const
         if (!dataset->GetLayerByName("M_COVR"))
             throw std::runtime_error("缺少海图覆盖图层，请检查单元和 S-57 对象字典");
         DayChart result;
+        result.compilationScale=cell.scale;
         s57::HazardReader hazards(result);
         for (const auto& [layer, kind] : {std::pair{"WRECKS", HazardKind::Wreck},
                                          std::pair{"OBSTRN", HazardKind::Obstruction},

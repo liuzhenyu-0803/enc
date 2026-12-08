@@ -1,5 +1,6 @@
 // 检验真实四条记录以外的安全设置、水域组合、质量和屏边裁剪分支。
 #include "../sdk/qt/day_portrayal.h"
+#include "../sdk/qt/lookup_engine.h"
 #include <QImage>
 #include <QPainter>
 #include <QtTest>
@@ -54,31 +55,46 @@ private slots:
         QCOMPARE(prepareHazard(rock).dangerDepth, 0.01);
         rock.waterLevel = 2;
         style = hazardStyle(prepareHazard(rock), {10, 10});
-        QCOMPARE(style.glyph, HazardGlyph::UWTROC04);
+        QCOMPARE(style.glyph, HazardGlyph::LNDARE01);
         QCOMPARE(style.priority, 8);
         QVERIFY(!style.ignoreScaleMinimum && !style.showDepth);
     }
 
-    // 已知深度先与安全水深比较，出水点和潮间带使用各自的图形和水深标注。
+    // 固定版 OBSTRN04 在 20 米处分支，WATLEV、源类型与缺失水深分别参与选择。
     void tidalPoints()
     {
-        Obstruction obstruction;
-        obstruction.waterLevel = 1;
-        obstruction.depth = 10;
-        auto style = hazardStyle(prepareHazard(obstruction), {15, 10});
-        QCOMPARE(style.glyph, HazardGlyph::OBSTRN11);
-        QVERIFY(!style.showDepth);
-        style = hazardStyle(prepareHazard(obstruction), {15, 9});
-        QCOMPARE(style.glyph, HazardGlyph::DANGER02);
-        QVERIFY(style.showDepth);
-        obstruction.waterLevel = 4;
-        style = hazardStyle(prepareHazard(obstruction), {15, 10});
-        QCOMPARE(style.glyph, HazardGlyph::DANGER03);
-        QVERIFY(style.showDepth);
-        obstruction.kind = HazardKind::Rock;
-        style = hazardStyle(prepareHazard(obstruction), {15, 10});
-        QCOMPARE(style.glyph, HazardGlyph::UWTROC04);
-        QVERIFY(!style.showDepth);
+        Obstruction point;
+        point.depth = 20.;
+        const auto glyph = [&](int water, HazardGlyph expected, bool depth) {
+            point.waterLevel = water;
+            for (const double safetyDepth : {9., 20., 30.}) {
+                const auto style = hazardStyle(prepareHazard(point), {15, safetyDepth});
+                QCOMPARE(style.glyph, expected);
+                QCOMPARE(style.showDepth, depth);
+            }
+        };
+        glyph(0, HazardGlyph::DANGER01, true);
+        glyph(1, HazardGlyph::LNDARE01, false);
+        glyph(2, HazardGlyph::LNDARE01, false);
+        glyph(3, HazardGlyph::DANGER52, true);
+        glyph(4, HazardGlyph::DANGER53, true);
+        glyph(5, HazardGlyph::DANGER53, true);
+        glyph(6, HazardGlyph::DANGER51, true);
+        point.kind = HazardKind::Rock;
+        glyph(3, HazardGlyph::DANGER51, true);
+        glyph(4, HazardGlyph::UWTROC04, false);
+        point.depth = 20.1;
+        glyph(4, HazardGlyph::DANGER52, true);
+        point.kind = HazardKind::Obstruction;
+        glyph(1, HazardGlyph::DANGER52, true);
+        point.depth.reset();
+        glyph(2, HazardGlyph::OBSTRN11, false);
+        glyph(3, HazardGlyph::OBSTRN01, false);
+        glyph(4, HazardGlyph::OBSTRN03, false);
+        point.kind = HazardKind::Rock;
+        glyph(2, HazardGlyph::LNDARE01, false);
+        glyph(3, HazardGlyph::UWTROC03, false);
+        glyph(0, HazardGlyph::UWTROC04, false);
     }
 
     // 线的定位质量由每条边处理；普通浅水边、深水边和危险面图案彼此独立。
@@ -140,22 +156,81 @@ private slots:
             painter.setWorldTransform(camera);
             QCOMPARE(portrayal.paint(painter, mask, viewport, settings), std::size_t(2));
             painter.end();
-            QCOMPARE(image.pixelColor(50, 50), chartColor(ColorScheme::Day, raised ? ChartColor::LANDA : ChartColor::CSTLN));
+            QCOMPARE(image.pixelColor(50, 50), raised ? hazardBitmap(HazardGlyph::LNDARE01,ColorScheme::Day)->image.pixelColor(3,3) : chartColor(ColorScheme::Day, ChartColor::CSTLN));
         }
     }
 
-    // 两种洋红符号用实际笔迹区分，浮障上半的交叉与下半的波峰之间留有空白。
-    void floatingAndIsolatedInk()
+    // 各配色的实际 RGBA、像素盒与定位点均须使用同一套桌面图集。
+    void atlasPoints()
     {
-        const auto& floating = hazardSymbol(HazardGlyph::FLTHAZ02);
-        const auto& isolated = hazardSymbol(HazardGlyph::ISODGR01);
-        QCOMPARE(floating.parts.size(), std::size_t(1));
-        QCOMPARE(isolated.parts.size(), std::size_t(1));
-        const double mm = 96. / 25.4;
-        const QPointF upperCross(0., -1.05 * mm), gap(1.6 * mm, .15 * mm);
-        QVERIFY(floating.parts[0].shape.contains(upperCross));
-        QVERIFY(!floating.parts[0].shape.contains(gap));
-        QVERIFY(isolated.parts[0].shape.contains(gap));
+        struct Entry { HazardGlyph glyph; const char* name; };
+        const Entry symbols[] = {
+            {HazardGlyph::DANGER01,"DANGER01"}, {HazardGlyph::DANGER02,"DANGER02"},
+            {HazardGlyph::DANGER03,"DANGER03"}, {HazardGlyph::DANGER51,"DANGER51"},
+            {HazardGlyph::DANGER52,"DANGER52"}, {HazardGlyph::DANGER53,"QUESMRK1"},
+            {HazardGlyph::WRECKS01,"WRECKS01"}, {HazardGlyph::WRECKS04,"WRECKS04"},
+            {HazardGlyph::WRECKS05,"WRECKS05"}, {HazardGlyph::WRECKS07,"WRECKS07"},
+            {HazardGlyph::ISODGR01,"ISODGR01"}, {HazardGlyph::FOULGND1,"FOULGND1"},
+            {HazardGlyph::ACHARE02,"ACHARE02"}, {HazardGlyph::OBSTRN01,"OBSTRN01"},
+            {HazardGlyph::OBSTRN03,"OBSTRN03"}, {HazardGlyph::OBSTRN11,"OBSTRN11"},
+            {HazardGlyph::UWTROC03,"UWTROC03"}, {HazardGlyph::UWTROC04,"UWTROC04"},
+            {HazardGlyph::LOWACC01,"LOWACC01"}, {HazardGlyph::LNDARE01,"LNDARE01"}
+        };
+        for (const auto scheme : {ColorScheme::Day,ColorScheme::Dusk,ColorScheme::Night}) {
+            for (const auto& entry : symbols) {
+                const auto* bitmap = hazardBitmap(entry.glyph, scheme);
+                QVERIFY2(bitmap,entry.name);
+                QCOMPARE(bitmap->image,lookupEngine().symbolBitmap(QString::fromLatin1(entry.name),scheme));
+                QCOMPARE(bitmap->bounds96.size(),QSizeF(bitmap->image.size()));
+            }
+            QVERIFY(!hazardBitmap(HazardGlyph::None,scheme));
+            QVERIFY(!hazardBitmap(HazardGlyph::FLTHAZ02,scheme));
+        }
+        QCOMPARE(hazardBitmap(HazardGlyph::OBSTRN01,ColorScheme::Day)->bounds96,QRectF(-6,-6,13,13));
+        QCOMPARE(hazardBitmap(HazardGlyph::LOWACC01,ColorScheme::Day)->bounds96,QRectF(-36,-39,34,37));
+        QCOMPARE(hazardBitmapBounds(QRectF(-36,-39,34,37),120.,1.5),QRectF(-67./1.5,-73./1.5,63./1.5,69./1.5));
+        const auto& floating=hazardSymbol(HazardGlyph::FLTHAZ02);
+        QVERIFY(!floating.parts.empty());
+        QCOMPARE(hazardBitmap(HazardGlyph::ISODGR01,ColorScheme::Day)->image.pixelColor(10,10).alpha(),0);
+    }
+
+    // LOWACC01 的问号偏离标位。视口只含问号时仍须从同一套图集绘制和点中真实对象。
+    void lowAccuracyOutsideAnchor()
+    {
+        DayChart chart;
+        chart.objects = {{"OBSTRN", "", 341, {}}};
+        Obstruction point;
+        point.objectIndex = 0;
+        point.waterLevel = 3;
+        point.positionQuality = 4;
+        point.position = {.5,-.5};
+        chart.obstructions = {point};
+        const DayPortrayal portrayal(chart,0);
+        const auto camera = QTransform::fromScale(200.,200.);
+        const auto* mark = hazardBitmap(HazardGlyph::LOWACC01,ColorScheme::Day);
+        QVERIFY(mark);
+        QPoint probe;
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < mark->image.width(); ++x)
+                if (mark->image.pixelColor(x,y).alpha() > 160)
+                    probe = QPoint(100,100) + mark->bounds96.topLeft().toPoint() + QPoint(x,y);
+        QVERIFY(!probe.isNull());
+        const QRectF viewport = camera.inverted().mapRect(QRectF(probe-QPoint(2,2),QSize(5,5)));
+        QPainterPath coverage;
+        coverage.addRect(viewport);
+        QImage canvas(200,200,QImage::Format_ARGB32_Premultiplied);
+        canvas.setDotsPerMeterX(qRound(96/.0254));
+        canvas.setDotsPerMeterY(qRound(96/.0254));
+        canvas.fill(Qt::transparent);
+        QPainter painter(&canvas);
+        painter.setWorldTransform(camera);
+        QCOMPARE(portrayal.paint(painter,coverage,viewport,{},0,ColorScheme::Day,{},true),std::size_t(1));
+        painter.end();
+        const auto source = probe - QPoint(100,100) - mark->bounds96.topLeft().toPoint();
+        QCOMPARE(canvas.pixelColor(probe).alpha(),mark->image.pixelColor(source).alpha());
+        const auto hits = portrayal.hitTest(probe,camera,coverage,viewport,{},0,96);
+        QCOMPARE(hits.size(),std::size_t(1));
+        QCOMPARE(hits.front().feature.recordId,341);
     }
 
     // 纯水平或垂直的浮障线仅一端伸入视口，线中标位位于屏外。

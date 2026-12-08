@@ -1,53 +1,55 @@
 // 将选中的危险符号、标深和定位质量标记依次绘制到地理锚点。
 #include "hazard_portrayal.h"
 #include "depth_symbols.h"
+#include "straight_image.h"
+#include "lookup_engine.h"
 #include <QPainter>
+#include <QVarLengthArray>
 
 namespace enc::qt {
-namespace {
-// 将原始图集像素框按设备密度放到锚点，颜色和透明度直接来自对应配色图集。
-void drawBitmap(QPainter& painter, const QImage& image, QRectF bounds, QPointF anchor, double dpi)
-{
-    const double scale = dpi / 96.;
-    const QRectF target(anchor + bounds.topLeft() * scale, bounds.size() * scale);
-    painter.save();
-    painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    painter.drawImage(target, image);
-    painter.restore();
-}
-
-// 原始位图使用桌面图集的定位点和透明度；其余符号继续使用已编译的矢量墨迹。
-void drawMark(QPainter& painter, HazardGlyph glyph, QPointF anchor, double dpi, ColorScheme scheme)
-{
-    if (const auto* bitmap = hazardBitmap(glyph, scheme)) {
-        drawBitmap(painter, bitmap->image, bitmap->bounds96, anchor, dpi);
-    } else {
-        drawNavSymbol(painter, hazardSymbol(glyph), anchor, dpi, scheme);
-    }
-}
-}
-
 // 按 WRECKS02 的顺序叠画主符号、文字、净空线、标深与位置质量。
 void drawHazardMark(QPainter& painter, const HazardRules& rules, const HazardStyle& style,
                    QPointF anchor, double dpi, double safetyDepth, ColorScheme scheme,
                    const std::set<int>* textGroups)
 {
-    drawMark(painter, style.glyph, anchor, dpi, scheme);
-    if (style.showWreckLabel)
-        drawNavSymbol(painter, wreckLabelSymbol(), anchor, dpi, scheme, textGroups);
+    QVarLengthArray<StraightImage,8> sprites;
+    const double ratio = painter.device()->devicePixelRatioF();
+    const auto flush = [&] {
+        if (sprites.isEmpty()) return;
+        painter.save();
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        drawStraightImages(painter,sprites.constData(),sprites.size());
+        painter.restore();
+        sprites.clear();
+    };
+    const auto bitmap = [&](QRectF bounds, const QRect& atlasRect) {
+        const auto target = hazardBitmapBounds(bounds,dpi,ratio).translated(anchor);
+        sprites.append({target,lookupEngine().symbolAtlas(scheme),ImageInk::Symbol,atlasRect});
+    };
+    const auto mark = [&](HazardGlyph glyph) {
+        if (const auto* image = hazardBitmap(glyph,scheme)) bitmap(image->bounds96,image->atlasRect);
+        else { flush(); drawNavSymbol(painter,hazardSymbol(glyph),anchor,dpi,scheme); }
+    };
+    mark(style.glyph);
+    if (style.showWreckLabel && (!textGroups || textGroups->count(-1) || textGroups->count(21))) {
+        const auto run = wreckLabel(dpi,ratio,scheme,true);
+        sprites.append({run.bounds.translated(anchor),run.image,ImageInk::Text});
+    }
     if (style.showSafeClearance)
-        drawMark(painter, HazardGlyph::WRECKS07, anchor, dpi, scheme);
+        mark(HazardGlyph::WRECKS07);
     if (style.showDepth && rules.depth) {
-        if (style.glyph == HazardGlyph::DANGER51 || style.glyph == HazardGlyph::DANGER52) {
+        if (rules.geometry == HazardGeometry::Point) {
             for (const auto* digit : wreckSoundingGlyphs(*rules.depth, safetyDepth, rules.swept, rules.unreliable, scheme)) {
-                if (digit->image.isNull()) drawNavSymbol(painter, digit->vector, anchor, dpi, scheme);
-                else drawBitmap(painter, digit->image, digit->bounds96, anchor, dpi);
+                if (digit->image.isNull()) { flush(); drawNavSymbol(painter, digit->vector, anchor, dpi, scheme); }
+                else bitmap(digit->bounds96,digit->atlasRect);
             }
         } else {
+            flush();
             drawSounding(painter, anchor, *rules.depth, safetyDepth, rules.swept, rules.unreliable, dpi / 25.4, scheme);
         }
     }
     if (style.lowAccuracy)
-        drawNavSymbol(painter, hazardSymbol(HazardGlyph::LOWACC01), anchor, dpi, scheme);
+        mark(HazardGlyph::LOWACC01);
+    flush();
 }
 }

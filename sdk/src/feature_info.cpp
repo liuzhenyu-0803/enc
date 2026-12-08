@@ -51,6 +51,7 @@ int appendFeatureInfo(const OGRFeature& feature, DayChart& chart)
     auto& info = chart.objects.emplace_back();
     info.objectClass = feature.GetDefnRef()->GetName();
     info.recordId = feature.GetFieldAsInteger("RCID");
+    info.sourceOrder = feature.GetFID();
     for (int i = 0; i < feature.GetFieldCount(); ++i) {
         if (!feature.IsFieldSetAndNotNull(i))
             continue;

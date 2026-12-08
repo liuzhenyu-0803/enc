@@ -18,6 +18,9 @@ QPointF projectAnchor(const GeoPoint& point, double longitude, OverlayProjection
 QPainterPath projectLine(const Ring& points, OverlayProjection projection, bool closed = false);
 // 将经度平移整数个周期，使多边形位于参考经度附近。
 QPainterPath alignTo(QPainterPath path, double longitude);
+// OpenCPN 的 GL 虚线按 SENC 内部顶点的源方向取相位，连接段按要素方向。
+void appendDashEdge(QPainterPath& target, const Ring& edge, bool reversed,
+                    OverlayProjection projection, double longitude);
 // 保留外环和内环，生成奇偶填充的投影面。
 QPainterPath projectPolygon(const Polygon& polygon, OverlayProjection projection);
 // 合并单元的有效覆盖并扣除显式无数据区，供接边和单元叠加共用。

@@ -192,7 +192,7 @@ def source_rows(xml, dictionary):
             atlas = resources.atlas_symbols(entry.findtext("instruction", ""))
         atlas_evidence = "three-png" if atlas else ""
         if {"BCNSTK82", "BCNSTK83", "TOPSHPD5"}.intersection(atlas):
-            atlas_evidence = "day-png-restored-dusk-night"
+            atlas_evidence = "three-png-transparent-dusk-night"
         result.append({
             "row": i, "rcid": rcid, "id": entry.get("id"), "table": table,
             "geometry": entry.findtext("type"), "object": name,

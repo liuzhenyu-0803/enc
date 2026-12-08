@@ -31,16 +31,18 @@ Paper,Point,fallback,candidate,self,lookup-fallback,,,,,,unsampled,other-point,,
 Paper,Point,geo-meta,candidate,self,depth-coast,,,,,,unsampled,other-point,,1,SOUNDG,2375
 Paper,Point,geo-meta,candidate,self,hazard,,,,,,unsampled,other-point,,9,OBSTRN UWTROC WRECKS,2307 2309 2311 2313 2315 2509 2529-2531
 Paper,Point,geo-meta,candidate,self,hazard,SY:FLTHAZ02:missing,,,,,unsampled,other-point,,5,OBSTRN,2306 2308 2310 2312 2314
-Paper,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,other-aids,,65,DISMAR FOGSIG LITFLT LITVES LNDMRK PILPNT RADRFL RADSTA RDOSTA RETRFL RTPBCN,2178-2179 2181 2203 2206 2230-2231 2233-2235 2241-2287 2318 2337-2339 2348-2350 2353
-Paper,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,other-aids,three-png,31,LITFLT LITVES LNDMRK,2201-2202 2204-2205 2209-2229 2232 2236-2240
-Paper,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,other-point,,134,AIRARE BUAARE BUISGL CGUSTA CHKPNT CRANES CTRPNT CTSARE CURENT DAMCON FORSTC FSHFAC GATCON GRIDRN HULKES LNDELV LNDRGN LOCMAG LOGPON MAGVAR MARCUL NEWOBJ OFSPLF PILBOP PRDARE PYLONS RAPIDS RCTLPT RDOCAL ROADWY RSCSTA RUNWAY SBDARE SEAARE SILTNK SISTAT SISTAW SLOGRD SMCFAC SNDWAV SPLARE SPRING TS_FEB TS_PAD TS_PNH TS_PRH TS_TIS TUNNEL T_HMON T_NHMN T_TIMS VEGATN WATFAL WATTUR WEDKLP,1716 1998 2000-2026 2028-2034 2182-2193 2198 2208 2288-2292 2304 2316-2317 2322-2336 2340-2347 2351-2352 2354-2368 2370 2373-2374 2376-2377 2497-2508 2510-2528
-Paper,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,restrictions,,8,ACHARE ACHBRT CTNARE DMPGRD ICNARE MIPARE PIPARE PRCARE,1713-1714 2027 2180 2199 2293 2319 2321
-Paper,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,structures,,16,BERTHS BRIDGE HRBFAC MORFAC PIPSOL SLCONS,1825 1997 2194-2197 2295-2302 2320 2369
-Paper,Point,geo-meta,candidate,self,lookup,,,,parenthesis,,unsampled,other-point,,1,LNDARE,2207
+Paper,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,other-aids,,1,DISMAR,2179
+Paper,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,other-aids,three-png,95,DISMAR FOGSIG LITFLT LITVES LNDMRK PILPNT RADRFL RADSTA RDOSTA RETRFL RTPBCN,2178 2181 2201-2206 2209-2287 2318 2337-2339 2348-2350 2353
+Paper,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,other-point,,29,CHKPNT CURENT DAMCON GRIDRN LOGPON NEWOBJ PRDARE RAPIDS RCTLPT RDOCAL ROADWY RUNWAY SBDARE SEAARE SMCFAC TS_FEB TUNNEL VEGATN WATFAL,2025 2030-2032 2034 2193 2290 2304 2335 2340-2347 2351 2354-2356 2373 2497-2500 2505 2525-2526
+Paper,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,other-point,three-png,105,AIRARE BUAARE BUISGL CGUSTA CRANES CTRPNT CTSARE DAMCON FORSTC FSHFAC GATCON HULKES LNDELV LNDRGN LOCMAG MAGVAR MARCUL OFSPLF PILBOP PRDARE PYLONS RSCSTA SILTNK SISTAT SISTAW SLOGRD SNDWAV SPLARE SPRING TS_PAD TS_PNH TS_PRH TS_TIS T_HMON T_NHMN T_TIMS VEGATN WATTUR WEDKLP,1716 1998 2000-2024 2026 2028-2029 2033 2182-2192 2198 2208 2288-2289 2291-2292 2316-2317 2322-2334 2336 2352 2357-2368 2370 2374 2376-2377 2501-2504 2506-2508 2510-2524 2527-2528
+Paper,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,restrictions,three-png,8,ACHARE ACHBRT CTNARE DMPGRD ICNARE MIPARE PIPARE PRCARE,1713-1714 2027 2180 2199 2293 2319 2321
+Paper,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,structures,,2,BRIDGE PIPSOL,1997 2320
+Paper,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,structures,three-png,14,BERTHS HRBFAC MORFAC SLCONS,1825 2194-2197 2295-2302 2369
+Paper,Point,geo-meta,candidate,self,lookup,,,,parenthesis,,unsampled,other-point,three-png,1,LNDARE,2207
 Paper,Point,geo-meta,candidate,self,lookup,SY:NEWOBJ01:missing,,,,,unsampled,other-point,,1,NEWOBJ,2305
-Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,,,unsampled,other-point,,100,BCNCAR BCNISD BCNLAT BCNSAW BCNSPP BOYCAR BOYINB BOYISD BOYLAT BOYSAW BOYSPP DAYMAR,1725-1730 1733-1738 1751-1752 1757-1759 1765-1770 1773 1776-1781 1804 1810-1811 1813-1818 1824 1854-1862 1865 1872-1880 1918-1926 1933-1934 1936-1939 1965 1985-1986 1988-1994 1996 2120 2142 2144-2148 2167-2172 2176-2177
-Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,,,unsampled,other-point,day-png-restored-dusk-night,4,BCNLAT BOYLAT,3028-3029 3033-3034
-Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,,,unsampled,other-point,three-png,325,BCNCAR BCNISD BCNLAT BCNSAW BCNSPP BOYCAR BOYINB BOYISD BOYLAT BOYSAW BOYSPP DAYMAR,1717-1724 1731-1732 1739-1750 1753-1756 1760-1764 1771-1772 1774-1775 1783-1784 1786-1803 1805-1809 1812 1819-1823 1826-1853 1863-1864 1866-1871 1881-1886 1888-1917 1927-1932 1935 1940-1964 1966-1984 1987 1995 2035-2039 2041-2047 2049-2055 2057 2059-2066 2068-2076 2078-2082 2084-2119 2121-2141 2143 2149-2166 2173-2175 2999-3003 3010-3011 3031-3032 3035-3036 3041-3042
+Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,,,unsampled,other-point,,14,DAYMAR,2120 2142 2144-2148 2167-2172 2176
+Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,,,unsampled,other-point,three-png,411,BCNCAR BCNISD BCNLAT BCNSAW BCNSPP BOYCAR BOYINB BOYISD BOYLAT BOYSAW BOYSPP DAYMAR,1717-1781 1783-1784 1786-1824 1826-1886 1888-1996 2035-2039 2041-2047 2049-2055 2057 2059-2066 2068-2076 2078-2082 2084-2119 2121-2141 2143 2149-2166 2173-2175 2177 2999-3003 3010-3011 3031-3032 3035-3036 3041-3042
+Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,,,unsampled,other-point,three-png-transparent-dusk-night,4,BCNLAT BOYLAT,3028-3029 3033-3034
 Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,,parenthesis,,unsampled,other-point,three-png,6,DAYMAR,2040 2048 2058 2067 2077 2083
 Paper,Point,geo-meta,candidate,self,lookup-paper-nav,,,CATLAM,,,unsampled,other-point,,1,BCNSPP,1785
 Paper,Point,geo-meta,candidate,self,lookup-paper-nav,SY:BCNCON81:missing,SY:BCNCON81:missing,BOYSHP,,,unsampled,other-point,,1,BCNSPP,1782
@@ -115,15 +117,18 @@ Simplified,Point,geo-meta,candidate,self,hazard,,,,,,partial,wreck-safety,,1,WRE
 Simplified,Point,geo-meta,candidate,self,hazard,,,,,,sampled,wreck-remains,,2,WRECKS,1297-1298
 Simplified,Point,geo-meta,candidate,self,hazard,,,,,,unsampled,other-point,,4,OBSTRN,1192 1194 1196 1198
 Simplified,Point,geo-meta,candidate,self,hazard,SY:FLTHAZ02:missing,,,,,unsampled,other-point,,5,OBSTRN,1191 1193 1195 1197 1199
-Simplified,Point,geo-meta,candidate,self,lookup,,,,,,sampled,kelp64,,1,WEDKLP,1296
-Simplified,Point,geo-meta,candidate,self,lookup,,,,,,sampled,landmark2,,1,LNDMRK,1173
-Simplified,Point,geo-meta,candidate,self,lookup,,,,,,sampled,landmark24,,1,LNDMRK,1140
-Simplified,Point,geo-meta,candidate,self,lookup,,,,,,sampled,ordinary-tower,,1,LNDMRK,1169
-Simplified,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,other-aids,,47,DISMAR FOGSIG LITFLT LITVES LNDMRK PILPNT RADRFL RADSTA RDOSTA RETRFL RTPBCN,1110-1111 1113 1133-1134 1137-1139 1141-1168 1170-1172 1174 1203 1222-1224 1234-1235 1238
-Simplified,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,other-point,,133,AIRARE BUAARE BUISGL CGUSTA CHKPNT CRANES CTRPNT CTSARE CURENT DAMCON FORSTC FSHFAC GATCON GRIDRN HULKES LNDELV LNDRGN LOCMAG LOGPON MAGVAR MARCUL NEWOBJ OFSPLF PILBOP PRDARE PYLONS RAPIDS RCTLPT RDOCAL ROADWY RSCSTA RUNWAY SBDARE SEAARE SILTNK SISTAT SISTAW SLOGRD SMCFAC SNDWAV SPLARE SPRING TS_FEB TS_PAD TS_PNH TS_PRH TS_TIS TUNNEL T_HMON T_NHMN T_TIMS VEGATN WATFAL WATTUR,965 1067 1069-1095 1097-1103 1114-1125 1130 1136 1175-1179 1189 1201-1202 1207-1221 1225-1232 1236-1237 1239-1253 1255 1258-1259 1261-1262 1265-1276 1278-1295
-Simplified,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,restrictions,,8,ACHARE ACHBRT CTNARE DMPGRD ICNARE MIPARE PIPARE PRCARE,962-963 1096 1112 1131 1180 1204 1206
-Simplified,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,structures,,14,BERTHS BRIDGE HRBFAC MORFAC PIPSOL SLCONS,1022 1066 1126-1129 1182-1187 1205 1254
-Simplified,Point,geo-meta,candidate,self,lookup,,,,parenthesis,,partial,land-point,,1,LNDARE,1135
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,sampled,kelp64,three-png,1,WEDKLP,1296
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,sampled,landmark2,three-png,1,LNDMRK,1173
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,sampled,landmark24,three-png,1,LNDMRK,1140
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,sampled,ordinary-tower,three-png,1,LNDMRK,1169
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,other-aids,,1,DISMAR,1111
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,other-aids,three-png,46,DISMAR FOGSIG LITFLT LITVES LNDMRK PILPNT RADRFL RADSTA RDOSTA RETRFL RTPBCN,1110 1113 1133-1134 1137-1139 1141-1168 1170-1172 1174 1203 1222-1224 1234-1235 1238
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,other-point,,29,CHKPNT CURENT DAMCON GRIDRN LOGPON NEWOBJ PRDARE RAPIDS RCTLPT RDOCAL ROADWY RUNWAY SBDARE SEAARE SMCFAC TS_FEB TUNNEL VEGATN WATFAL,1094 1099-1101 1103 1125 1177 1189 1220 1225-1232 1236 1239-1241 1258 1265-1268 1273 1293-1294
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,other-point,three-png,104,AIRARE BUAARE BUISGL CGUSTA CRANES CTRPNT CTSARE DAMCON FORSTC FSHFAC GATCON HULKES LNDELV LNDRGN LOCMAG MAGVAR MARCUL OFSPLF PILBOP PRDARE PYLONS RSCSTA SILTNK SISTAT SISTAW SLOGRD SNDWAV SPLARE SPRING TS_PAD TS_PNH TS_PRH TS_TIS T_HMON T_NHMN T_TIMS VEGATN WATTUR,965 1067 1069-1093 1095 1097-1098 1102 1114-1124 1130 1136 1175-1176 1178-1179 1201-1202 1207-1219 1221 1237 1242-1253 1255 1259 1261-1262 1269-1272 1274-1276 1278-1292 1295
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,restrictions,three-png,8,ACHARE ACHBRT CTNARE DMPGRD ICNARE MIPARE PIPARE PRCARE,962-963 1096 1112 1131 1180 1204 1206
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,structures,,2,BRIDGE PIPSOL,1066 1205
+Simplified,Point,geo-meta,candidate,self,lookup,,,,,,unsampled,structures,three-png,12,BERTHS HRBFAC MORFAC SLCONS,1022 1126-1129 1182-1187 1254
+Simplified,Point,geo-meta,candidate,self,lookup,,,,parenthesis,,partial,land-point,three-png,1,LNDARE,1135
 Simplified,Point,geo-meta,candidate,self,lookup,SY:DGPS01DRFSTA01:missing,,,,,unsampled,other-aids,,1,RDOSTA,1233
 Simplified,Point,geo-meta,candidate,self,lookup,SY:NEWOBJ 01:missing,,,,,unsampled,other-point,,1,NEWOBJ,1190
 Simplified,Point,geo-meta,candidate,self,nav,,,,,,sampled,daymark-priority,,1,DAYMAR,1104

@@ -81,12 +81,14 @@ void QuiltSceneLayer::start()
         showStatus(false);
         canvas_->quiltFramePublished();
     });
-    watcher->setFuture(QtConcurrent::run(&workers_, [worker = worker_, frame, token]() -> Result {
+    const double dpi=canvas_->physicalDpiX();
+    watcher->setFuture(QtConcurrent::run(&workers_, [worker = worker_, frame, token, dpi]() -> Result {
         if (token->load())
             return {};
         if (!worker->overlay)
             worker->overlay = std::make_shared<enc::qt::QuiltOverlay>(worker->catalog);
-        return {worker->overlay, worker->overlay->prepare(frame, [token] { return token->load(); })};
+        return {worker->overlay, worker->overlay->prepare(frame, [token] { return token->load(); },
+                                                         OverlayCanvas::referenceSettings(),dpi)};
     }));
 }
 

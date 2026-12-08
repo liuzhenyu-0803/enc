@@ -142,10 +142,8 @@ LookupEngine::LookupEngine(const QString& dataDirectory) : data_(std::make_uniqu
             while (xml.readNextStartElement()) {
                 lookup::Graphic graphic;
                 const auto key = lookup::readGraphic(xml, graphic);
-                const auto duplicate = bank.constFind(key);
-                // 同名海上矢量和桌面彩色位图同时存在时，保留带物理尺寸和色名的矢量。
-                // 例如 TOWERS01 的位图覆盖会将普通塔误着为显著物标的黑色。
-                if (!key.isEmpty() && !(duplicate != bank.cend() && !duplicate->ink.isEmpty() && graphic.ink.isEmpty()))
+                // BuildSymbol 将同名点符号替换为最后发布的定义。
+                if (!key.isEmpty())
                     bank.insert(key, std::move(graphic));
             }
         } else xml.skipCurrentElement();
@@ -159,8 +157,6 @@ LookupEngine::LookupEngine(const QString& dataDirectory) : data_(std::make_uniqu
         data_->error = QStringLiteral("显示资源缺少查找表、点符号、线型或图案：%1").arg(file.fileName());
     if (!ready()) return;
     lookup::supplementGraphics(data_->symbols,data_->lines,data_->palettes[0]);
-    lookup::restoreEmptyTiles(data_->symbols,{"BCNSTK82","BCNSTK83","TOPSHPD5"},data_->palettes);
-    lookup::restoreEmptyTiles(data_->patterns,{"CROSSX01","CROSSX02"},data_->palettes);
     for (const auto& table : data_->tables)
         for (const auto& records : table)
             for (const auto& row : records)

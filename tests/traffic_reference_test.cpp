@@ -14,7 +14,7 @@ namespace {
 using enc::qt::MapView;
 using enc::qt::LookupTable;
 constexpr QRgb land = qRgb(201, 185, 122), brown = qRgb(177, 145, 57);
-constexpr QRgb black = qRgb(7, 7, 7), ordinaryLand = qRgb(139, 102, 31);
+constexpr QRgb black = qRgb(7, 7, 7), towerInk = qRgb(34, 31, 31);
 constexpr QRgb grey = qRgb(125, 137, 140), coast = qRgb(82, 90, 92);
 constexpr QRgb magenta = qRgb(197, 69, 195);
 
@@ -172,7 +172,7 @@ private slots:
         QVERIFY(i >= 0);
         QVERIFY(hits[i].feature.attribute("CONVIS").empty());
         QVERIFY(hits[i].feature.attribute("CATLMK") == "17");
-        QVERIFY(!ink(s.frame(), around(center,14,34), ordinaryLand, 30).isEmpty());
+        QVERIFY(!ink(s.frame(), around(center,14,34), towerInk, 4).isEmpty());
     }
 
     // 在基本类别复验陆地点线、可开桥、相邻岸线及未编码净空的空标注。
@@ -188,7 +188,7 @@ private slots:
         const auto coastLine = s.pixel({9.99024625,10.0779179});
         const auto image = s.frame();
         QVERIFY(indexOf(s.map.featuresAt(islet), "LNDARE", 61) >= 0);
-        QVERIFY(!ink(image, around(islet,5,5), land).isEmpty());
+        QVERIFY(!ink(image, around(islet,5,5), qRgb(83,89,93), 4).isEmpty());
         QVERIFY(indexOf(s.map.featuresAt(coastLine), "LNDARE", 58) >= 0);
         QVERIFY(!ink(image, around(coastLine,15,3), coast, 42).isEmpty());
         const auto clear = s.pixel({9.99024625,10.0770});
@@ -227,10 +227,10 @@ private slots:
             << QPointF(10.121545,10.153585) << QPointF(10.11755,10.153585)
             << QPointF(10.1137,10.153585) << QPointF(10.1126,10.153585);
         QTest::newRow("anchorage") << QString("ACHARE") << 197 << 188
-            << QPointF(10.011172,10.15608) << QPointF(10.0120,10.1584)
+            << QPointF(10.011455,10.15770502) << QPointF(10.0120,10.1584)
             << QPointF(10.00964,10.15998) << QPointF(10.00964,10.1613);
         QTest::newRow("restricted area") << QString("RESARE") << 161 << 62
-            << QPointF(10.131081,10.069913) << QPointF(10.136,10.070)
+            << QPointF(10.1314835,10.07057837) << QPointF(10.136,10.070)
             << QPointF(10.1226382,10.0690183) << QPointF(10.1212,10.0688);
     }
 

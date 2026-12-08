@@ -223,6 +223,7 @@ private slots:
         QCOMPARE(shape.visibleEdgeQualities.size(),size_t(2));
         QCOMPARE(shape.visibleEdgeQualities[0],5);
         QCOMPARE(shape.visibleEdgeQualities[1],1);
+        QVERIFY(shape.visibleEdgeReversed == std::vector<bool>({true,false}));
         QCOMPARE(shape.visibleEdges[0][0].lon,1.);
         QCOMPARE(shape.visibleEdges[1][1].lon,4.);
     }
@@ -302,11 +303,89 @@ private slots:
         QCOMPARE(snapshot(map),lineImage); // 已有的安全 DEPCNT 足以产生完全相同的一帧。
     }
 
+    // M_NSYS 的第一个 FSPT 反向引用边 343，从节点 900 出发。GDAL 面环则从其末端开始。
+    void maritimeSystemBoundaryOrder()
+    {
+        MapView map;
+        enc::DayChart chart;
+        open(map,chart,QStringLiteral(ENC_UPDATE_FIXTURE_DIR),6,3);
+        QVERIFY(!QTest::currentTestFailed());
+        for (const auto& data : chart.lookupFeatures) {
+            const auto& object = chart.objects.at(data.objectIndex);
+            if (object.objectClass != "M_NSYS" || object.recordId != 588) continue;
+            QCOMPARE(data.visibleEdges.size(),size_t(94));
+            const auto& first = data.visibleEdges.front();
+            QVERIFY(first.size() >= 3);
+            QCOMPARE(first.front().lon,-76.575);
+            QCOMPARE(first.front().lat,39.1771116);
+            QCOMPARE(first.back().lon,-76.5900628);
+            QCOMPARE(first.back().lat,39.15);
+            return;
+        }
+        QFAIL("Missing US5BALBA M_NSYS record 588");
+    }
+
+    // US5BALBA 的海域名与底质使用独立标位。放大裁掉整个名称后，面仍覆盖视口。
+    void curtisBayLabels()
+    {
+        MapView map;
+        enc::DayChart source;
+        open(map,source,QStringLiteral(ENC_UPDATE_FIXTURE_DIR),6,3);
+        QVERIFY(!QTest::currentTestFailed());
+        enc::DayChart labels;
+        for (auto feature : source.lookupFeatures) {
+            const auto& object = source.objects.at(feature.objectIndex);
+            if (object.objectClass == "SEAARE" && object.recordId == 673) {
+                QCOMPARE(QString::fromStdString(object.name),QStringLiteral("Curtis Bay"));
+            } else if (object.objectClass == "SBDARE" && object.recordId == 1851) {
+                QVERIFY(object.attribute("NATSUR") == "1");
+            } else continue;
+            feature.objectIndex = int(labels.objects.size());
+            labels.objects.push_back(object);
+            labels.lookupFeatures.push_back(std::move(feature));
+        }
+        QCOMPARE(labels.objects.size(),size_t(2));
+        map.setDayChart(0,&labels);
+        enc::DepthDisplaySettings settings;
+        const auto changed = [&](enc::GeoPoint center, int group) {
+            map.setView(center,1000);
+            settings.textGroups.clear();
+            map.setDepthDisplaySettings(settings);
+            const QImage background = snapshot(map);
+            settings.textGroups = {group};
+            map.setDepthDisplaySettings(settings);
+            const QImage shown = snapshot(map);
+            QRect bounds;
+            for (int y=0; y<shown.height(); ++y)
+                for (int x=0; x<shown.width(); ++x)
+                    if (shown.pixel(x,y) != background.pixel(x,y)) bounds |= QRect(x,y,1,1);
+            return bounds;
+        };
+        // 原始几何范围来自独立的 OGR 查询。锚点取墨卡托投影下两个对角点的中点。
+        constexpr enc::GeoPoint area{-76.579941,39.21602147};
+        constexpr enc::GeoPoint bed{-76.5773289,39.2163684};
+        const auto name = changed(area,26);
+        QVERIFY(!name.isEmpty());
+        QVERIFY((name.center() - map.rect().center()).manhattanLength() < 15);
+        QVERIFY(name.width() > name.height() * 3);
+        const auto mud = changed(bed,25);
+        QVERIFY(!mud.isEmpty());
+        QVERIFY((mud.center() - map.rect().center()).manhattanLength() < 15);
+        QVERIFY(changed(bed,26).isEmpty());
+        settings.showAnchorInfo = false;
+        QVERIFY(changed(bed,25).isEmpty());
+        QVERIFY(!changed(area,26).isEmpty());
+        settings.showAnchorInfo = true;
+        QVERIFY(!changed(bed,25).isEmpty());
+    }
+
     // 同一疏浚航道的深度跨过指定分界时，源属性与面色随更新一起变化。
     void updatedChannel()
     {
         const QDir source(QStringLiteral(ENC_UPDATE_FIXTURE_DIR));
-        constexpr enc::GeoPoint inside{-76.5764042270384,39.2003833};
+        // UTM 18N 中将 #472 向内缓冲 30m 再取面内点。标位距该面边界 44.3m，
+        // 整个 25×25 像素取样区域都在该疏浚面内，两版均避开相邻 #474 和 DEPCNT #504。
+        constexpr enc::GeoPoint inside{-76.576288,39.195778};
         for (const int update : {0,3}) {
             QTemporaryDir copy;
             QVERIFY(copy.isValid());

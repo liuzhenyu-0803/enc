@@ -5,13 +5,16 @@
 #include <enc/depth_display.h>
 #include <enc/depth_portrayal.h>
 #include <enc/qt/feature_hit.h>
+#include <enc/qt/chart_pass.h>
 #include <enc/qt/overlay_projection.h>
 #include "nav_symbols.h"
 #include "hazard_portrayal.h"
 #include "lookup_engine.h"
+#include "senc_lines.h"
 #include <QPainterPath>
 #include <limits>
 #include <functional>
+#include <map>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -32,19 +35,26 @@ public:
     std::size_t paint(QPainter& painter, const QPainterPath& coverage, const QRectF& viewport,
                       const DepthDisplaySettings& settings = {}, double displayScale = 0,
                       ColorScheme scheme = ColorScheme::Day,
-                      const std::function<void(QPainter&)>& priorityThree = {}, bool basePainted = false) const;
+                      const std::function<void(QPainter&)>& priorityThree = {}, bool basePainted = false,
+                      ChartPass pass = ChartPass::All) const;
     // 逻辑屏幕坐标命中，掩膜及视口为世界坐标。按自上而下的绘制次序返回原始对象。
     std::vector<FeatureHit> hitTest(const QPointF& screen, const QTransform& projection,
                                     const QPainterPath& coverage, const QRectF& viewport,
-                                    const DepthDisplaySettings& settings, double displayScale, double dpi) const;
+                                    const DepthDisplaySettings& settings, double displayScale, double dpi,
+                                    double ratio = 1., bool openGl = false, bool priorityThree = false) const;
     // 编译得到的独立面、线和点的数量。
     std::size_t itemCount() const { return items_.size(); }
+    bool hasBoundaryMarks() const { return !boundaryItems_.empty(); }
+    // 访问外缘航标制度字样和 GL 航道边线，遵守当前查找表、掩蔽边、日期线与 SCAMIN。
+    void visitBoundaryEdges(const QTransform&,const QRectF& expandedScreen,const DepthDisplaySettings&,double scale,
+                            bool gl, const std::function<void(const FeatureInfo&,const QPainterPath&,const QString*)>&) const;
     // 估算常驻绘图路径和索引占用，用于单元缓存的字节预算。
     std::size_t estimatedBytes() const;
     // 保存本单元内部 M_CSCL 的局部编图比例尺与地理范围。
     const auto& scaleOverrides() const { return scaleOverrides_; }
 
 private:
+    std::vector<std::size_t> boundaryItems_;
     // 独立几何片段的样式；缺测水深区有底色、图案和边线三部分。
     enum class Style { Water, Unsurveyed, Land, Coast, DashedCoast, RadarCoast, LowAccuracyCoast,
                        Contour, DashedContour, Sounding, Navigation, Hazard, Lookup, SeabedBoundary };
@@ -63,6 +73,7 @@ private:
         int symbolIndex = -1;
         bool textOnly = false;
         std::optional<double> sharedContour;
+        int sencLine = -1; // 此项对应的、可按显示密度重新选点的原始空间边。
         // 已编译的常规等深线保存其源数据，再交回无 Qt 规则计算当前图示。
         DepthContourStyle contourStyle(double requested, std::optional<double> selected) const;
     };
@@ -75,22 +86,28 @@ private:
         QString lowAccuracyLines;
         int priority = 0, category = 2;
         bool depthDependent = false;
+        bool hasAreaFill = false, hasDetails = false;
         double margin96 = 0, textMargin96 = 0;
     };
     struct CompiledLookup {
         QPointF anchor;
+        std::optional<QPointF> patternAnchor;
         QPainterPath edges, lowAccuracyEdges;
+        QPainterPath dashEdges, lowAccuracyDashEdges;
+        std::vector<int> sencEdges,lowAccuracySencEdges;
+        bool hasDashEdges = false;
         LookupMode normal, alternate;
         int primitive = 0, quality = 0;
         bool separateBoundary = false;
     };
-    void addLookups(const DayChart& chart, double longitude, OverlayProjection projection);
+    void addLookups(const DayChart& chart, double longitude, OverlayProjection projection,
+                    const std::optional<GeoPoint>& patternCenter);
     const LookupMode& lookupMode(const Item&, const DepthDisplaySettings&) const;
     QString lookupCommands(const Item&, const LookupMode&, const DepthDisplaySettings&) const;
     void drawLookup(QPainter&, const Item&, const QTransform&, const QRectF&, const QPainterPath& visibleScreen,
-                    const DepthDisplaySettings&, double dpi, ColorScheme) const;
+                    const DepthDisplaySettings&, double dpi, ColorScheme, PaintPass pass) const;
     // 同一视口内的面内标位供绘制与点选共用。
-    QPointF lookupAnchor(const Item&, const QTransform&, const QPainterPath& visibleScreen) const;
+    QPointF lookupAnchor(const Item&, const QTransform&) const;
 
     // 内部节点引用左右子树，叶节点持有次序表中的一段连续图元。
     struct Node {
@@ -101,11 +118,18 @@ private:
     };
     // 单元解码后保留锚点、未掩蔽边和决定危险物图示的水深条件。
     struct CompiledHazard {
-        // 每条已投影的空间边保留自身的定位质量。
-        struct Edge { QPainterPath path; bool lowAccuracy; };
+        // 只有含反向内部线段的边才另存 GL 虚线路径，原路径用于普通边界和定位质量符号。
+        struct Edge {
+            QPainterPath path;
+            bool lowAccuracy;
+            QPainterPath glDashPath;
+            // 岸线已占用的内部边可与危险物反向共享，端点连接线分别判优。
+            std::optional<QPainterPath> afterCoast;
+        };
         HazardRules rules;
         QPointF anchor;
         std::vector<Edge> edges;
+        std::optional<QPointF> patternAnchor;
     };
     // 沿较长的轴将图元按中心的中位数划分，保存两维边界以便裁剪整个子树。
     std::size_t buildNode(std::size_t first, std::size_t count);
@@ -114,28 +138,45 @@ private:
                    std::vector<std::pair<std::size_t, int>>& result) const;
     // 绘制与点选共用空间索引、日期线副本、比例尺筛选和优先级。
     using Candidate = std::pair<std::size_t, int>;
+    struct TextSelection {
+        QString commands;
+        std::set<int> groups;
+    };
+    using TextLayout = std::map<Candidate,TextSelection>;
+    // 绘制和反向点选共用可见指令次序。宿主图层在 hostAt 前插入一次。
+    struct PaintStep { Candidate id; PaintPass pass; };
+    struct PaintOrder { std::vector<PaintStep> steps; std::size_t hostAt; };
+    std::vector<Candidate> orderedLabels(const std::vector<Candidate>&, const DepthDisplaySettings&) const;
+    PaintOrder paintOrder(const std::vector<Candidate>&, const std::vector<Candidate>& labels,
+                          const DepthDisplaySettings&, std::optional<double> selected, bool gl, bool host) const;
+    TextLayout placeLabels(const std::vector<Candidate>& candidates, const QTransform& projection,
+                           const DepthDisplaySettings& settings, double dpi, double ratio) const;
     std::vector<Candidate> visibleItems(const QRectF& target, const QTransform& projection,
-                                        const DepthDisplaySettings& settings, double displayScale, double dpi) const;
+                                        const DepthDisplaySettings& settings, double displayScale, double dpi,
+                                        double ratio, bool openGl, ChartPass pass = ChartPass::All) const;
     // 接边叠绘、海图图元及点选均使用同一显示优先级。
     int priorityOf(const Item&, const DepthDisplaySettings&, std::optional<double> selected) const;
     // 使用同一绘图命令处理视口和点选窗口；投影已包含本次日期线副本的位移。
     void drawItem(QPainter& painter, const Item& item, const QTransform& transform, const QRectF& screen,
                   const DepthDisplaySettings& settings, std::optional<double> selected, double dpi,
-                  ColorScheme scheme, const QPainterPath& visibleScreen) const;
+                  ColorScheme scheme, const QPainterPath& visibleScreen, const TextSelection* text = nullptr,
+                  PaintPass pass = PaintPass::All, bool glHit = false) const;
     // 编译可见航标及同位灯光、顶标的符号，再按显示优先级排列。
     void addNavigation(const DayChart& chart, double longitude, OverlayProjection projection);
     // 预编译危险物几何和水域关系；用户设置变化时只需重新选择样式。
-    void addHazards(const DayChart& chart, double longitude, OverlayProjection projection);
+    void addHazards(const DayChart& chart, double longitude, OverlayProjection projection,
+                    const std::optional<GeoPoint>& patternCenter);
     // 以选中的符号外框、线与面边和当前条件下的 SCAMIN 精筛危险物候选。
     bool visibleHazard(const Item& item, int copy, const QTransform& projection, const QRectF& targetScreen,
                       const DepthDisplaySettings& settings, double displayScale, double dpi) const;
     // 在同一投影上叠画面、可见边和定长符号，供地图与点选共用。
     void drawHazard(QPainter& painter, const Item& item, const QTransform& transform, const QRectF& screen,
-                   const DepthDisplaySettings& settings, double dpi, ColorScheme scheme) const;
+                   const DepthDisplaySettings& settings, double dpi, ColorScheme scheme, PaintPass pass, bool glHit) const;
     // 沿单条低精度空间边绘制 LOWACC21 或同形的 LOWACC41。
     static void drawLowAccuracy(QPainter& painter, const QPainterPath& shape, QRectF screen,
                                 double mm, ColorScheme scheme, ChartColor color);
     std::vector<Item> items_;
+    std::unique_ptr<SencLines> sencLines_;
     std::vector<std::size_t> order_;
     std::vector<Node> nodes_;
     std::optional<std::size_t> geometryRoot_, soundingsRoot_, navigationRoot_, hazardRoot_, lookupRoot_;
@@ -147,6 +188,7 @@ private:
     std::vector<std::pair<int,QPainterPath>> scaleOverrides_;
     double lookupReach96_ = 0;
     double navReach96_ = 0;
+    double flareExtentHpgl_ = 0;
 };
 
 } // namespace enc::qt

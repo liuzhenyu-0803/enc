@@ -143,18 +143,24 @@ private slots:
         QCOMPARE(tableValue(*table, "LITCHR"), QString("2"));
         QCOMPARE(tableValue(*table, "COLOUR"), QString("3"));
         QCOMPARE(tableValue(*table, "SIGPER").toDouble(), 4.);
-        // 同一片灯浮标的实色笔迹随色表改变；已点选的灯光记录、点击次序和缓存计数保持一致。
+        // BOYLAT #14 命中 RCID 31095，按三张原始 BOYLAT14 切片的常见不透明纹素核对配色。
         const auto light = objects->currentText();
         const auto count = objects->count();
-        for (const auto& sample : {qMakePair(QStringLiteral("黄昏"), qRgb(80, 28, 35)),
-                                   qMakePair(QStringLiteral("夜间"), qRgb(59, 17, 10)),
-                                   qMakePair(QStringLiteral("日间"), qRgb(241, 84, 105))}) {
+        for (const auto& sample : {qMakePair(QStringLiteral("黄昏"), qRgb(84, 56, 61)),
+                                   qMakePair(QStringLiteral("夜间"), qRgb(53, 18, 26)),
+                                   qMakePair(QStringLiteral("日间"), qRgb(251, 87, 109))}) {
             scheme->setCurrentText(sample.first);
             map->render(&image);
             int solid = 0;
             for (int y = patch.top(); y <= patch.bottom(); ++y)
                 for (int x = patch.left(); x <= patch.right(); ++x)
-                    solid += image.pixel(x, y) == sample.second;
+                    {
+                        const auto pixel = image.pixel(x, y);
+                        // 控件可非整数缩放，按原色计入相邻纹素混合引起的小幅变化。
+                        if (std::abs(qRed(pixel) - qRed(sample.second)) <= 3 &&
+                            std::abs(qGreen(pixel) - qGreen(sample.second)) <= 3 &&
+                            std::abs(qBlue(pixel) - qBlue(sample.second)) <= 3) ++solid;
+                    }
             QVERIFY2(solid > 0, qPrintable(sample.first));
             QCOMPARE(objects->currentText(), light);
             QCOMPARE(objects->count(), count);

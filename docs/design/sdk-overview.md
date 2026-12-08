@@ -52,7 +52,9 @@ Qt 的参考场景先从已解码单元提取指定水深区和点状沉船。�
 
 SDK 集中管理查找表、颜色表、符号、线型、填充图案及条件符号化。安全等深线的选择依赖当前设置和单元数据，改变设置时重新求值；切换配色时复用已解码的几何和属性。Qt Demo 仅传入用户选择的参数。[IHO 对 S-52 显示库的说明](https://iho.int/en/enc-portrayal-s-57)
 
-实现绘制规则时，优先复用同版 OpenCPN 已有的资源和可独立使用的代码。项目已提出开源方向，原需求还规定了 SDK 二进制交付和客户闭源集成方式。实际引入源码时须结合具体组件的许可核对这两项交付条件，并保留来源及版本。依赖上游桌面框架的部分，在 SDK 内用已有的要素、属性和显示设置承接同一判断逻辑，由 Qt 和宿主 OpenGL 共用其输出。S-57 解析继续使用 GDAL，宿主负责相机、帧缓冲与呈现。
+SDK 采用开源交付。PC 与未来移动端共用 C++ 的 S-57 数据、条件图示、几何、符号、文字布局与绘制顺序。直接复用或移植固定版 OpenCPN 中对应的逻辑，宿主负责相机、DPI 和 GPU 绘制目标。生产 SDK 不依赖 wxWidgets，Qt 用于桌面宿主及现有绘制路径对照。Windows 基准文字通过 GDI 度量和栅格化，布局计算可跨平台复用。以后 Android 可在 Mapbox 的 OpenGL ES 回调提交图形，iOS 通过 Metal 提交同一批图元。两端在各自设备核实成像。[上游图幅绘制](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/gui/src/s57chart.cpp) · [上游显示库](https://github.com/OpenCPN/OpenCPN/tree/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib)
+
+已接入可移植原生路径的部分是整单元的水深、陆地、岸线与等深线基础图层。它从 SDK 的单元与几何生成当前视口的三角形，在宿主已绑定的桌面 OpenGL 或 OpenGL ES 帧缓冲内合成。窗口、诊断工具和宿主图层调用同一个接口。Qt 完整绘制路径仍承担其余要素和整图对照。在 PC 验收所需对象、画面和帧耗时后，再启动移动端集成。[可移植图层接口](../../sdk/include/enc/gl/chart_base_layer.h) · [整图对照](../verification/opencpn-frame.md)
 
 桌面行为基准固定为 OpenCPN 5.14.2（提交 `bd6986a0854d89c662a3d3cab011e629337fcb88`），使用配套版本的查找表、图集与条件过程。本地参考仓库可按该标签查阅。验证时先比较实际命中的表项、符号和文字指令，再比较同一输入与设置下的成像；历史上与上游不同的结果以对应任务的修订记录追溯。[固定版绘制代码](https://github.com/OpenCPN/OpenCPN/tree/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib)
 

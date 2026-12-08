@@ -21,6 +21,7 @@ struct WreckSoundingGlyph {
     QImage image;
     QRectF bounds96;
     NavSymbol vector;
+    QRect atlasRect;
 };
 
 // 依 OpenCPN 5.14.2 的米制 SNDFRM02 顺序返回只读字形，所有字形共享沉船锚点。

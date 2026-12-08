@@ -2,6 +2,9 @@
 #include <enc/day_chart.h>
 #include <enc/qt/chart_overlay.h>
 #include <enc/qt/map_view.h>
+#include <enc/qt/quilt_overlay.h>
+#include "../sdk/qt/day_portrayal.h"
+#include "../sdk/qt/geo_path.h"
 #include "../sdk/qt/coverage_portrayal.h"
 
 #include <QPainter>
@@ -65,6 +68,272 @@ int countInk(const QImage& patch, QRgb color, int tolerance = 0)
 class ChartOverlayTest final : public QObject {
     Q_OBJECT
 private slots:
+    // 宿主可在不同颜色附件上分别画图面和文字，两次提交均遵守裁剪与已有透明度。
+    void separateGraphicsAndText()
+    {
+        using enc::qt::ChartPass;
+        const auto coast = box(0,2,0,1.4);
+        enc::Cell cell;
+        cell.id = "TEXT";
+        cell.coverage = {coast};
+        auto chart = waterChart(coast);
+        chart.objects.push_back({"LNDARE","Harbor",8});
+        enc::ChartGeometry label;
+        label.objectIndex = 1;
+        label.primitive = 3;
+        label.areas = {coast};
+        chart.lookupFeatures.push_back(label);
+        ChartOverlay overlay(cell,chart);
+        OverlayFrame frame{QTransform(100,0,0,100,10,150),QRectF(0,0,220,170),6000};
+        frame.screenClip.emplace();
+        frame.screenClip->addRect(QRectF(20,20,175,120));
+        QImage background(220,170,QImage::Format_ARGB32_Premultiplied);
+        background.fill(QColor(32,54,76,130));
+        const auto draw = [&](std::initializer_list<ChartPass> passes) {
+            auto image = background.copy();
+            for (auto pass : passes) {
+                QPainter p(&image);
+                overlay.paint(p,frame,{},enc::ColorScheme::Day,pass);
+            }
+            return image;
+        };
+        const auto graphics = draw({ChartPass::Graphics}), text = draw({ChartPass::Text});
+        QVERIFY(graphics != text);
+        QVERIFY(text != background);
+        QCOMPARE(text.pixel(30,130),background.pixel(30,130));
+        QVERIFY(graphics.pixel(30,130) != background.pixel(30,130));
+        const auto combined = draw({ChartPass::Graphics,ChartPass::Text});
+        QCOMPARE(combined,draw({ChartPass::All}));
+        QVERIFY(combined != graphics);
+        QCOMPARE(combined.pixel(15,30),background.pixel(15,30));
+    }
+
+    // NOAA 第 6 版更新 3 的制度线 #588 沿实际单元东缘。以未截字样的同一源线独立复验。
+    void baltimoreSystemBoundary()
+    {
+        const auto catalog = enc::readCatalog(std::filesystem::u8path(ENC_UPDATE_FIXTURE_DIR));
+        QCOMPARE(catalog.cells.size(), std::size_t(1));
+        const auto& cell = catalog.cells.front();
+        const auto full = enc::readDayChart(cell);
+        QVERIFY2(full.error.empty(), full.error.c_str());
+        enc::DayChart only;
+        only.objects = full.objects;
+        for (const auto& geometry : full.lookupFeatures)
+            if (full.objects.at(geometry.objectIndex).objectClass == "M_NSYS" &&
+                full.objects.at(geometry.objectIndex).recordId == 588)
+                only.lookupFeatures.push_back(geometry);
+        QCOMPARE(only.lookupFeatures.size(), std::size_t(1));
+        auto control = cell;
+        control.coverage = {box(-77, -76, 39, 40)};
+        control.exclusions.clear();
+        ChartOverlay clipped(cell, only, enc::qt::OverlayProjection::WebMercator);
+        ChartOverlay original(control, only, enc::qt::OverlayProjection::WebMercator);
+        const auto pi = std::acos(-1.);
+        const double scale = 2 * pi * 6378137. * .9996 * 1.2502500630497932;
+        const double centerX = .5 + wreck.lon / 360.;
+        const double centerY = .5 - std::asinh(std::tan(wreck.lat * pi / 180.)) / (2 * pi);
+        const OverlayFrame frame{QTransform(scale, 0, 0, scale, 1061. - centerX * scale, 601.5 - centerY * scale),
+                                 QRectF(1471, 0, 14, 1203), 6093.02978515625};
+        enc::DepthDisplaySettings settings;
+        settings.displayPixelsPerMm = 3072. / 312.;
+        const auto paint = [&](const ChartOverlay& overlay) {
+            QImage target(1490, 1203, QImage::Format_ARGB32_Premultiplied);
+            target.fill(Qt::transparent);
+            QPainter painter(&target);
+            overlay.paint(painter, frame, settings);
+            painter.end();
+            return target.copy(frame.screenRect.toRect());
+        };
+        const auto reference = paint(original), observed = paint(clipped);
+        QCOMPARE(observed, reference);
+        QPoint hit;
+        int ink = 0;
+        for (int y = 0; y < observed.height(); ++y)
+            for (int x = 0; x < observed.width(); ++x)
+                if (qAlpha(observed.pixel(x, y)) > 64) {
+                    ++ink;
+                    hit = QPoint(x + 1471, y);
+                }
+        QVERIFY(ink > 40);
+        // 独立读取上游完整帧，只在测试时比对十处字样的纵向区间。
+        const QString frameFile = QFINDTESTDATA("data/portrayal-reference/us5balba-352-opencpn-gl.png");
+        const QImage fromOpenCpn(frameFile);
+        QVERIFY(!fromOpenCpn.isNull());
+        const auto expected = fromOpenCpn.copy(frame.screenRect.toRect());
+        const auto bands = [](const QImage& image, auto isInk) {
+            std::vector<std::pair<int,int>> rows;
+            for (int y = 0; y < image.height(); ++y) {
+                bool occupied = false;
+                for (int x = 0; x < image.width() && !occupied; ++x)
+                    occupied = isInk(image.pixel(x,y));
+                if (!occupied) continue;
+                if (rows.empty() || y > rows.back().second + 1)
+                    rows.emplace_back(y,y);
+                else
+                    rows.back().second = y;
+            }
+            return rows;
+        };
+        const auto sourceRows = bands(expected,[&](QRgb p) { return p != expected.pixel(0,0); });
+        const auto overlayRows = bands(observed,[](QRgb p) { return qAlpha(p) > 64; });
+        QCOMPARE(sourceRows.size(), std::size_t(10));
+        QCOMPARE(overlayRows.size(), sourceRows.size());
+        for (std::size_t i = 0; i < sourceRows.size(); ++i) {
+            QVERIFY(std::abs(overlayRows[i].first - sourceRows[i].first) <= 2);
+            QVERIFY(std::abs(overlayRows[i].second - sourceRows[i].second) <= 2);
+        }
+        const auto hits = clipped.featuresAt(hit, frame, 192., settings);
+        QVERIFY(record(hits, "US5BALBA", "M_NSYS", 588) != hits.end());
+        // 视口中只有海图外的字样时，拼接规划也须实际加载提供它的单元。
+        enc::qt::QuiltOverlay quilt(std::make_shared<const enc::Catalog>(catalog));
+        const auto prepared = quilt.prepare(frame, {}, settings, 192.);
+        QCOMPARE(prepared.layers.size(), std::size_t(1));
+        QImage target(1490, 1203, QImage::Format_ARGB32_Premultiplied);
+        target.fill(Qt::transparent);
+        QPainter painter(&target);
+        quilt.paint(painter, frame, prepared, settings);
+        painter.end();
+        QCOMPARE(target.copy(frame.screenRect.toRect()), observed);
+        const auto fromQuilt = quilt.featuresAt(hit, frame, prepared, 192., settings);
+        QVERIFY(record(fromQuilt, "US5BALBA", "M_NSYS", 588) != fromQuilt.end());
+    }
+
+    // 与同一条未裁的真实 MARSYS51 指令逐像素对照，限制放行位置、文字类别和源边可见性。
+    void boundaryMarksOutsideCoverage()
+    {
+        const auto full = box(0, .2, -.4, 0), west = box(0, .1, -.4, 0);
+        enc::Cell cell;
+        cell.id = "EDGE";
+        cell.coverage = {west};
+        enc::DayChart chart;
+        chart.objects.push_back({"M_NSYS", "", 9});
+        enc::ChartGeometry geom;
+        geom.objectIndex = 0;
+        geom.primitive = 3;
+        geom.separateBoundary = true;
+        geom.areas = {west};
+        geom.visibleEdges = {{{.1, -.01}, {.1, -.39}}};
+        geom.scaleMinimum = 20000;
+        chart.lookupFeatures = {geom};
+        enc::DepthDisplaySettings settings;
+        settings.displayPixelsPerMm = 5;
+        const OverlayFrame frame{QTransform(1000, 0, 0, 1000, 10, 0), QRectF(0, 0, 210, 400), 12000};
+        const auto host = qRgb(232, 242, 225);
+        const auto paint = [&](const ChartOverlay& overlay, const OverlayFrame& f,
+                               QRect hostClip = QRect(0, 0, 210, 400)) {
+            QImage image(210, 400, QImage::Format_ARGB32_Premultiplied);
+            image.fill(host);
+            QPainter painter(&image);
+            painter.setClipRect(hostClip);
+            overlay.paint(painter, f, settings);
+            painter.end();
+            return image;
+        };
+        ChartOverlay edge(cell, chart);
+        auto wholeCell = cell;
+        wholeCell.coverage = {full};
+        const auto whole = paint(ChartOverlay(wholeCell, chart), frame);
+        const auto clipped = paint(edge, frame);
+        const QRect letters(112, 14, 8, 370);
+        QCOMPARE(clipped.copy(letters), whole.copy(letters));
+        std::vector<QPoint> exterior;
+        for (int y = letters.top(); y <= letters.bottom(); ++y)
+            for (int x = letters.left(); x <= letters.right(); ++x)
+                if (whole.pixel(x, y) != host)
+                    exterior.emplace_back(x, y);
+        QVERIFY(exterior.size() > 30);
+        const auto mark = exterior[exterior.size() / 2];
+        auto hits = edge.featuresAt(mark, frame, 96, settings);
+        QVERIFY(record(hits, "EDGE", "M_NSYS", 9) != hits.end());
+        // 简化线在中段向海图外偏约 1.2 个物理像素，文字仍归真实弯曲的 FSPT 源边。
+        auto bend = chart;
+        auto& sourceLine = bend.lookupFeatures.front().visibleEdges.front();
+        sourceLine = {{.1,-.01},{.0988,-.04},{.0988,-.10},{.0988,-.20},
+                      {.0988,-.30},{.0988,-.34},{.1,-.37},{.1,-.39}};
+        auto curved = cell;
+        auto& ring = curved.coverage.front().outer;
+        ring = {{0,-.01}};
+        ring.insert(ring.end(), sourceLine.begin(), sourceLine.end());
+        ring.push_back({0,-.39});
+        ring.push_back(ring.front());
+        const ChartOverlay curvedEdge(curved,bend);
+        const auto curvedPixels = paint(curvedEdge,frame);
+        QCOMPARE(curvedPixels.copy(letters), paint(ChartOverlay(wholeCell,bend),frame).copy(letters));
+        QPoint curvedMark;
+        for (int y = 50; y < 325; ++y)
+            for (int x = letters.left(); x <= letters.right(); ++x)
+                if (curvedPixels.pixel(x,y) != host) curvedMark = {x,y};
+        QVERIFY(!curvedMark.isNull());
+        hits = curvedEdge.featuresAt(curvedMark, frame, 96, settings);
+        QVERIFY(record(hits, "EDGE", "M_NSYS", 9) != hits.end());
+        // 视口只剩下伸出的像素。源边仍在视口外，重新排字会错误改变周期。
+        auto narrow = frame;
+        narrow.screenRect = letters;
+        QCOMPARE(paint(edge, narrow).copy(letters), whole.copy(letters));
+        hits = edge.featuresAt(mark, narrow, 96, settings);
+        QVERIFY(record(hits, "EDGE", "M_NSYS", 9) != hits.end());
+        const QRect keep(0, 0, mark.x(), 400);
+        QCOMPARE(paint(edge, frame, keep).pixel(mark), host);
+        auto sharedClip = frame;
+        sharedClip.screenClip.emplace();
+        sharedClip.screenClip->addRect(keep);
+        QCOMPARE(paint(edge, sharedClip).pixel(mark), host);
+        QVERIFY(edge.featuresAt(mark, sharedClip, 96, settings).empty());
+        auto hole = wholeCell;
+        hole.exclusions.push_back(box(.1, .17, -.4, 0));
+        ChartOverlay excluded(hole, chart);
+        QCOMPARE(paint(excluded, frame).pixel(mark), host);
+        QVERIFY(excluded.featuresAt(mark, frame, 96, settings).empty());
+        auto hidden = chart;
+        hidden.lookupFeatures.front().visibleEdges.clear();
+        QCOMPARE(paint(ChartOverlay(cell, hidden), frame).pixel(mark), host);
+        // 图形整体超出比例尺、类别隐藏时也不能伸出或点中。
+        auto overview = frame;
+        overview.scaleDenominator = 20001;
+        QCOMPARE(paint(edge, overview).pixel(mark), host);
+        QVERIFY(edge.featuresAt(mark, overview, 96, settings).empty());
+        // 墨卡托多图宿主：同一个外缘字样可以伸入底图，邻幅出现后其像素和点选归邻幅。
+        auto neighbor = cell;
+        neighbor.id = "EAST";
+        neighbor.coverage = {box(.1, .2, -.4, 0)};
+        const auto catalog = std::make_shared<enc::Catalog>();
+        catalog->cells = {cell, neighbor};
+        using namespace enc::qt;
+        constexpr auto merc = OverlayProjection::WebMercator;
+        QuiltOverlay quilt(catalog);
+        ViewportCharts charts;
+        charts.layers.push_back(
+            {{0, geo::coveragePath(cell, merc), {}, {}}, std::make_shared<DayPortrayal>(chart, .05, merc)});
+        const OverlayFrame mercFrame{QTransform(360000, 0, 0, 360000, 10 - 180000, -180000), frame.screenRect, 12000};
+        const auto quiltPixel = [&](const OverlayFrame& f) {
+            QImage image(210, 400, QImage::Format_ARGB32_Premultiplied);
+            image.fill(host);
+            QPainter painter(&image);
+            quilt.paint(painter, f, charts, settings);
+            painter.end();
+            return image.pixel(mark);
+        };
+        auto mercNarrow = mercFrame;
+        mercNarrow.screenRect = letters;
+        QVERIFY(quiltPixel(mercNarrow) != host);
+        hits = quilt.featuresAt(mark, mercNarrow, charts, 96, settings);
+        QVERIFY(record(hits, "EDGE", "M_NSYS", 9) != hits.end());
+        const auto original = charts.layers.front().patch.mask;
+        enc::Cell assigned = cell;
+        assigned.coverage = {box(0, .09, -.4, 0)};
+        charts.layers.front().patch.mask = geo::coveragePath(assigned, merc);
+        QCOMPARE(quiltPixel(mercNarrow), host);
+        QVERIFY(quilt.featuresAt(mark, mercNarrow, charts, 96, settings).empty());
+        charts.layers.front().patch.mask = original;
+        charts.layers.insert(charts.layers.begin(), {{1, geo::coveragePath(neighbor, merc), {}, {}},
+                                                     std::make_shared<DayPortrayal>(enc::DayChart{}, .15, merc)});
+        QCOMPARE(quiltPixel(mercNarrow), host);
+        QVERIFY(quilt.featuresAt(mark, mercNarrow, charts, 96, settings).empty());
+        settings.displayCategory = 0;
+        QCOMPARE(paint(edge, frame).pixel(mark), host);
+        QVERIFY(edge.featuresAt(mark, frame, 96, settings).empty());
+    }
+
     // 港图沉船、周围浅水色和安全等深线须与已经验收的同尺度 MapView 笔迹相同。
     void harborMatchesReference()
     {

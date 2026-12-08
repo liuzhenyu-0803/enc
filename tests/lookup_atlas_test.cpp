@@ -14,7 +14,7 @@ namespace {
 // 图集切片与其地理定位点。定位点可在切片外。
 struct Sprite {
     QRect source;
-    QPoint origin, pivot;
+    QPoint pivot;
 };
 
 // 读取当前节点的两个整数坐标。
@@ -31,7 +31,6 @@ Sprite readSprite(QXmlStreamReader& xml)
     Sprite sprite;
     while (xml.readNextStartElement()) {
         if (xml.name() == QLatin1String("pivot")) sprite.pivot = coordinate(xml);
-        if (xml.name() == QLatin1String("origin")) sprite.origin = coordinate(xml);
         if (xml.name() == QLatin1String("graphics-location")) location = coordinate(xml);
         xml.skipCurrentElement();
     }
@@ -39,16 +38,20 @@ Sprite readSprite(QXmlStreamReader& xml)
     return sprite;
 }
 
-// 同名定义中有可用矢量时整组交由独立矢量测试。纯位图使用源文件末次定义。
-void readDefinition(QXmlStreamReader& xml, QMap<QString,Sprite>& sprites, QSet<QString>& vectorNames)
+// 按末次定义及 prefer-bitmap 选出实际上游使用的切片。
+void readDefinition(QXmlStreamReader& xml, QMap<QString,Sprite>& sprites)
 {
-    QString name, definition;
+    QString name;
+    bool preferBitmap = true;
     bool hasHpgl = false;
     Sprite sprite;
     while (xml.readNextStartElement()) {
         const auto tag = xml.name();
         if (tag == QLatin1String("name")) name = xml.readElementText();
-        else if (tag == QLatin1String("definition")) definition = xml.readElementText();
+        else if (tag == QLatin1String("prefer-bitmap")) {
+            const auto value = xml.readElementText();
+            preferBitmap = value != "no" && value != "false";
+        }
         else if (tag == QLatin1String("bitmap")) sprite = readSprite(xml);
         else if (tag == QLatin1String("HPGL")) hasHpgl |= !xml.readElementText().trimmed().isEmpty();
         else if (tag == QLatin1String("vector")) {
@@ -58,7 +61,7 @@ void readDefinition(QXmlStreamReader& xml, QMap<QString,Sprite>& sprites, QSet<Q
             }
         } else xml.skipCurrentElement();
     }
-    if (hasHpgl && (definition != "R" || sprite.source.isEmpty())) vectorNames.insert(name);
+    if (sprite.source.isEmpty() || (hasHpgl && !preferBitmap)) sprites.remove(name);
     else if (!sprite.source.isEmpty()) sprites.insert(name,sprite);
 }
 
@@ -76,41 +79,34 @@ void readReferences(QXmlStreamReader& xml, QSet<QString>& names)
     }
 }
 
-// 按离散像素中心作 90 度顺时针旋转。这里不调用 Qt 的图形变换、采样和贴图。
-QPoint relativePixel(QPoint original, bool clockwise)
-{
-    return clockwise ? QPoint(-original.y()-1,original.x()) : original;
-}
-
 // 将裁出的原像素按物理定位点摆放到透明画布，保留边外透明区和全部 alpha。
-QImage referenceFrame(const QImage& tile, const Sprite& sprite, bool clockwise, QPoint& anchor)
+QImage referenceFrame(const QImage& tile, const Sprite& sprite, QPoint& anchor)
 {
-    const QPoint first = sprite.origin - sprite.pivot;
+    const QPoint first = -sprite.pivot;
     const QPoint last = first + QPoint(tile.width()-1,tile.height()-1);
-    const QRect inkBox = QRect(relativePixel(first,clockwise),relativePixel(last,clockwise)).normalized();
+    const QRect inkBox = QRect(first,last);
     const QRect canvas = inkBox.united(QRect(0,0,1,1)).adjusted(-4,-4,4,4);
     anchor = -canvas.topLeft();
     QImage expected(canvas.size(), QImage::Format_ARGB32_Premultiplied);
     expected.fill(Qt::transparent);
     for (int y=0; y<tile.height(); ++y) {
         for (int x=0; x<tile.width(); ++x) {
-            const QPoint dest = anchor + relativePixel(first+QPoint(x,y),clockwise);
+            const QPoint dest = anchor + (first+QPoint(x,y));
             expected.setPixel(dest,tile.pixel(x,y));
         }
     }
     return expected;
 }
 
-// Qt 5 的平滑旋转路径在四通道上有量化误差。坐标及画布不留位置容差。
-QString mismatch(const QImage& expected, const QImage& actual, int tolerance)
+// 逐通道检查原生密度下的像素。
+QString mismatch(const QImage& expected, const QImage& actual)
 {
     for (int y=0; y<expected.height(); ++y) {
         const auto* lhs = reinterpret_cast<const QRgb*>(expected.constScanLine(y));
         const auto* rhs = reinterpret_cast<const QRgb*>(actual.constScanLine(y));
         for (int x=0; x<expected.width(); ++x) {
             const auto a=lhs[x], b=rhs[x];
-            if (a!=b && (qAbs(qAlpha(a)-qAlpha(b))>tolerance || qAbs(qRed(a)-qRed(b))>tolerance ||
-                         qAbs(qGreen(a)-qGreen(b))>tolerance || qAbs(qBlue(a)-qBlue(b))>tolerance))
+            if (a != b)
                 return QString("pixel(%1,%2) expected=%3 actual=%4").arg(x).arg(y)
                     .arg(a,8,16,QChar('0')).arg(b,8,16,QChar('0'));
         }
@@ -118,32 +114,10 @@ QString mismatch(const QImage& expected, const QImage& actual, int tolerance)
     return {};
 }
 
-// 三个缺图矩形的日间原图共使用六种 RGB。按固定版两套色表复原，
-// 保留已编码的逐像素 alpha；遇到未经判定的色块时拒绝建立预期。
-QImage restoredTile(const QImage& day, int scheme)
-{
-    QImage result(day.size(),QImage::Format_ARGB32_Premultiplied);
-    for (int y=0; y<day.height(); ++y) {
-        for (int x=0; x<day.width(); ++x) {
-            const QRgb raw=day.pixel(x,y);
-            const int alpha=qAlpha(raw);
-            if (!alpha) { result.setPixel(x,y,0); continue; }
-            const QRgb rgb=raw|0xff000000;
-            QRgb target;
-            if (rgb==qRgb(7,7,7) || rgb==qRgb(34,31,31)) target=scheme==1 ? qRgb(54,60,61) : qRgb(31,34,35);
-            else if (rgb==qRgb(249,56,56)) target=scheme==1 ? qRgb(80,28,35) : qRgb(59,17,10);
-            else if (rgb==qRgb(123,227,85)) target=scheme==1 ? qRgb(35,76,29) : qRgb(22,34,7);
-            else if (rgb==qRgb(212,234,238) || rgb==qRgb(255,255,255))
-                target=scheme==1 ? qRgb(71,78,79) : qRgb(37,41,41);
-            else return {};
-            result.setPixel(x,y,qPremultiply(qRgba(qRed(target),qGreen(target),qBlue(target),alpha)));
-        }
-    }
-    return result;
-}
+
 }
 
-// 覆盖所有直接引用的纯位图。数据项分别记录三套色表及固有图像和旋转结果。
+// 覆盖所有按固定版选用位图的直接引用，分别检查三套配色及传入方向的情形。
 class LookupAtlasTest final : public QObject {
     Q_OBJECT
     QDir directory{qEnvironmentVariable("ENC_S52_DATA_DIR", QStringLiteral(ENC_S52_TEST_DATA_DIR))};
@@ -161,19 +135,19 @@ private slots:
                  QByteArray("98aa40f56ec87706aecf282730bfc90ff197f2117ea3a7f8d21e3ecdeaaa7f81"));
         QXmlStreamReader xml(xmlBytes);
         QVERIFY(xml.readNextStartElement());
-        QSet<QString> names, vectors;
+        QSet<QString> names;
         while (xml.readNextStartElement()) {
             if (xml.name() == QLatin1String("lookups")) readReferences(xml,names);
             else if (xml.name() == QLatin1String("symbols")) {
-                while (xml.readNextStartElement()) readDefinition(xml,sprites,vectors);
+                while (xml.readNextStartElement()) readDefinition(xml,sprites);
             } else xml.skipCurrentElement();
         }
         QVERIFY(!xml.hasError());
         for (auto it=sprites.begin(); it!=sprites.end();) {
-            if (vectors.contains(it.key()) || !names.contains(it.key())) it=sprites.erase(it);
+            if (!names.contains(it.key())) it=sprites.erase(it);
             else ++it;
         }
-        QCOMPARE(sprites.size(),450);
+        QCOMPARE(sprites.size(),698);
         engine = std::make_unique<enc::qt::LookupEngine>(directory.absolutePath());
         QVERIFY2(engine->ready(),qPrintable(engine->error()));
     }
@@ -192,7 +166,7 @@ private slots:
             << QByteArray("179cb516fd1a7795e8ab9ecbb8d4d5d88bf15cf42e5528c2f4e3ea2340320c33") << 2;
     }
 
-    // 固定 79.375 DPI 对应一个本机像素占 0.32 毫米，避免缩放重采样混淆颜色证据。
+    // 96 DPI 和 DPR 1 对应原图一个纹素占一个设备像素。
     void pixels()
     {
         QFETCH(QString,filename);
@@ -204,8 +178,6 @@ private slots:
         QCOMPARE(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex(),digest);
         const auto atlas=QImage::fromData(bytes,"PNG").convertToFormat(QImage::Format_ARGB32_Premultiplied);
         QVERIFY(!atlas.isNull());
-        const auto day=QImage(directory.filePath("rastersymbols-day.png")).convertToFormat(QImage::Format_ARGB32);
-        QVERIFY(!day.isNull());
         QSet<QString> blank;
         int frames = 0;
         for (auto it=sprites.cbegin(); it!=sprites.cend(); ++it) {
@@ -217,24 +189,21 @@ private slots:
                 const auto* row = reinterpret_cast<const QRgb*>(tile.constScanLine(y));
                 visible = std::any_of(row,row+tile.width(),[](QRgb v){return qAlpha(v)>0;});
             }
-            if (!visible) {
-                blank.insert(it.key());
-                tile=restoredTile(day.copy(sprite.source),scheme);
-                QVERIFY2(!tile.isNull(),qPrintable(it.key()));
-            }
+            if (!visible) blank.insert(it.key());
+            // RenderRasterSymbol 保持图集朝向。SY 的角度只影响矢量符号。
             for (const bool clockwise : {false,true}) {
                 QPoint anchor;
-                const auto expected = referenceFrame(tile,sprite,clockwise,anchor);
+                const auto expected = referenceFrame(tile,sprite,anchor);
                 QImage actual(expected.size(),QImage::Format_ARGB32_Premultiplied);
                 actual.fill(Qt::transparent);
                 QPainter painter(&actual);
                 const auto instruction = QString("SY(%1%2)").arg(it.key(),clockwise ? ",ORIENT" : "");
                 enc::FeatureInfo feature;
                 if (clockwise) feature.attributes.emplace_back("ORIENT","90");
-                engine->draw(painter,instruction,feature,{},anchor,actual.rect(),79.375,
+                engine->draw(painter,instruction,feature,{},anchor,actual.rect(),96.,
                              static_cast<enc::ColorScheme>(scheme),{});
                 painter.end();
-                const auto delta=mismatch(expected,actual,clockwise ? 2 : 1);
+                const auto delta=mismatch(expected,actual);
                 QVERIFY2(delta.isEmpty(),qPrintable(QString("%1 %2 %3 degrees: %4")
                     .arg(filename,it.key()).arg(clockwise ? 90 : 0).arg(delta)));
                 ++frames;
@@ -242,7 +211,7 @@ private slots:
         }
         const QSet<QString> knownBlank{"BCNSTK82","BCNSTK83","TOPSHPD5"};
         QCOMPARE(blank,scheme == 0 ? QSet<QString>() : knownBlank);
-        QCOMPARE(frames,900);
+        QCOMPARE(frames,2*sprites.size());
     }
 };
 

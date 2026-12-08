@@ -2,6 +2,7 @@
 #pragma once
 
 #include <enc/qt/chart_quilt.h>
+#include <enc/qt/chart_pass.h>
 #include <enc/qt/feature_hit.h>
 #include <enc/color_scheme.h>
 #include <enc/depth_display.h>
@@ -101,8 +102,8 @@ protected:
 
 private:
     friend class GpuMapCanvas;
-    // 在当前绘图设备上画完整地图，并在结束绘制后发出帧通知。
-    void paintMap(QPainter& painter);
+    // 在当前附件绘制指定通路，返回是否画出覆盖；最终合成结束后才发出帧通知。
+    bool paintMap(QPainter& painter, ChartPass pass = ChartPass::All, bool drewCoverage = false);
     // 切换回普通绘图并报告可能的 GPU 初始化失败原因。
     void stopGpuRendering(const QString& reason);
     // 仅刷新当前实际显示地图的绘图设备。

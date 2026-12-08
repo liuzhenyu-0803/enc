@@ -38,29 +38,32 @@ std::optional<HazardStyle> obstructionLookup(const HazardRules& rules, bool symb
 
 namespace {
 // 点状风险未达孤立危险显示条件时，依真实水深、水面状态与类别选取标位符号。
-HazardGlyph ordinaryPoint(const HazardRules& rules, double safetyDepth, bool& showDepth)
+HazardGlyph ordinaryPoint(const HazardRules& rules, bool& showDepth)
 {
     const bool rock = rules.kind == HazardKind::Rock;
-    const bool foul = !rock && rules.category == 6;
-    const bool dry = rules.waterLevel == 1 || rules.waterLevel == 2;
-    const bool tidal = rules.waterLevel == 4 || rules.waterLevel == 5;
+    const int water = rules.waterLevel;
+    const bool exposed = water == 1 || water == 2;
+    const bool tidal = water == 4 || water == 5;
     if (!rules.depth) {
-        if (rock)
-            return rules.waterLevel == 3 ? HazardGlyph::UWTROC03 : HazardGlyph::UWTROC04;
-        if (!foul && dry)
-            return HazardGlyph::OBSTRN11;
-        return !foul && tidal ? HazardGlyph::OBSTRN03 : HazardGlyph::OBSTRN01;
+        if (rock) {
+            if (water == 2) return HazardGlyph::LNDARE01;
+            return water == 3 ? HazardGlyph::UWTROC03 : HazardGlyph::UWTROC04;
+        }
+        if (exposed) return HazardGlyph::OBSTRN11;
+        return tidal ? HazardGlyph::OBSTRN03 : HazardGlyph::OBSTRN01;
     }
-    if (*rules.depth > safetyDepth) {
-        showDepth = true;
-        return HazardGlyph::DANGER02;
-    }
-    if (rock && tidal)
-        return HazardGlyph::UWTROC04;
-    if (!rock && !foul && dry)
-        return HazardGlyph::OBSTRN11;
+    // 固定版 OBSTRN04 的图形阈值为 20 米，用户的安全水深只决定 SNDFRM02 数字。
     showDepth = true;
-    return !rock && !foul && tidal ? HazardGlyph::DANGER03 : HazardGlyph::DANGER01;
+    if (*rules.depth > 20.) return HazardGlyph::DANGER52;
+    if (rock) {
+        showDepth = !tidal;
+        return tidal ? HazardGlyph::UWTROC04 : HazardGlyph::DANGER51;
+    }
+    showDepth = !exposed;
+    if (exposed) return HazardGlyph::LNDARE01;
+    if (tidal) return HazardGlyph::DANGER53;
+    if (water == 3) return HazardGlyph::DANGER52;
+    return water == 0 ? HazardGlyph::DANGER01 : HazardGlyph::DANGER51;
 }
 }
 
@@ -70,7 +73,7 @@ void selectObstruction(const HazardRules& rules, const DepthDisplaySettings& set
     const bool isolated = style.glyph == HazardGlyph::ISODGR01;
     if (rules.geometry == HazardGeometry::Point) {
         if (!isolated)
-            style.glyph = ordinaryPoint(rules, settings.safetyDepth, style.showDepth);
+            style.glyph = ordinaryPoint(rules, style.showDepth);
         return;
     }
 

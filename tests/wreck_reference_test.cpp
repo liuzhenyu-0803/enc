@@ -22,7 +22,7 @@ constexpr enc::GeoPoint submerged{9.8469977, 10.0054839};
 constexpr enc::GeoPoint areaInside{9.866, 10.013};
 constexpr QRgb dangerInk = qRgb(197, 69, 195), dryInk = qRgb(125, 137, 140);
 constexpr QRgb brown = qRgb(177, 145, 57);
-constexpr QRgb coastInk = qRgb(82, 90, 92), black = qRgb(7, 7, 7);
+constexpr QRgb coastInk = qRgb(82, 90, 92);
 
 // 地理控制点按实际相机投影成像素，避免把 DPI 或视口尺寸写死。
 QPoint pixel(const MapView& map, enc::GeoPoint geo)
@@ -79,15 +79,26 @@ void checkWreckAtlas(const QImage& image, const QImage& background, QPoint ancho
                      bool filled, int rcid)
 {
     const QDir directory(qEnvironmentVariable("ENC_S52_DATA_DIR", QStringLiteral(ENC_S52_TEST_DATA_DIR)));
-    const QImage atlas(directory.filePath("rastersymbols-day.png"));
+    const auto atlas = QImage(directory.filePath("rastersymbols-day.png")).convertToFormat(QImage::Format_RGBA8888);
     QVERIFY2(!atlas.isNull(), qPrintable(directory.absolutePath()));
-    const double scale = dpi / 96.;
+    const double ratio = image.devicePixelRatioF();
+    const double scale = dpi * ratio / 96.;
     QImage expected = background.copy();
     QPainter painter(&expected);
     painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
     const auto draw = [&](QRect source, QPoint pivot) {
-        const QRectF target(QPointF(anchor) - QPointF(pivot) * scale, QSizeF(source.size()) * scale);
-        painter.drawImage(target, atlas.copy(source).convertToFormat(QImage::Format_RGBA8888));
+        // RenderRasterSymbol 将定位点及宽高分别截为物理整像素，Qt 画布随后使用逻辑坐标。
+        const QPointF offset(int(pivot.x()*scale)/ratio,int(pivot.y()*scale)/ratio);
+        const QSizeF size(int(source.width()*scale)/ratio,int(source.height()*scale)/ratio);
+        const QRectF target(QPointF(anchor) - offset, size);
+        // 在整幅已发布图集上取样，图块外的邻接纹素也会参与边缘插值。裁剪只限制目标笔迹。
+        const auto sx = size.width()/source.width(), sy = size.height()/source.height();
+        const QRectF atlasTarget(target.x()-source.x()*sx,target.y()-source.y()*sy,
+                                 atlas.width()*sx,atlas.height()*sy);
+        painter.save();
+        painter.setClipRect(target,Qt::IntersectClip);
+        painter.drawImage(atlasTarget,atlas);
+        painter.restore();
         return target.toAlignedRect();
     };
     const auto box = draw({filled ? 443 : 482, 415, 29, 21}, {16, 10});
@@ -107,12 +118,13 @@ void checkWreckAtlas(const QImage& image, const QImage& background, QPoint ancho
         for (int x = box.left(); x <= box.right(); ++x)
             ++histogram[background.pixel(x,y)];
     const auto water = std::max_element(histogram.constBegin(), histogram.constEnd()).key();
-    int ink = 0, clear = 0;
+    int ink = 0, clear = 0, darkInk = 0;
     for (int y = box.top(); y <= box.bottom(); ++y) {
         for (int x = box.left(); x <= box.right(); ++x) {
             if (background.pixel(x,y) != water) continue;
             const auto color = expected.pixel(x,y);
             if (color == water) ++clear; else ++ink;
+            if (qGray(color) <= 100 && qGray(water) - qGray(color) > 60) ++darkInk;
             const auto actual = image.pixel(x,y);
             const int delta = std::max({std::abs(qRed(actual) - qRed(color)),
                                         std::abs(qGreen(actual) - qGreen(color)),
@@ -123,6 +135,8 @@ void checkWreckAtlas(const QImage& image, const QImage& background, QPoint ancho
         }
     }
     QVERIFY2(ink >= 25 && clear >= 12, "Expected visible source ink and transparent water in this view");
+    if (rcid == 352)
+        QVERIFY2(darkInk > 6, "Expected dark atlas marks over the actual port chart background");
 }
 
 // 固定局部投影，仅改变传给 SDK 的显示比例，隔离 SCAMIN 条件与附近其他图元。
@@ -243,8 +257,6 @@ private slots:
                     ++labelInk;
             }
         QVERIFY2(labelInk > 5, "Missing text group 21 ink for WRECKS #352");
-        const int wreckInk = countInk(wreckOnly, at, 16, black, 24);
-        QVERIFY2(wreckInk > countInk(background, at, 16, black, 24) + 6, "Missing wreck ink over original contours");
         QVERIFY(order(map.featuresAt(at), "WRECKS", 352) < 0);
     }
 

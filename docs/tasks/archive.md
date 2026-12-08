@@ -151,3 +151,10 @@
 - 状态：已完成
 - 交付：以 OpenCPN 5.14.2 为首版适用要素的绘制对照，复用同版图集、定位点和米制标深规则。普通点状沉船按 WRECKS02 选择 DANGER51/52、Wk 与净空标记。Qt 和原生 GL 均使用这一结果。五表按上游的同表 RCID 替换、排序、属性比较和缺省行规则匹配。
 - 验收：用上游原函数和 SDK 对照 6,377 组选行输入，RCID 全部相同。用 US5BALBA #352 和 AA5DBASE #113 核对实际图块、标深、文字开关、点选和比例尺。保留了同一沉船的上游软件、上游 OpenGL 与 SDK 局部画面。Windows x64 Release 38 个套件通过，另以 ANGLE OpenGL ES 3.0 复验原生图层及场景。[五表选行](../verification/lookup-audit.md) · [实图与差异](../verification/wrecks.md) · [GPU 复验](../verification/native-gl-overlay.md)
+
+## 16 用同一墨卡托视口逐像素对照巴尔的摩港海图
+
+- 类型：任务
+- 状态：已完成
+- 交付：从同一 NOAA 交换集独立重绘完整港图，对照 OpenCPN 5.14.2 的原始 OpenGL 帧。SDK 按 SENC 边线拓扑、单精度坐标、真实符号图集、点对象顺序与两阶段文字合成绘制。伸出覆盖边界的笔迹完整，笔迹之间保留底图。
+- 验收：US5BALBA 第 6 版、第 3 次更新，2122 × 1203，日间，1∶6093.03，Intel Arc。2,552,766 个 RGB 像素全部相同，最大通道差为 0。沉船标深、Wk、灯质、航标制度与航道东缘均包含在整幅比较中。[原图、SDK 图与复跑方法](../verification/opencpn-frame.md)

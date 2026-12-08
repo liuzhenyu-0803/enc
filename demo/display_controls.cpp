@@ -69,6 +69,14 @@ void MainWindow::addDisplayControls(QToolBar* bar)
          [](Settings& s,bool value){s.simplifiedPoints = value;});
     bind(menu,tr("测量质量叠加"), "showQuality", nullptr, [](const Settings& s){return s.showQuality;},
          [](Settings& s,bool value){s.showQuality = value;});
+    bind(menu,tr("锚泊信息"), "showAnchorInfo", nullptr, [](const Settings& s){return s.showAnchorInfo;},
+         [](Settings& s,bool value){s.showAnchorInfo = value;});
+    bind(menu,tr("航标名称"), "showAtonText", nullptr, [](const Settings& s){return s.showAtonText;},
+         [](Settings& s,bool value){s.showAtonText = value;});
+    bind(menu,tr("灯质说明"), "showLightDescriptions", nullptr, [](const Settings& s){return s.showLightDescriptions;},
+         [](Settings& s,bool value){s.showLightDescriptions = value;});
+    bind(menu,tr("避让重叠文字"), "declutterText", nullptr, [](const Settings& s){return s.declutterText;},
+         [](Settings& s,bool value){s.declutterText = value;});
     auto* text = menu->addMenu(tr("文字组"));
     const std::set<int> groups{11,21,23,24,25,26,27,28,29,30,31,50,52};
     for (const bool on : {true,false}) {

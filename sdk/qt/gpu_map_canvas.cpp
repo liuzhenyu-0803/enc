@@ -1,5 +1,6 @@
 // 共享父视口的地图数据、相机与绘制顺序，OpenGL 只替换最终绘图设备。
 #include "gpu_map_canvas.h"
+#include "gl_chart_frame.h"
 #include <enc/qt/map_view.h>
 
 #include <QOpenGLContext>
@@ -17,13 +18,16 @@ GpuMapCanvas::GpuMapCanvas(MapView& map) : QOpenGLWidget(&map), map_(map)
     setFocusPolicy(Qt::NoFocus);
     auto requested = format();
     requested.setStencilBufferSize(8); // 海图覆盖区及孔洞需要任意裁剪路径。
-    requested.setSamples(4);
+    // 本窗口绘制不透明地图。RGB10_A2 可保留同版 OpenCPN 实窗的文字混合精度。
+    requested.setSamples(0);
     setFormat(requested);
+    setTextureFormat(GL_RGB10_A2);
 }
 
 void GpuMapCanvas::initializeGL()
 {
     renderer_.clear();
+    graphics_.reset();
     auto* functions = context()->functions();
     const auto* raw = functions->glGetString(GL_RENDERER);
     driver_ = raw ? QString::fromLatin1(reinterpret_cast<const char*>(raw)) : QString();
@@ -45,16 +49,41 @@ void GpuMapCanvas::paintGL()
 {
     if (failed_)
         return;
-    QPainter painter(this);
-    if (!painter.isActive() || painter.paintEngine()->type() != QPaintEngine::OpenGL2) {
-        reject(tr("Qt 未启用 OpenGL 2 绘图引擎"));
-        return;
-    }
-    if (renderer_.isEmpty()) {
+    const auto ready = [&] {
+        if (!renderer_.isEmpty()) return;
         renderer_ = driver_;
         emit map_.gpuRenderingChanged(true, renderer_);
+    };
+    const auto ratio = devicePixelRatioF();
+    const auto extent = size() * ratio;
+    const auto window = defaultFramebufferObject();
+    if (!graphics_ || graphics_->size() != extent) {
+        QOpenGLFramebufferObjectFormat format;
+        format.setAttachment(QOpenGLFramebufferObject::CombinedDepthStencil);
+        format.setInternalTextureFormat(GL_RGBA8);
+        graphics_ = std::make_unique<QOpenGLFramebufferObject>(extent,format);
     }
-    map_.paintMap(painter);
+    if (QOpenGLFramebufferObject::hasOpenGLFramebufferBlit() && graphics_->bind()) {
+        ChartFrameDevice device(extent,ratio,logicalDpiX(),logicalDpiY(),physicalDpiX(),physicalDpiY());
+        QPainter geometry(&device);
+        if (geometry.isActive() && geometry.paintEngine()->type() == QPaintEngine::OpenGL2) {
+            ready();
+            const bool covered = map_.paintMap(geometry,ChartPass::Graphics);
+            presentChartGraphics(*context()->extraFunctions(),*graphics_,window);
+            QPainter text(this);
+            if (text.isActive()) {
+                map_.paintMap(text,ChartPass::Text,covered);
+                return;
+            }
+        }
+    }
+    // 无法提供独立图面附件的驱动仍可在宿主窗口上完成整幅图。
+    context()->functions()->glBindFramebuffer(GL_FRAMEBUFFER,window);
+    QPainter painter(this);
+    if (painter.isActive() && painter.paintEngine()->type() == QPaintEngine::OpenGL2) {
+        ready();
+        map_.paintMap(painter);
+    } else reject(tr("Qt 未启用 OpenGL 2 绘图引擎"));
 }
 
 void GpuMapCanvas::resizeEvent(QResizeEvent* event)

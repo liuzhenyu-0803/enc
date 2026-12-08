@@ -3,6 +3,7 @@
 
 #include <enc/qt/native_objects.h>
 #include <enc/qt/chart_overlay.h>
+#include <enc/gl/chart_base_layer.h>
 #include <QOpenGLWidget>
 
 class QLabel;
@@ -11,7 +12,8 @@ class OverlayCanvas;
 // 同一组原始要素在两种宿主后端间切换时保留控制点和相机。
 class NativeGlCanvas final : public QOpenGLWidget {
 public:
-    NativeGlCanvas(OverlayCanvas& host, std::shared_ptr<const enc::qt::NativeObjects> objects, QLabel* status);
+    NativeGlCanvas(OverlayCanvas& host, std::shared_ptr<const enc::qt::NativeObjects> objects,
+                   std::shared_ptr<const enc::gl::ChartBase> base, QLabel* status);
     ~NativeGlCanvas() override;
     // 栅格参考路径和 GL 宿主使用相同的底色、裁剪区和已知地理标位。
     void paintReferenceBase(QPainter& painter, const enc::qt::OverlayFrame& view) const;
@@ -27,6 +29,7 @@ private:
     void releaseContext();
     OverlayCanvas& host_;
     std::shared_ptr<const enc::qt::NativeObjects> objects_;
+    std::unique_ptr<enc::gl::ChartBaseLayer> base_;
     QLabel* status_;
     enc::gl::OverlayRenderer renderer_;
     QMetaObject::Connection destruction_;

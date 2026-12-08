@@ -12,6 +12,13 @@ namespace enc {
 // 等深线也包括由线状 DEPARE 编码的深度范围边界。
 enum class DayObject { DepthArea, LandArea, Coastline, DepthContour };
 
+// 拼接线中每条空间边的末节点下标和源引用方向，供按设备分辨率生成 SENC 显示几何。
+struct LineEdgeEnd {
+    std::size_t end;
+    bool reversed;
+    int recordId = 0, startNode = 0, endNode = 0; // 源边编号与沿要素方向的两个连接节点。
+};
+
 // 线几何按空间边的定位质量分组。缺失的水深字段与实际零米分别保存。
 struct DayFeature {
     DayObject object = DayObject::DepthArea;
@@ -24,6 +31,7 @@ struct DayFeature {
     std::optional<double> contourDepth; // DEPCNT 的 VALDCO，米；线状 DEPARE 使用 depthMin / depthMax。
     int scaleMinimum = 0;               // SCAMIN，0 表示未设置。
     int objectIndex = -1;               // 对应 DayChart::objects 的源记录。
+    std::vector<std::vector<LineEdgeEnd>> lineEdges; // 与 lines 对应，保留原始空间边之间的连接节点。
 };
 
 // 一个 SG3D 实测坐标，深度以米为单位，干出高度保留负号。
@@ -60,6 +68,8 @@ struct WreckWater {
 struct WreckEdge {
     Ring points;
     int positionQuality = 0;
+    bool reversed = false; // ORNT=2，points 仍按要素方向保存。
+    int recordId = 0, startNode = 0, endNode = 0; // 空间边及其沿要素方向的连接节点。
 };
 
 using HazardWater = WreckWater;
@@ -101,6 +111,8 @@ struct ChartGeometry {
     bool separateBoundary = false;
     std::vector<Ring> visibleEdges;
     std::vector<int> visibleEdgeQualities; // 和 visibleEdges 一一对应，按源 FSPT 顺序保留 QUAPOS。
+    std::vector<bool> visibleEdgeReversed; // ORNT=2。visibleEdges 已按要素方向装配，SENC 内部顶点另按空间记录方向绘虚线。
+    std::vector<int> visibleEdgeIds; // 与 visibleEdges 对应的空间边 RCID，供不同物标复用显示几何。
 };
 
 // 完整的已解码单元。读取失败只返回错误，不发布部分数据。
@@ -114,6 +126,7 @@ struct DayChart {
     std::vector<Obstruction> obstructions;
     std::vector<ChartGeometry> lookupFeatures;
     std::vector<SeabedEdge> seabedEdges;
+    int compilationScale = 0; // 编图比例尺，用于空间边显示简化。
 };
 
 // 读取指定基础单元并应用相邻更新；取消时返回空结果，调用者可复用取消标记。

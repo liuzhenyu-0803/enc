@@ -99,7 +99,8 @@ void LookupReader::append(const OGRFeature& feature, int objectIndex)
     item.objectIndex = objectIndex >= 0 ? objectIndex : appendFeatureInfo(feature, chart_);
     const auto& objectClass = chart_.objects[item.objectIndex].objectClass;
     item.separateBoundary = primitive != 1 && (masked || objectClass == "SLCONS" || objectClass == "LNDARE");
-    if (item.separateBoundary) {
+    // GDAL 的面环可能逆序或更换起点。保留 FSPT 拓扑以便选定 LC 时恢复原始方向和相位。
+    if (primitive != 1) {
         for (int i = 0; i < n; ++i) {
             if (masks[i] == 1 || kinds[i] != 130) continue;
             const auto slot = item.visibleEdges.size();
@@ -107,6 +108,8 @@ void LookupReader::append(const OGRFeature& feature, int objectIndex)
                                      masked && primitive == 2 && slot == 0});
             item.visibleEdges.emplace_back();
             item.visibleEdgeQualities.push_back(0);
+            item.visibleEdgeReversed.push_back(directions[i] == 2);
+            item.visibleEdgeIds.push_back(ids[i]);
         }
     }
     chart_.lookupFeatures.push_back(std::move(item));

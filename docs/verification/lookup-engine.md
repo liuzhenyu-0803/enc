@@ -17,9 +17,9 @@ OpenCPN 的 S-57 读取器将列表属性编为字符串，SENC 保留该类型�
 
 ## 绘制规则
 
-源库包括 1,018 个不同的点符号名、57 种线型、30 个图案。矢量以 0.01 mm 为坐标单位，符号围绕自己的 pivot 放置；同名矢量优先于位图。仅有位图时使用本配色的图集和 alpha。普通塔 TOWERS01 可复现这一差异，原矢量 RN1621 的色名是 LANDF，与显著塔 TOWERS03 的 CHBLK 不同。图案保留面孔、间距和交错重复，LS / LC 共用可见边掩膜，面填充仍覆盖完整有效面域。[IHO 符号附册](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20PresLib%20Ed%204.0.3%20Part%20I%20Addendum_Clean.pdf) · [桌面查找表与笔迹](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/data/s57data/chartsymbols.xml)
+同名点符号取 XML 中最后一条定义。一条记录同时包含位图和矢量时，固定版默认选位图，只有显式的 `prefer-bitmap=no/false` 才选择矢量。TOWERS01 最终使用 14 × 26 的位图，PILPNT02 使用图集中的桩柱，FAIRWY51 使用可旋转的 HPGL。位图直接保留本配色的纹素和 alpha。矢量坐标单位为 0.01 mm。线型和面图案各自按上游对应的加载函数处理。[上游 BuildSymbol](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib/src/chartsymbols.cpp#L635) · [固定版符号表](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/data/s57data/chartsymbols.xml)
 
-SY、AC、AP、LS、LC、TX 和 TE 都从选中的记录执行。文字支持分组、对齐、偏移、整词换行、数值精度和 NATSUR 缩写。OBJNAM 缺失时可读取宿主传入的名称及原始 NOBJNM。图形及文字共享绘制和点选入口；向视口外扩展的范围包含旋转后的墨迹及文字。顶标 TOPMAR01 按原始 TOPSHP 和同位浮动平台选择符号。NEWOBJ 的 SYMINS 仅允许有界的本地绘图指令和可识别资源；无法识别时按点、线或面使用 NEWOBJ01。[IHO 公开 Part I 草案第 9.1、10.3.3 节](https://legacy.iho.int/iho_pubs/draft_pubs/PresLib_e4.0.0/Part_I/S-52_PresLib_e4.0.0_Part%20I_Clean_Draft.pdf#page=56) · [桌面顶标条件过程](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52cnsy.cpp)
+SY、AC、AP、LS、LC、TX 和 TE 都从选中的记录执行。文字按桌面 OpenGL 的 ChartTexts 字体规格对齐和偏移，保留文字组、数值精度和各底质值的排列顺序。NATSUR 使用与上游相同的底质名称，如 mud。OBJNAM 缺失时可读取宿主传入的名称及原始 NOBJNM。图形及文字共享绘制和点选入口；向视口外扩展的范围包含旋转后的墨迹及文字。顶标 TOPMAR01 按原始 TOPSHP 和同位浮动平台选择符号。NEWOBJ 的 SYMINS 仅允许有界的本地绘图指令和可识别资源；无法识别时按点、线或面使用 NEWOBJ01。[IHO 公开 Part I 草案第 9.1、10.3.3 节](https://legacy.iho.int/iho_pubs/draft_pubs/PresLib_e4.0.0/Part_I/S-52_PresLib_e4.0.0_Part%20I_Clean_Draft.pdf#page=56) · [桌面顶标条件过程](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52cnsy.cpp)
 
 ## 固定桌面库缺项与补绘
 
@@ -36,10 +36,8 @@ SY、AC、AP、LS、LC、TX 和 TE 都从选中的记录执行。文字支持分
 
 ## 自动复验
 
-独立读取 S-57 对象字典和 XML，筛出符合海上地理或元对象原始表行直接引用且有 HPGL 的 204 个不同点符号。全部在日、昏、夜实绘，共 612 幅；均有墨迹。每幅的像素包围框与独立解析的抬笔、落笔、圆心、半径和 pivot 包围框双向吻合，容差为 1 mm 加 2 个栅格像素。实体内部至少半数近不透明像素吻合符号声明的色名，逐通道容差为 3。DWRUTE51 的三幅全部为半透明笔迹，另验其可见像素的原色。另有 24 个名称的真实墨迹超出源 XML 宽高框 1 mm 以上，其中包括 FAIRWY51 和 TSSLPT51；视口索引采用实际墨迹。该批测检查位置、尺度范围和基本色，不逐笔证明形状、遮盖顺序、条件规则和正式版选符正确；条件输出、位图及按附册补出的符号分别验收。[独立批量验证](../../tests/lookup_engine_test.cpp)
+海上地理和元对象的直接 SY 经过资源选择后，27 个使用矢量。测试在日、昏、夜三种配色核查实际墨迹与独立 HPGL 坐标范围。另有 698 个被原始查找表直接引用的位图按三套原图逐像素核对，其中 BCNSTK82、BCNSTK83、TOPSHPD5 的黄昏和夜间切片全透明。[矢量用例](../../tests/lookup_engine_test.cpp) · [图集用例](../../tests/lookup_atlas_test.cpp)
 
-BCNSTK82、BCNSTK83、TOPSHPD5 的原始日间裁剪均有墨迹，原始黄昏和夜间共六块裁剪全透明。按日间已辨识的黑、红、绿、白色块恢复目标色表，逐像素保留原 alpha，已有墨迹的裁剪优先使用本身。验收在图集原生像素密度比对六块裁剪的完整 alpha，并确认红色部分的目标 RGB。黄昏和夜间目标图像是按海图色名重建的结果。[三套源图集](https://github.com/OpenCPN/OpenCPN/tree/Release_5.14.2/data/s57data)
-
-全部 30 个面图案（含直接表行引用的 25 个）均在三套色表的带孔区域实绘，共 90 幅。OVERSC01 原始 XML 把竖划宽写成 0，通用矢量图案按桌面算法将 pivot 纳入重复框；对此单一已核实的记录，按公开附册的 9 × 4 mm 外框、(8, 4) mm 标位和 0.3 mm CHGRD 竖划确定重复间距。测试在 254 DPI 独立量测三列相距 90 像素的竖划、孔内留白和局部裁剪。PRTSUR01 的笔迹高度同为 0，其偏移标位和非零间距使其重复框有效。另有 CROSSX01 和 CROSSX02 共四个昏、夜图案裁剪全透明，已以日间单一 CHBRN 的原始形状和 alpha 恢复；测试逐像素检查完整周期及目标颜色。[IHO OVERSC01 尺寸，第 556 页](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20PresLib%20Ed%204.0.3%20Part%20I%20Addendum_Clean.pdf#page=556) · [OpenCPN 的图案重复框算法](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52plib.cpp#L10210)
+全部 30 个面图案（含直接表行引用的 25 个）均在三套色表的带孔区域实绘，共 90 幅。OVERSC01 原始 XML 把竖划宽写成 0，通用矢量图案按桌面算法将 pivot 纳入重复框；对此单一已核实的记录，按公开附册的 9 × 4 mm 外框、(8, 4) mm 标位和 0.3 mm CHGRD 竖划确定重复间距。测试在 254 DPI 独立量测三列相距 90 像素的竖划、孔内留白和局部裁剪。PRTSUR01 的笔迹高度同为 0，其偏移标位和非零间距使其重复框有效。CROSSX01 和 CROSSX02 在黄昏、夜间的四块原始切片均全透明。[IHO OVERSC01 尺寸，第 556 页](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20PresLib%20Ed%204.0.3%20Part%20I%20Addendum_Clean.pdf#page=556) · [OpenCPN 的图案重复框算法](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52plib.cpp#L10210)
 
 在已配置的构建目录运行 `ctest -C Release -R "^lookup_engine$" --output-on-failure`。用例检查具体 RCID、列表顺序、后加条件、三套配色、面孔与边掩蔽、图案裁剪、点符号的缩放旋转、文字格式和组开关、33 种顶标的固定及浮动平台，以及 NEWOBJ 指令校验和上述补绘图形。测试以实际渲染像素及公开资料交叉检查；正式 4.0(.4) 版全部查找表与 Chart 1 的核对状态见项目证据清单。[测试代码](../../tests/lookup_engine_test.cpp) · [正式资料范围](s52-sources.md)

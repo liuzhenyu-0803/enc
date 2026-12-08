@@ -1,6 +1,7 @@
 // 日间深度显示参数，深度单位均为米。
 #pragma once
 #include <set>
+#include <string_view>
 
 namespace enc {
 
@@ -14,6 +15,37 @@ struct DepthDisplaySettings {
     bool simplifiedPoints = true;
     std::set<int> textGroups{-1}; // -1 开启全部文字组，空集关闭文字。
     bool showQuality = false; // 由航海员单独开启测量质量叠加。
+    bool showAtonText = true; // 点状航标名称与灯质说明可分别控制。
+    bool showLightDescriptions = true;
+    bool declutterText = false; // 按上游绘制次序隐藏与较早注记相交的文字。
+    double displayPixelsPerMm = 0; // 屏幕每毫米的物理像素数，0 由绘图设备确定。
+    bool showAnchorInfo = true;
+
+    // OpenCPN 在 OTHER 类别下用锚泊信息开关统一控制七类要素的图形和文字。
+    bool showsAnchorClass(std::string_view kind) const
+    {
+        return showAnchorInfo || displayCategory != 2 ||
+               (kind != "ACHBRT" && kind != "ACHARE" && kind != "CBLSUB" && kind != "PIPARE" &&
+                kind != "PIPSOL" && kind != "TUNNEL" && kind != "SBDARE");
+    }
+
+    // OpenCPN s57chart 将 LIGHTS、LIT*、BCN*、BOY* 点对象标为航标。
+    bool showsPointText(std::string_view kind) const
+    {
+        if (kind == "LIGHTS") return showLightDescriptions;
+        const auto prefix = kind.substr(0, 3);
+        return (prefix != "BOY" && prefix != "BCN" && prefix != "LIT") || showAtonText;
+    }
+
+    // 航标符号始终可画；灯光另外区分名称组 21 和灯质说明组 23。
+    const std::set<int>& navigationTextGroups(std::string_view kind) const
+    {
+        static const std::set<int> none, description{23};
+        if (!showsPointText(kind)) return none;
+        if (kind == "LIGHTS" && !showAtonText)
+            return textGroups.count(-1) || textGroups.count(23) ? description : none;
+        return textGroups;
+    }
 };
 
 } // namespace enc

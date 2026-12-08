@@ -1,18 +1,29 @@
 // 解析显示库原有的 HPGL 笔迹、图集定位点和图案间距，供符号与边界共用。
 #include "lookup_graphics.h"
+#include "straight_image.h"
 #include "hazard_portrayal.h"
+#include "gl_chart_color.h"
+#include "gl_line_style.h"
+#include "gl_chart_primitives.h"
+#include "../../third_party/opencpn/geoprim/LOD_reduce.h"
 #include <QLineF>
 #include <QPainter>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace enc::qt {
 // 返回未预乘的 RGBA，保留源图自身的半透明混色与各配色的独立 RGB。
+const QImage& LookupEngine::symbolAtlas(ColorScheme scheme) const
+{
+    return data_->palettes.at(static_cast<std::size_t>(scheme)).atlas;
+}
+
 QImage LookupEngine::symbolBitmap(const QString& name, ColorScheme scheme) const
 {
     const auto* graphic = symbolGraphic(name);
     if (!graphic || graphic->raster.isEmpty()) return {};
-    const auto& atlas = data_->palettes.at(static_cast<std::size_t>(scheme)).atlas;
+    const auto& atlas = symbolAtlas(scheme);
     if (!atlas.rect().contains(graphic->raster)) return {};
     return atlas.copy(graphic->raster).convertToFormat(QImage::Format_RGBA8888);
 }
@@ -52,7 +63,7 @@ Geometry readGeometry(QXmlStreamReader& xml)
 }
 
 // 按米制笔宽将线转换为填充轮廓。点画笔不依赖平台的零长度线段处理。
-void compileHpgl(const QString& hpgl, const QString& colorRef, QPoint pivot, Graphic& graphic)
+void compileHpgl(const QString& hpgl, const QString& colorRef, QPoint pivot, Graphic& graphic, bool lineStyle)
 {
     QHash<QChar,QString> colors;
     for (int i = 0; i + 6 <= colorRef.size(); i += 6)
@@ -72,7 +83,14 @@ void compileHpgl(const QString& hpgl, const QString& colorRef, QPoint pivot, Gra
         pen.setWidth(width);
         pen.setCapStyle(Qt::RoundCap);
         pen.setJoinStyle(Qt::RoundJoin);
-        addInk(pen.createStroke(strokes));
+        const auto shape = pen.createStroke(strokes);
+        if (!shape.isEmpty()) {
+            addInk(shape);
+            if (lineStyle) {
+                graphic.ink.last().centerline = strokes;
+                graphic.ink.last().penWidth = qRound(width/.30);
+            }
+        }
         strokes = QPainterPath();
     };
     for (const auto& op : hpgl.split(';', Qt::SkipEmptyParts)) {
@@ -98,6 +116,8 @@ void compileHpgl(const QString& hpgl, const QString& colorRef, QPoint pivot, Gra
                 QPainterPath dot;
                 dot.addEllipse(cursor, width * .5, width * .5);
                 addInk(dot);
+                graphic.ink.last().patternDot = cursor;
+                graphic.ink.last().penWidth = qRound(width/.30);
                 continue;
             }
             const auto coordinates = arg.split(',');
@@ -119,13 +139,20 @@ void compileHpgl(const QString& hpgl, const QString& colorRef, QPoint pivot, Gra
 
 QString readGraphic(QXmlStreamReader& xml, Graphic& graphic)
 {
+    const bool isSymbol = xml.name() == QLatin1String("symbol");
+    bool preferBitmap = true;
     const bool isPattern = xml.name() == QLatin1String("pattern");
+    const bool lineStyle = xml.name() == QLatin1String("line-style");
     Geometry vector, bitmap;
     QString id, outerHpgl, colors, definition;
     while (xml.readNextStartElement()) {
         const auto tag = xml.name();
         if (tag == QLatin1String("name")) id = xml.readElementText();
         else if (tag == QLatin1String("definition")) definition = xml.readElementText();
+        else if (tag == QLatin1String("prefer-bitmap")) {
+            const auto value = xml.readElementText();
+            preferBitmap = value != "no" && value != "false";
+        }
         else if (tag == QLatin1String("color-ref")) colors = xml.readElementText();
         else if (tag == QLatin1String("HPGL")) outerHpgl = xml.readElementText();
         else if (tag == QLatin1String("bitmap")) bitmap = readGeometry(xml);
@@ -134,8 +161,17 @@ QString readGraphic(QXmlStreamReader& xml, Graphic& graphic)
         else xml.skipCurrentElement();
     }
     const auto hpgl = vector.hpgl.isEmpty() ? outerHpgl : vector.hpgl;
-    const bool useVector = !hpgl.isEmpty() && (definition != "R" || bitmap.size.isEmpty());
+    // 固定版的 ProcessSymbols 记录 hasBitmap，ProcessPatterns 仅读取位图尺寸。
+    const bool useVector = !hpgl.isEmpty() && (isSymbol
+        ? bitmap.size.isEmpty() || !preferBitmap
+        : definition != "R" || bitmap.size.isEmpty());
     const auto& geo = useVector ? vector : bitmap;
+    const bool flare = isSymbol && useVector && (id == "LIGHTS11" || id == "LIGHTS12" ||
+                                                  id == "LIGHTS13" || id == "LITDEF11");
+    if (flare) {
+        graphic.vectorOrigin = geo.origin;
+        graphic.vectorPivot = geo.pivot;
+    }
     const double factor = useVector ? .01 : .32;
     graphic.bounds = QRectF(QPointF(geo.origin - geo.pivot) * factor, QSizeF(geo.size) * factor);
     if (isPattern && useVector) {
@@ -143,13 +179,31 @@ QString readGraphic(QXmlStreamReader& xml, Graphic& graphic)
         const auto box = graphic.bounds;
         graphic.bounds = QRectF(QPointF(std::min(0.,box.left()),std::min(0.,box.top())),
                                 QPointF(std::max(0.,box.right()),std::max(0.,box.bottom())));
+        graphic.patternBox = graphic.bounds;
         // 固定桌面文件只编码了竖线宽度 0；IHO 4.0(.3) 附册 RN461 给出完整 9×4 mm 框。
         if (id=="OVERSC01" && geo.size==QSize(0,400) && geo.pivot-geo.origin==QPoint(800,400))
             graphic.bounds.setWidth(9.);
     }
     graphic.spacing = geo.spacing * factor;
     if (useVector) {
-        compileHpgl(hpgl, colors, geo.pivot, graphic);
+        compileHpgl(hpgl, colors, geo.pivot, graphic, lineStyle || isPattern || flare);
+        if (lineStyle && id == QLatin1String("MARSYS51")) {
+            // 按 HPGL 元素的横向笔迹区间合并字形。上下伸出的组是 A/B；
+            // 与这些组不相连的共线短划仍属于中心线，保持单元覆盖裁剪。
+            std::vector<std::pair<QRectF,int>> parts;
+            for (int i=0;i<graphic.ink.size();++i)
+                parts.emplace_back(graphic.ink[i].path.boundingRect(),i);
+            std::sort(parts.begin(),parts.end(),[](const auto& a,const auto& b){return a.first.left()<b.first.left();});
+            for (std::size_t first=0; first<parts.size();) {
+                auto box=parts[first].first;
+                std::size_t end=first+1;
+                while (end<parts.size() && parts[end].first.left()<=box.right())
+                    box=box.united(parts[end++].first);
+                if (box.top()<0 && box.bottom()>0 && box.height()>graphic.bounds.height()/2)
+                    for (auto k=first;k<end;++k) graphic.ink[parts[k].second].boundaryMarkX=box.center().x();
+                first=end;
+            }
+        }
         for (const auto& part : graphic.ink)
             graphic.inkBounds = graphic.inkBounds.united(part.path.controlPointRect());
     } else if (!bitmap.size.isEmpty()) {
@@ -312,7 +366,7 @@ void paintGraphic(QPainter& painter, const Graphic& graphic, const Palette& pale
     painter.scale(pixelsPerMm, pixelsPerMm);
     if (!graphic.raster.isEmpty()) {
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
-        painter.drawImage(graphic.bounds, palette.atlas, graphic.raster);
+        drawStraightImage(painter,graphic.bounds,palette.atlas,ImageInk::Symbol,graphic.raster);
     } else {
         painter.setRenderHint(QPainter::Antialiasing);
         for (const auto& part : graphic.ink) {
@@ -323,41 +377,6 @@ void paintGraphic(QPainter& painter, const Graphic& graphic, const Palette& pale
         }
     }
     painter.restore();
-}
-
-void restoreEmptyTiles(const QHash<QString,Graphic>& bank, const QStringList& ids, std::array<Palette,3>& palettes)
-{
-    const QHash<QRgb,QString> tokens{{qRgb(7,7,7),"CHBLK"},{qRgb(34,31,31),"CHBLK"},
-        {qRgb(249,56,56),"CHRED"},{qRgb(123,227,85),"CHGRN"},
-        {qRgb(255,255,255),"CHWHT"},{qRgb(212,234,238),"CHWHT"},{qRgb(177,145,57),"CHBRN"}};
-    for (const auto& id : ids) {
-        const auto graphic = bank.constFind(id);
-        if (graphic==bank.cend() || graphic->raster.isEmpty()) continue;
-        const auto rect = graphic->raster;
-        const auto day = palettes[0].atlas.copy(rect).convertToFormat(QImage::Format_ARGB32);
-        for (std::size_t i=1; i<palettes.size(); ++i) {
-            auto& palette = palettes[i];
-            QImage tile(day.size(),QImage::Format_ARGB32);
-            bool recoverable = true;
-            for (int y=0; y<day.height() && recoverable; ++y) {
-                auto* destination = reinterpret_cast<QRgb*>(tile.scanLine(y));
-                for (int x=0; x<day.width(); ++x) {
-                    const auto pixel = day.pixelColor(x,y);
-                    const auto color = palette.colors.value(tokens.value(pixel.rgb()));
-                    if (qAlpha(palette.atlas.pixel(rect.x()+x,rect.y()+y)) || (pixel.alpha() && !color.isValid())) {
-                        recoverable = false;
-                        break;
-                    }
-                    destination[x] = pixel.alpha() ? qRgba(color.red(),color.green(),color.blue(),pixel.alpha()) : 0;
-                }
-            }
-            if (recoverable) {
-                QPainter painter(&palette.atlas);
-                painter.setCompositionMode(QPainter::CompositionMode_Source);
-                painter.drawImage(rect.topLeft(),tile);
-            }
-        }
-    }
 }
 
 void paintPattern(QPainter& painter, const Graphic& graphic, const Palette& palette,
@@ -386,19 +405,147 @@ void paintPattern(QPainter& painter, const Graphic& graphic, const Palette& pale
     painter.restore();
 }
 
-void paintComplexLine(QPainter& painter, const Graphic& graphic, const Palette& palette,
-                      const QPainterPath& path, const QRectF& clip, double pixelsPerMm)
+// 对相接的 FSPT 空间边连续简化。reduceLOD 保留倒数第二个节点，最后一段单独保留。
+static QPainterPath complexLineLod(const QPainterPath& source, double ratio, std::vector<int>* sourceIndices)
 {
-    const double step = graphic.bounds.width() * pixelsPerMm;
+    if (source.elementCount() <= 5) return source;
+    QPainterPath reduced;
+    std::vector<double> points;
+    std::vector<int> indices;
+    QPoint lastPixel;
+    const auto flush = [&] {
+        const int n = int(points.size()/2);
+        if (n >= 2) {
+            std::vector<int> keep;
+            if (n > 5) {
+                keep = {0,n-2,n-1};
+                DouglasPeucker(points.data(),0,n-2,2./ratio,&keep);
+                std::sort(keep.begin(),keep.end());
+            } else {
+                for (int i=0; i<n; ++i) keep.push_back(i);
+            }
+            reduced.moveTo(points[0],points[1]);
+            if (sourceIndices)
+                sourceIndices->push_back(indices[0]);
+            for (std::size_t i=1; i<keep.size(); ++i) {
+                reduced.lineTo(points[2*keep[i]],points[2*keep[i]+1]);
+                if (sourceIndices)
+                    sourceIndices->push_back(indices[keep[i]]);
+            }
+        }
+        points.clear();
+        indices.clear();
+    };
+    for (int i=0; i<source.elementCount(); ++i) {
+        const auto e = source.elementAt(i);
+        const QPoint pixel(qRound(e.x*ratio),qRound(e.y*ratio));
+        if (!points.empty() && pixel == lastPixel) continue;
+        if (e.isMoveTo()) flush();
+        if (!e.isMoveTo() && !e.isLineTo()) continue;
+        points.push_back(e.x);
+        points.push_back(e.y);
+        if (sourceIndices)
+            indices.push_back(i);
+        lastPixel = pixel;
+    }
+    flush();
+    return reduced;
+}
+
+// 在画法保留的两个端点之间找实际 FSPT 线上的标位。曲边简化可能使显示线偏离所属图幅。
+static bool ownsBoundaryMark(const QPainterPath& coverage, const QPainterPath& source, int from, int to, QPointF mark)
+{
+    QPointF nearest = mark;
+    double best = std::numeric_limits<double>::max();
+    for (int i = from + 1; i <= to; ++i) {
+        if (!source.elementAt(i).isLineTo())
+            continue;
+        const QPointF a = source.elementAt(i - 1), b = source.elementAt(i);
+        const auto delta = b - a;
+        const double lengthSquared = QPointF::dotProduct(delta, delta);
+        const double t = lengthSquared > 0 ? std::clamp(QPointF::dotProduct(mark - a, delta) / lengthSquared, 0., 1.) : 0.;
+        const auto candidate = a + delta * t;
+        const auto difference = candidate - mark;
+        const double distance = QPointF::dotProduct(difference, difference);
+        if (distance < best) {
+            best = distance;
+            nearest = candidate;
+        }
+    }
+    // 两个方向都测试，避免多边形恰好将数学边界判在外面。
+    constexpr double epsilon = 1.e-5;
+    return coverage.contains(nearest) || coverage.contains(nearest + QPointF(epsilon, 0)) ||
+           coverage.contains(nearest - QPointF(epsilon, 0)) || coverage.contains(nearest + QPointF(0, epsilon)) ||
+           coverage.contains(nearest - QPointF(0, epsilon));
+}
+
+// RenderFromHPGL 按整数百分之一毫米旋转折线，再按物理尺寸映射到像素。
+// 圆弧由单独的 CI 操作生成，保留其曲线控制点。
+static QPainterPath glHpglStroke(const QPainterPath& line, const QTransform& placement,
+                                QPointF anchor, double radians, double pixelsPerMm)
+{
+    const auto cosine = std::cos(radians), sine = std::sin(radians);
+    QPainterPath result;
+    for (int k = 0; k < line.elementCount(); ++k) {
+        const auto p = line.elementAt(k);
+        if (!p.isLineTo() && !p.isMoveTo()) return placement.map(line);
+        const auto x = std::round(p.x * 100.), y = std::round(p.y * 100.);
+        const QPointF rotated(std::trunc(x*cosine - y*sine),std::trunc(x*sine + y*cosine));
+        const auto vertex = anchor + rotated * (pixelsPerMm / 100.);
+        if (p.isMoveTo()) result.moveTo(vertex);
+        else result.lineTo(vertex);
+    }
+    return result;
+}
+
+void paintComplexLine(QPainter& painter, const Graphic& graphic, const Palette& palette,
+                      const QPainterPath& source, const QRectF& clip, double pixelsPerMm, const QPainterPath* visibleSource)
+{
+    // RenderLC 从 pivot 起排，周期是宽度加 origin.x - pivot.x。
+    const double step = graphic.bounds.right() * pixelsPerMm;
     if (step < 1 || graphic.ink.isEmpty()) return;
+    const auto ratio = painter.device()->devicePixelRatioF();
+    std::vector<int> indices;
+    const auto path = complexLineLod(source,ratio,visibleSource ? &indices : nullptr);
+    const bool gl = painter.paintEngine()->type() == QPaintEngine::OpenGL2;
+    const auto submit = [&](const QPainterPath& line, QColor color, double physicalWidth) {
+        if (gl) {
+            // RenderFromHPGL::Line 使用 GL_LINES，线端和斜笔画按设备的菱形覆盖规则取样。
+            if (drawChartGlLines(painter,line,color,physicalWidth,0,1)) return;
+            painter.save();
+            painter.setRenderHint(QPainter::Antialiasing,false);
+            fillGlLineStrips(painter,line,color,physicalWidth/ratio);
+            painter.restore();
+        } else painter.strokePath(line,QPen(color,physicalWidth/ratio,Qt::SolidLine,Qt::FlatCap));
+    };
+    // 连续同色实线一次提交 GL_LINES。遇到填充、透明笔迹或线宽变化时先完成前面的绘制。
+    QPainterPath pending;
+    QColor pendingColor;
+    double pendingWidth = 0;
+    const auto flush = [&] {
+        if (!pending.isEmpty()) submit(pending,pendingColor,pendingWidth);
+        pending = QPainterPath{};
+    };
+    const auto stroke = [&](const QPainterPath& line, QColor color, double width) {
+        if (!gl) { submit(line,color,width); return; }
+        if (pendingColor != color || pendingWidth != width || color.alpha() != 255) flush();
+        if (color.alpha() != 255) { submit(line,color,width); return; }
+        pendingColor = color;
+        pendingWidth = width;
+        pending.addPath(line);
+    };
     const double reach = (graphic.bounds.height() + std::abs(graphic.bounds.top())) * pixelsPerMm + 2;
     const auto visible = clip.adjusted(-reach, -reach, reach, reach);
     for (int i = 1; i < path.elementCount(); ++i) {
         const auto element = path.elementAt(i);
         if (!element.isLineTo()) continue;
-        const QLineF edge(path.elementAt(i - 1), element);
+        const auto roundPixel = [ratio](QPointF p) {
+            return QPointF(qRound(p.x()*ratio)/ratio,qRound(p.y()*ratio)/ratio);
+        };
+        const QLineF edge(roundPixel(path.elementAt(i-1)),roundPixel(element));
         const double length = edge.length();
         if (length == 0) continue;
+        const int from = indices.empty() ? i-1 : indices[i-1], to = indices.empty() ? i : indices[i];
         const QPointF u = (edge.p2() - edge.p1()) / length;
         // 在直边参数上裁出可见区间，即使极长的边横贯一个像素窗口也不遍历整条边。
         const double mid = QPointF::dotProduct(visible.center() - edge.p1(), u);
@@ -406,18 +553,52 @@ void paintComplexLine(QPainter& painter, const Graphic& graphic, const Palette& 
         const double first = std::max(0., std::floor((mid - half) / step) * step);
         const double last = std::min(length, mid + half);
         if (first > last) continue;
-        const double angle = std::atan2(u.y(), u.x()) * 180.0 / 3.141592653589793;
-        const double full = std::floor(length / step) * step;
-        for (double d = first; d < full && d <= last; d += step)
-            paintGraphic(painter, graphic, palette, edge.p1() + u * (d - graphic.bounds.left()*pixelsPerMm),
-                         pixelsPerMm, angle);
-        if (last >= full && length > full) {
+        const double radians = gl ? std::atan2(float(edge.dy()),float(edge.dx())) : std::atan2(u.y(),u.x());
+        const double angle = radians * 180.0 / 3.141592653589793;
+        // draw_lc_poly 的条件为 s + sym_len < seg_len，恰好一个周期也只画短线。
+        const double full = std::max(0.,std::ceil(length / step)-1.) * step;
+        for (double d = first; d < full && d <= last; d += step) {
+            const auto anchor = edge.p1() + u*d;
+            QTransform placement;
+            placement.translate(anchor.x(),anchor.y());
+            placement.rotate(angle);
+            placement.scale(pixelsPerMm,pixelsPerMm);
+            for (const auto& ink : graphic.ink) {
+                if (visibleSource) {
+                    if (!ink.boundaryMarkX) continue;
+                    const QLineF original(path.elementAt(i-1),element);
+                    const auto mark = original.pointAt((d+*ink.boundaryMarkX*pixelsPerMm)/length);
+                    if (!ownsBoundaryMark(*visibleSource,source,from,to,mark)) continue;
+                }
+                auto color = palette.colors.value(ink.color);
+                if (!color.isValid()) continue;
+                color.setAlphaF(1. - ink.transparency*.25);
+                if (ink.centerline.isEmpty()) {
+                    flush();
+                    painter.fillPath(placement.map(ink.path),glChartColor(painter,color));
+                }
+                else {
+                    const double pixelWidth = ink.penWidth * std::max(1.,std::floor(pixelsPerMm*ratio/5.));
+                    if (gl) {
+                        // ST0 是实墨，直接提交着色器对应的 RGB8。经 Qt 预乘一次会将
+                        // 底图引入本应同色的连续笔迹；半透明各档仍保留真实覆盖率。
+                        if (ink.transparency == 0) color = glChartColor(painter,color);
+                        else color = QColor::fromRgbF(color.red()/256.,color.green()/256.,color.blue()/256.,
+                                                     (4-ink.transparency)/4.);
+                        stroke(glHpglStroke(ink.centerline,placement,anchor,radians,pixelsPerMm),color,pixelWidth);
+                    } else {
+                        stroke(placement.map(ink.centerline),color,pixelWidth);
+                    }
+                }
+            }
+        }
+        if (!visibleSource && last >= full && length > full) {
             const auto color = palette.colors.value(graphic.ink.front().color);
-            painter.save();
-            painter.setPen(QPen(color, .32 * pixelsPerMm, Qt::SolidLine, Qt::FlatCap));
-            painter.drawLine(edge.p1() + u * full, edge.p2());
-            painter.restore();
+            QPainterPath tail(edge.p1() + u * full);
+            tail.lineTo(edge.p2());
+            stroke(tail,gl ? glChartColor(painter,color) : color,gl ? 2. : 1.);
         }
     }
+    flush();
 }
 }

@@ -25,7 +25,7 @@ public:
     // 仅对包围盒相交的候选做精确水域判定。
     void associate(const OGRFeature& feature);
     // 还原线和面边界上的定位质量及方向，已掩蔽的边不登记引用。
-    void appendEdge(int id, const Ring& points, int quality);
+    void appendEdge(int id, const Ring& points, int quality, int firstNode, int lastNode);
     // 指向相同类别和编号节点的多个要素共享 QUAPOS，处理后移除待查节点。
     void setPointQuality(PointNode node, int id, int quality);
     // 读取结束后仍有待查节点表示单元的空间引用不完整。

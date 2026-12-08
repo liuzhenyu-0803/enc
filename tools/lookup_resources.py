@@ -23,12 +23,20 @@ def atlas_size(directory, filename):
     return struct.unpack(">II", header[16:24])
 
 
+def uses_vector(graphic):
+    """按固定版分别判断点符号、线型和面图案使用的资源。"""
+    hpgl = graphic.findtext("vector/HPGL") or graphic.findtext("HPGL")
+    if graphic.tag == "symbol":
+        return hpgl and (graphic.find("bitmap") is None or graphic.findtext("prefer-bitmap") in ("no", "false"))
+    return hpgl and (graphic.findtext("definition") != "R" or graphic.find("bitmap") is None)
+
+
 def graphic_issues(graphic, colors, sizes):
     """按 Qt 解释器的选择顺序验证矢量或位图，记录可定位的结构缺项。"""
     issues = set()
     bitmap = graphic.find("bitmap")
     vector = graphic.findtext("vector/HPGL") or graphic.findtext("HPGL")
-    if vector and (graphic.findtext("definition") != "R" or bitmap is None):
+    if uses_vector(graphic):
         mapping = dict(re.findall(r"(.)(.{5})", graphic.findtext("color-ref", "")))
         for token in vector.split(";"):
             token = token.strip()
@@ -62,19 +70,14 @@ class Resources:
         self.graphics = {}
         self.raster_symbols = set()
         for op, section in BANKS.items():
-            graphics, vector_names = {}, set()
+            graphics = {}
             for graphic in root.find(section):
                 name = graphic.findtext("name")
-                vector = (graphic.findtext("vector/HPGL") or graphic.findtext("HPGL")) and (
-                    graphic.findtext("definition") != "R" or graphic.find("bitmap") is None)
-                if vector:
-                    vector_names.add(name)
-                    if op == "SY":
+                if op == "SY":
+                    if not uses_vector(graphic) and graphic.find("bitmap/graphics-location") is not None:
+                        self.raster_symbols.add(name)
+                    else:
                         self.raster_symbols.discard(name)
-                elif name in vector_names:
-                    continue
-                elif op == "SY" and graphic.find("bitmap/graphics-location") is not None:
-                    self.raster_symbols.add(name)
                 graphics[name] = graphic_issues(graphic, self.colors, sizes)
             self.graphics[op] = graphics
 

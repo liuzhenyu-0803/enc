@@ -2,6 +2,7 @@
 #include "overlay_scene.h"
 #include "overlay_canvas.h"
 #include <enc/day_chart.h>
+#include <enc/gl/chart_base.h>
 #include <enc/qt/native_objects.h>
 
 #include <QCheckBox>
@@ -122,10 +123,12 @@ OverlayScene::OverlayScene(std::shared_ptr<const enc::Catalog> catalog, enc::Geo
 }
 
 // 同一真实水域和沉船交给原生 GL 与独立的 Qt 参考绘图；相机始终由窗口持有。
-OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double scale, QThreadPool& workers, QWidget* parent)
-    : OverlayScene(enc::qt::OverlayProjection::WebMercator, Kind::Native, scale, parent)
+OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double scale, QThreadPool& workers,
+                           QWidget* parent, Kind kind)
+    : OverlayScene(enc::qt::OverlayProjection::WebMercator, kind, scale, parent)
 {
-    setWindowTitle(tr("原生 OpenGL · 水深区与沉船"));
+    const bool harborBase = kind == Kind::NativeBase;
+    setWindowTitle(harborBase ? tr("原生 OpenGL · 港图水深、陆地与岸线") : tr("原生 OpenGL · 水深区与沉船"));
     visible_->setEnabled(false);
     auto* backend = new QComboBox(this);
     backend->setObjectName("nativeBackend");
@@ -145,7 +148,8 @@ OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double s
     // 长驱动名不挤压画布；在两个后端间切换时相机和画布尺寸完全相同。
     status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     layout_->insertWidget(1, status);
-    legend_->setText(tr("水深区 DEPARE #373、3.1 米沉船 WRECKS #352。关闭海图层可查看底图上的沉船标位。"));
+    legend_->setText(harborBase ? tr("显示单元内的水深区、陆地、岸线与等深线。拖动平移，滚轮缩放。")
+                               : tr("水深区 DEPARE #373、3.1 米沉船 WRECKS #352。关闭海图层可查看底图上的沉船标位。"));
     connect(reset, &QPushButton::clicked, this, &OverlayScene::resetView);
     connect(backend, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
         if (canvas_)
@@ -155,6 +159,7 @@ OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double s
     struct Prepared {
         std::shared_ptr<const enc::qt::ChartOverlay> reference;
         std::shared_ptr<const enc::qt::NativeObjects> native;
+        std::shared_ptr<const enc::gl::ChartBase> base;
         QString error;
     };
     auto* watcher = new QFutureWatcher<Prepared>(this);
@@ -163,29 +168,37 @@ OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double s
         if (cancelled_->load())
             return;
         const auto result = watcher->result();
-        if (!result.native) {
+        if (!result.native && !result.base) {
             status->setProperty("error", result.error);
             status->setText(tr("无法准备海图：%1").arg(result.error));
             status->setToolTip(result.error);
             return;
         }
-        canvas_ = new OverlayCanvas(result.reference, result.native, anchor, scale, hit_, status, this);
+        canvas_ = new OverlayCanvas(result.reference, result.native, anchor, scale, hit_, status, this, result.base);
         layout_->insertWidget(1, canvas_, 1);
         visible_->setEnabled(true);
         backend->setEnabled(true);
         reset->setEnabled(true);
     });
-    watcher->setFuture(QtConcurrent::run(&workers, [cell, token = cancelled_]() -> Prepared {
+    watcher->setFuture(QtConcurrent::run(&workers, [cell, harborBase, token = cancelled_]() -> Prepared {
         try {
             const auto chart = enc::readDayChart(cell, [token] { return token->load(); });
             if (token->load() || !chart.error.empty())
-                return {{}, {}, QString::fromStdString(chart.error)};
+                return {{}, {}, {}, QString::fromStdString(chart.error)};
+            if (harborBase) {
+                enc::DayChart reference;
+                reference.features = chart.features;
+                reference.seabedEdges = chart.seabedEdges;
+                reference.objects = chart.objects;
+                return {std::make_shared<enc::qt::ChartOverlay>(cell,reference,enc::qt::OverlayProjection::WebMercator),
+                        {}, std::make_shared<enc::gl::ChartBase>(cell,chart), {}};
+            }
             const auto selected = enc::qt::selectNativeObjects(chart, 373, 352);
             const auto settings = OverlayCanvas::referenceSettings();
             return {std::make_shared<enc::qt::ChartOverlay>(cell, selected, enc::qt::OverlayProjection::WebMercator),
-                    std::make_shared<enc::qt::NativeObjects>(enc::qt::buildNativeObjects(cell, selected, 373, 352, settings)), {}};
+                    std::make_shared<enc::qt::NativeObjects>(enc::qt::buildNativeObjects(cell, selected, 373, 352, settings)), {}, {}};
         } catch (const std::exception& e) {
-            return {{}, {}, QString::fromUtf8(e.what())};
+            return {{}, {}, {}, QString::fromUtf8(e.what())};
         }
     }));
 }

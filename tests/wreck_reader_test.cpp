@@ -181,8 +181,8 @@ private slots:
         reader.append(*line, enc::HazardKind::Obstruction);
         QCOMPARE(chart.obstructions.size(), std::size_t{4});
         QVERIFY(reader.edgeRefs.count(12) == 0 && reader.edgeRefs.count(14) == 0);
-        reader.appendEdge(11, {{-179, 0}, {179, 0}}, 3);
-        reader.appendEdge(13, {{-179, 5}, {-178, 6}}, 0);
+        reader.appendEdge(11, {{-179, 0}, {179, 0}}, 3, 101, 102);
+        reader.appendEdge(13, {{-179, 5}, {-178, 6}}, 0, 103, 104);
         const auto& first = chart.obstructions[1];
         const auto& second = chart.obstructions[2];
         QCOMPARE(first.objectIndex, second.objectIndex);
@@ -190,9 +190,13 @@ private slots:
         QCOMPARE(first.edges[0].points.front().lon, 179.0);
         QCOMPARE(first.edges[0].points.back().lon, -179.0);
         QCOMPARE(first.edges[0].positionQuality, 3);
+        QCOMPARE(first.edges[0].startNode, 102);
+        QCOMPARE(first.edges[0].endNode, 101);
         QCOMPARE(std::abs(first.position.lon), 180.0);
         QCOMPARE(first.position.lat, 0.0);
         QCOMPARE(second.edges[0].positionQuality, 0);
+        QCOMPARE(second.edges[0].startNode, 103);
+        QCOMPARE(second.edges[0].endNode, 104);
         reader.index();
         reader.associate(*makeFeature("DEPARE", 20, 3, "POLYGON((-179.8 -1,-179.2 -1,-179.2 1,-179.8 1,-179.8 -1))"));
         QVERIFY(first.waters.size() == 1 && first.waters[0].underlying);

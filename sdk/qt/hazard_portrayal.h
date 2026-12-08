@@ -2,7 +2,9 @@
 #pragma once
 
 #include "nav_symbols.h"
+#include "lookup_text.h"
 #include <enc/hazard_portrayal.h>
+#include <enc/raster_symbol.h>
 #include <QImage>
 
 namespace enc::qt {
@@ -16,10 +18,18 @@ const NavSymbol& hazardSymbol(HazardGlyph glyph);
 struct HazardBitmap {
     QImage image;
     QRectF bounds96;
+    QRect atlasRect;
 };
 const HazardBitmap* hazardBitmap(HazardGlyph glyph, ColorScheme scheme);
-// OpenCPN WRECKS02 的 Wk 文字轮廓；部件携带原始文字组 21。
-const NavSymbol& wreckLabelSymbol();
+// 与通用 SY 共用物理像素取整规则，分别处理图块尺寸和可落在图块外的定位点。
+inline QRectF hazardBitmapBounds(const QRectF& bounds96, double dpi, double ratio)
+{
+    const auto b = rasterSymbolBox(int(bounds96.width()), int(bounds96.height()),
+                                   -int(bounds96.x()), -int(bounds96.y()), dpi * ratio / 96.);
+    return {b.left / ratio, b.top / ratio, b.width / ratio, b.height / ratio};
+}
+// 文字组 21 的 Wk 使用通用 TX 字形与定位。
+LookupTextImage wreckLabel(double dpi, double ratio, ColorScheme scheme, bool rasterize);
 // 绘制当前选中的中心符号、位置质量标记或实际测深。
 void drawHazardMark(QPainter& painter, const HazardRules& rules, const HazardStyle& style,
                    QPointF anchor, double dpi, double safetyDepth, ColorScheme scheme,

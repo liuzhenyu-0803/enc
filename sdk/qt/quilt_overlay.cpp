@@ -2,6 +2,8 @@
 #include <enc/qt/quilt_overlay.h>
 #include "day_portrayal.h"
 #include "geo_path.h"
+#include "boundary_marks.h"
+#include "gl_line_style.h"
 #include "overlay_frame_p.h"
 
 #include <QPainter>
@@ -38,15 +40,26 @@ QuiltOverlay::QuiltOverlay(std::shared_ptr<const Catalog> catalog)
 {
 }
 
-ViewportCharts QuiltOverlay::prepare(const OverlayFrame& frame, const std::function<bool()>& cancelled)
+ViewportCharts QuiltOverlay::prepare(const OverlayFrame& frame, const std::function<bool()>& cancelled,
+                                     const DepthDisplaySettings& settings, double physicalDpi)
 {
     const auto local = detail::localFrame(frame, OverlayProjection::WebMercator);
-    return readViewportCharts(*catalog_, quilt_,
-                              {local.view, frame.scaleDenominator, local.projection.m11()}, cache_, cancelled);
+    const double ppmm =
+        (settings.displayPixelsPerMm > 0 ? settings.displayPixelsPerMm : physicalDpi / 25.4) / frame.devicePixelRatio;
+    const double margin = std::isfinite(ppmm) && ppmm > 0 ? lookupEngine().boundaryMarkReach(ppmm) : 0;
+    return readViewportCharts(*catalog_, quilt_, {local.view, frame.scaleDenominator, local.projection.m11(), margin},
+                              cache_, cancelled);
 }
 
 void QuiltOverlay::paint(QPainter& painter, const OverlayFrame& frame, const ViewportCharts& charts,
                          const DepthDisplaySettings& settings, ColorScheme scheme) const
+{
+    paint(painter,frame,charts,settings,scheme,ChartPass::All);
+}
+
+// 两个颜色附件共享规划结果、宿主裁剪和图幅优先级。
+void QuiltOverlay::paint(QPainter& painter, const OverlayFrame& frame, const ViewportCharts& charts,
+                         const DepthDisplaySettings& settings, ColorScheme scheme, ChartPass pass) const
 {
     if (!painter.isActive())
         return;
@@ -56,15 +69,23 @@ void QuiltOverlay::paint(QPainter& painter, const OverlayFrame& frame, const Vie
     painter.save();
     painter.resetTransform();
     painter.setClipRect(frame.screenRect, Qt::IntersectClip);
+    if (frame.screenClip)
+        painter.setClipPath(*frame.screenClip, Qt::IntersectClip);
     painter.setWorldTransform(local.projection);
     // 拼接边界按像素裁剪，避免两幅相邻海图的半透明裁剪边在同一像素漏出底图。
     // 单元内部的线、符号和文字仍由 DayPortrayal 按各自的绘制方式抗锯齿。
     painter.setRenderHint(QPainter::Antialiasing, false);
+    const auto blocked = pass == ChartPass::Text ? QPainterPath{} : quiltFootprint(quilt_, charts.layers, local.view);
     // 规划结果按优先级从高到低；高优先图最后落笔，点选从它开始。
     for (auto layer = charts.layers.rbegin(); layer != charts.layers.rend(); ++layer) {
-        if (layer->portrayal)
+        if (layer->portrayal) {
             layer->portrayal->paint(painter, layer->patch.drawingMask(), local.view, settings,
-                                    frame.scaleDenominator, scheme, {}, true);
+                                    frame.scaleDenominator, scheme, {}, true, pass);
+            if (pass != ChartPass::Text) paintBoundaryMarks(
+                painter, *layer->portrayal,
+                {local.projection, frame.screenRect, layer->patch.drawingMask(), blocked, frame.scaleDenominator},
+                settings, scheme);
+        }
     }
     painter.restore();
 }
@@ -73,7 +94,8 @@ std::vector<FeatureHit> QuiltOverlay::featuresAt(const QPointF& screen, const Ov
                                                 const ViewportCharts& charts, double dpi,
                                                 const DepthDisplaySettings& settings) const
 {
-    if (!frame.screenRect.contains(screen) || !std::isfinite(dpi) || dpi <= 0)
+    if (!frame.screenRect.contains(screen) || (frame.screenClip && !frame.screenClip->contains(screen)) ||
+        !std::isfinite(dpi) || dpi <= 0)
         return {};
     const auto local = drawingFrame(frame, charts);
     if (local.view.isEmpty())
@@ -82,13 +104,28 @@ std::vector<FeatureHit> QuiltOverlay::featuresAt(const QPointF& screen, const Ov
     for (const auto& layer : charts.layers) {
         const auto& mask = layer.patch.drawingMask();
         if (layer.portrayal && mask.contains(world)) {
-            auto hits = layer.portrayal->hitTest(screen, local.projection, mask, local.view, settings,
-                                                 frame.scaleDenominator, dpi);
+            const auto pickMask =
+                frame.screenClip ? mask.intersected(local.projection.inverted().map(*frame.screenClip)) : mask;
+            auto hits = layer.portrayal->hitTest(screen, local.projection, pickMask, local.view, settings,
+                                                 frame.scaleDenominator, dpi, frame.devicePixelRatio, frame.openGlSurface);
             for (auto& hit : hits)
                 hit.cellId = quilt_.cellId(layer.patch.index);
             return hits;
         }
     }
+    const auto blocked = quiltFootprint(quilt_, charts.layers, local.view);
+    for (const auto& layer : charts.layers)
+        if (layer.portrayal) {
+            auto hits = pickBoundaryMarks(*layer.portrayal,
+                                          {local.projection, frame.screenRect, layer.patch.drawingMask(), blocked,
+                                           frame.scaleDenominator, frame.screenClip ? &*frame.screenClip : nullptr},
+                                          screen, settings, dpi, frame.devicePixelRatio, frame.openGlSurface);
+            if (!hits.empty()) {
+                for (auto& hit : hits)
+                    hit.cellId = quilt_.cellId(layer.patch.index);
+                return hits;
+            }
+        }
     return {};
 }
 

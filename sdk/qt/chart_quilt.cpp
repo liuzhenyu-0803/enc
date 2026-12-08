@@ -2,6 +2,7 @@
 #include <enc/qt/chart_quilt.h>
 #include <enc/catalog.h>
 #include "geo_path.h"
+#include "boundary_marks.h"
 
 #include <algorithm>
 #include <cmath>
@@ -76,6 +77,7 @@ ChartQuilt::ChartQuilt(const Catalog& catalog, OverlayProjection projection) : p
     for (const auto& cell : catalog.cells) {
         entries_.push_back({cell.id, cell.scale, cell.usage});
         paths_.push_back(geo::coveragePath(cell, projection));
+        footprints_.push_back(chartFootprint(cell, projection));
     }
     bounds_ = catalogBounds(paths_);
     overviewOrder_.resize(paths_.size());
@@ -106,8 +108,9 @@ QuiltPlan ChartQuilt::plan(const QuiltViewport& viewport, const std::vector<int>
         ppd = 111319.49 * cosLatitude * 96.0 / (0.0254 * viewport.scale);
     }
     const auto eligible = [&](int index) { return viewport.scale <= 2.0 * entries_[index].scale; };
-    const double dx = viewport.bounds.width() / 8;
-    const double dy = viewport.bounds.height() / 8;
+    const double markMargin = std::max(0., viewport.boundaryMarkMargin) / ppd;
+    const double dx = std::max(viewport.bounds.width() / 8, markMargin);
+    const double dy = std::max(viewport.bounds.height() / 8, markMargin);
     const auto buffered = viewport.bounds.adjusted(-dx, -dy, dx, dy);
     std::vector<int> order;
     QuiltScaleBand band;
@@ -167,7 +170,9 @@ QuiltPlan ChartQuilt::plan(const QuiltViewport& viewport, const std::vector<int>
             continue;
         const auto visible = viewport.bounds.contains(owned.boundingRect())
             ? owned : owned.intersected(screen).simplified();
-        if (!visible.boundingRect().isEmpty())
+        if (!visible.boundingRect().isEmpty() ||
+            (markMargin > 0 &&
+             owned.intersects(viewport.bounds.adjusted(-markMargin, -markMargin, markMargin, markMargin))))
             plan.visible.push_back({index, visible, owned, band});
         else if (plan.prefetch.size() < 2)
             plan.prefetch.push_back(index);

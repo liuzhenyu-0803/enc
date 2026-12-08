@@ -269,14 +269,15 @@ void HazardReader::associate(const OGRFeature& feature)
 }
 
 // 以空间记录组装可见边，从而保留掩蔽、逐边 QUAPOS 和要素中的方向。
-void HazardReader::appendEdge(int id, const Ring& points, int quality)
+void HazardReader::appendEdge(int id, const Ring& points, int quality, int firstNode, int lastNode)
 {
     for (const auto& ref : edgeRefs.at(id)) {
         for (auto index = ref.first; index < ref.end; ++index) {
             auto& part = parts_[index];
             if (ref.end - ref.first > 1 && !belongsTo(*part.geometry, points[0], points[1]))
                 continue;
-            auto& target = hazard(part).edges.emplace_back(HazardEdge{points, quality});
+            auto& target = hazard(part).edges.emplace_back(HazardEdge{points, quality, ref.reversed, id,
+                ref.reversed ? lastNode : firstNode, ref.reversed ? firstNode : lastNode});
             if (ref.reversed)
                 std::reverse(target.points.begin(), target.points.end());
             if (ref.order < part.anchorEdgeOrder) {

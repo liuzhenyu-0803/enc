@@ -6,6 +6,7 @@
 #include "chart_palette.h"
 #include "geo_path.h"
 #include "coverage_portrayal.h"
+#include "boundary_marks.h"
 #include "gpu_map_canvas.h"
 
 #include <QApplication>
@@ -31,6 +32,18 @@ double scaleAtOnePixelPerDegree(double latitude, int dpi)
 struct OverviewColors {
     QColor background, grid, text, boundary, selection, fill, selectedFill;
 };
+
+// 单幅预览同时绘有目录中的其它图幅，外伸标记也要避开这些轮廓内的区域。
+QPainterPath overviewFootprint(const enc::qt::ChartQuilt& quilt, const QRectF& area)
+{
+    QPainterPath blocked;
+    for (int index : quilt.overviewOrder()) {
+        const auto nearby = enc::qt::nearbyCoverage(quilt.footprint(index), area);
+        if (!nearby.isEmpty())
+            blocked = blocked.isEmpty() ? nearby : blocked.united(nearby);
+    }
+    return blocked;
+}
 
 // 目录轮廓使用半透明填充，让覆盖区下方的地理参照仍然可见。
 OverviewColors overviewColors(enc::ColorScheme scheme)
@@ -231,17 +244,21 @@ void MapView::setColorScheme(ColorScheme scheme)
 // 设置变化只触发本地重绘；后台发布新帧时同样使用控件的当前值。
 void MapView::setDepthDisplaySettings(const DepthDisplaySettings& settings)
 {
-    if (!std::isfinite(settings.safetyContour) || settings.safetyContour < 0 ||
-        !std::isfinite(settings.safetyDepth) || settings.safetyDepth < 0 ||
+    if (!std::isfinite(settings.safetyContour) || settings.safetyContour < 0 || !std::isfinite(settings.safetyDepth) ||
+        settings.safetyDepth < 0 || !std::isfinite(settings.displayPixelsPerMm) || settings.displayPixelsPerMm < 0 ||
         settings.displayCategory < 0 || settings.displayCategory > 2)
         return;
-    if (settings.safetyContour == depthSettings_.safetyContour &&
-        settings.safetyDepth == depthSettings_.safetyDepth &&
+    if (settings.safetyContour == depthSettings_.safetyContour && settings.safetyDepth == depthSettings_.safetyDepth &&
         settings.showSoundings == depthSettings_.showSoundings &&
         settings.displayCategory == depthSettings_.displayCategory &&
         settings.symbolizedBoundaries == depthSettings_.symbolizedBoundaries &&
         settings.simplifiedPoints == depthSettings_.simplifiedPoints &&
-        settings.textGroups == depthSettings_.textGroups && settings.showQuality == depthSettings_.showQuality)
+        settings.textGroups == depthSettings_.textGroups && settings.showQuality == depthSettings_.showQuality &&
+        settings.showAtonText == depthSettings_.showAtonText &&
+        settings.showAnchorInfo == depthSettings_.showAnchorInfo &&
+        settings.displayPixelsPerMm == depthSettings_.displayPixelsPerMm &&
+        settings.declutterText == depthSettings_.declutterText &&
+        settings.showLightDescriptions == depthSettings_.showLightDescriptions)
         return;
     depthSettings_ = settings;
     emit depthDisplayChanged();
@@ -267,7 +284,11 @@ QuiltViewport MapView::viewport() const
 {
     // 等经纬度显示的水平地面长度随纬度缩短。逻辑 DPI 与 Qt 的鼠标和绘图坐标配对。
     const double scale = scaleAtOnePixelPerDegree(-center_.y(), logicalDpiX()) / pixelsPerDegree_;
-    return {mapTransform().inverted().mapRect(QRectF(rect())), scale, pixelsPerDegree_};
+    const double ppmm =
+        (depthSettings_.displayPixelsPerMm > 0 ? depthSettings_.displayPixelsPerMm : physicalDpiX() / 25.4) /
+        devicePixelRatioF();
+    return {mapTransform().inverted().mapRect(QRectF(rect())), scale, pixelsPerDegree_,
+            lookupEngine().boundaryMarkReach(ppmm)};
 }
 
 // 与手动缩放相同，此后改变控件尺寸时保留中心及缩放等级。
@@ -379,9 +400,9 @@ std::vector<FeatureHit> MapView::featuresAt(const QPointF& screen) const
     const auto world = inverse.map(screen);
     // 控件边缘以外的笔迹会被设备裁掉，即便它处于鼠标的选取余量内也不可命中。
     const auto area = inverse.mapRect(QRectF(rect()));
-    const auto query = [&](int index, const DayPortrayal& portrayal, const QPainterPath& mask,
-                           const QRectF& visible) {
-        auto hits = portrayal.hitTest(screen, transform, mask, visible, depthSettings_, viewport().scale, logicalDpiX());
+    const auto query = [&](int index, const DayPortrayal& portrayal, const QPainterPath& mask, const QRectF& visible) {
+        auto hits = portrayal.hitTest(screen, transform, mask, visible, depthSettings_, viewport().scale, logicalDpiX(),
+                                      devicePixelRatioF(),gpuRenderingEnabled(),true);
         for (auto& hit : hits)
             hit.cellId = quilt_->cellId(index);
         return hits;
@@ -394,6 +415,18 @@ std::vector<FeatureHit> MapView::featuresAt(const QPointF& screen) const
             if (it->portrayal && mask.contains(world))
                 return query(patch.index, *it->portrayal, mask, mask.boundingRect().intersected(area));
         }
+        const auto blocked = quiltFootprint(*quilt_, layers_, area);
+        for (auto it = layers_.rbegin(); it != layers_.rend(); ++it)
+            if (it->portrayal) {
+                auto hits = pickBoundaryMarks(
+                    *it->portrayal, {transform, QRectF(rect()), it->patch.drawingMask(), blocked, viewport().scale},
+                    screen, depthSettings_, logicalDpiX(), devicePixelRatioF(), gpuRenderingEnabled());
+                if (!hits.empty()) {
+                    for (auto& hit : hits)
+                        hit.cellId = quilt_->cellId(it->patch.index);
+                    return hits;
+                }
+            }
     } else if (dayChart_) {
         const auto& mask = quilt_->paths()[dayIndex_];
         const auto box = mask.boundingRect();
@@ -407,6 +440,15 @@ std::vector<FeatureHit> MapView::featuresAt(const QPointF& screen) const
             }
         }
     }
+    if (!quiltFrame_ && dayChart_ && dayChart_->hasBoundaryMarks()) {
+        auto hits = pickBoundaryMarks(
+            *dayChart_,
+            {transform, QRectF(rect()), quilt_->paths()[dayIndex_], overviewFootprint(*quilt_, area), viewport().scale},
+            screen, depthSettings_, logicalDpiX(), devicePixelRatioF(), gpuRenderingEnabled());
+        for (auto& hit : hits)
+            hit.cellId = quilt_->cellId(dayIndex_);
+        return hits;
+    }
     return {};
 }
 
@@ -418,16 +460,16 @@ void MapView::paintEvent(QPaintEvent*)
     paintMap(painter);
 }
 
-void MapView::paintMap(QPainter& painter)
+bool MapView::paintMap(QPainter& painter, ChartPass pass, bool drewCoverage)
 {
-    if (profile::frame) profile::frame->paintStart = profile::Clock::now();
+    const bool graphics = pass != ChartPass::Text;
+    if (profile::frame && graphics) profile::frame->paintStart = profile::Clock::now();
     const QTransform transform = mapTransform();
     const QRectF area = transform.inverted().mapRect(QRectF(rect()).adjusted(-2, -2, 2, 2));
-    bool drewCoverage = false;
     const auto colors = overviewColors(scheme_);
-    if (quiltFrame_ || dayChart_) {
+    if (graphics && (quiltFrame_ || dayChart_)) {
         CoveragePortrayal::noData(painter,rect(),logicalDpiX(),scheme_);
-    } else {
+    } else if (graphics) {
         painter.fillRect(rect(), colors.background);
         drawGraticule(painter, transform, rect(), colors);
     }
@@ -438,6 +480,7 @@ void MapView::paintMap(QPainter& painter)
     int finest = 0;
     if (quiltFrame_ && frameScaleMatches()) {
         if (coveragePortrayal_) finest = coveragePortrayal_->finestScale(displayed);
+        const auto blocked = graphics ? quiltFootprint(*quilt_, layers_, displayed) : QPainterPath{};
         for (const auto& layer : layers_) {
             const auto& mask = layer.patch.drawingMask();
             const auto visible = mask.boundingRect().intersected(area);
@@ -447,11 +490,14 @@ void MapView::paintMap(QPainter& painter)
                         coveragePortrayal_->draw(target,layer.patch.index,transform,rect(),displayScale,finest,
                                                  logicalDpiX(),scheme_);
                 };
-                layer.portrayal->paint(painter,mask,visible,depthSettings_,displayScale,scheme_,overlay,true);
+                layer.portrayal->paint(painter,mask,visible,depthSettings_,displayScale,scheme_,overlay,true,pass);
                 drewCoverage = true;
             }
+            if (graphics && layer.portrayal)
+                paintBoundaryMarks(painter, *layer.portrayal, {transform, QRectF(rect()), mask, blocked, displayScale},
+                                   depthSettings_, scheme_);
         }
-    } else if (!quiltFrame_ && quilt_) {
+    } else if (graphics && !quiltFrame_ && quilt_) {
         for (int index : quilt_->overviewOrder()) {
             if (index == dayIndex_)
                 continue;
@@ -496,19 +542,26 @@ void MapView::paintMap(QPainter& painter)
                         coveragePortrayal_->draw(target,dayIndex_,projection,rect(),displayScale,visibleScale,
                                                  logicalDpiX(),scheme_);
                 };
-                dayChart_->paint(painter,coverage,local,depthSettings_,displayScale,scheme_,overlay,true);
+                dayChart_->paint(painter,coverage,local,depthSettings_,displayScale,scheme_,overlay,true,pass);
                 painter.restore();
                 drewCoverage = true;
             }
         }
     }
-    CoveragePortrayal::indication(painter,rect(),displayScale,finest,scheme_);
+    if (graphics && !quiltFrame_ && dayChart_ && dayChart_->hasBoundaryMarks())
+        paintBoundaryMarks(painter, *dayChart_,
+                           {transform, QRectF(rect()), quilt_->paths()[dayIndex_],
+                            overviewFootprint(*quilt_, displayed), displayScale},
+                           depthSettings_, scheme_);
+    if (pass != ChartPass::Graphics) CoveragePortrayal::indication(painter,rect(),displayScale,finest,scheme_);
     painter.end();
+    if (pass == ChartPass::Graphics) return drewCoverage;
     if (awaitingFirstFrame_ && drewCoverage) {
         awaitingFirstFrame_ = false;
         emit coverageFramePainted();
     }
     emit chartFramePainted();
+    return drewCoverage;
 }
 
 void MapView::resizeEvent(QResizeEvent* event)

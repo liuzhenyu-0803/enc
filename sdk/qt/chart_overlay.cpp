@@ -1,6 +1,7 @@
 // 将已编译海图投到宿主指定的视口；绘制和点选共用覆盖掩膜与日期线处理。
 #include <enc/qt/chart_overlay.h>
 #include "day_portrayal.h"
+#include "boundary_marks.h"
 #include "geo_path.h"
 #include "overlay_frame_p.h"
 
@@ -41,27 +42,10 @@ detail::LocalFrame detail::localFrame(const OverlayFrame& frame, OverlayProjecti
     return {projection, view};
 }
 
-namespace {
-// 只拼入本帧相交的世界副本；普通视口直接共享原路径，避免逐帧重做覆盖面的布尔运算。
-QPainterPath visibleCoverage(const QPainterPath& coverage, const QRectF& view)
-{
-    const auto bounds = coverage.boundingRect();
-    if (view.isEmpty() || bounds.isEmpty() || view.bottom() <= bounds.top() || view.top() >= bounds.bottom())
-        return {};
-    const int first = static_cast<int>(std::ceil((view.left() - bounds.right()) / geo::period));
-    const int last = static_cast<int>(std::floor((view.right() - bounds.left()) / geo::period));
-    if (first > last)
-        return {};
-    auto mask = first == 0 ? coverage : coverage.translated(first * geo::period, 0);
-    for (int copy = first; copy < last; ++copy)
-        mask = mask.united(coverage.translated((copy + 1) * geo::period, 0));
-    return mask;
-}
-}
-
 // 与自动接边的海图使用同一覆盖几何及参考经度，保留源要素身份和条件图示。
 ChartOverlay::ChartOverlay(const Cell& cell, const DayChart& chart, OverlayProjection projection)
     : projection_(projection), cellId_(cell.id), coverage_(geo::coveragePath(cell, projection)),
+      footprint_(chartFootprint(cell, projection)),
       portrayal_(std::make_unique<DayPortrayal>(chart, coverage_.boundingRect().center().x(), projection))
 {
 }
@@ -72,19 +56,32 @@ ChartOverlay::~ChartOverlay() = default;
 void ChartOverlay::paint(QPainter& painter, const OverlayFrame& frame, const DepthDisplaySettings& settings,
                          ColorScheme scheme) const
 {
+    paint(painter,frame,settings,scheme,ChartPass::All);
+}
+
+// 图面通路负责边界笔迹；文字通路沿用同一视口的图幅归属。
+void ChartOverlay::paint(QPainter& painter, const OverlayFrame& frame, const DepthDisplaySettings& settings,
+                         ColorScheme scheme, ChartPass pass) const
+{
     if (!painter.isActive())
         return;
     const auto local = detail::localFrame(frame, projection_);
-    const auto mask = visibleCoverage(coverage_, local.view);
-    if (mask.isEmpty())
+    const auto mask = nearbyCoverage(coverage_, local.view);
+    if (local.view.isEmpty())
         return;
     painter.save();
     painter.resetTransform();
     painter.setClipRect(frame.screenRect, Qt::IntersectClip);
+    if (frame.screenClip)
+        painter.setClipPath(*frame.screenClip, Qt::IntersectClip);
     painter.setWorldTransform(local.projection);
     painter.setRenderHint(QPainter::Antialiasing);
     // 底图已经由宿主画好，只提交海图图元，不铺满无数据背景。
-    portrayal_->paint(painter, mask, local.view, settings, frame.scaleDenominator, scheme, {}, true);
+    if (!mask.isEmpty())
+        portrayal_->paint(painter, mask, local.view, settings, frame.scaleDenominator, scheme, {}, true, pass);
+    if (pass != ChartPass::Text) paintBoundaryMarks(painter, *portrayal_,
+                       {local.projection, frame.screenRect, coverage_, footprint_, frame.scaleDenominator}, settings,
+                       scheme);
     painter.restore();
 }
 
@@ -92,14 +89,22 @@ void ChartOverlay::paint(QPainter& painter, const OverlayFrame& frame, const Dep
 std::vector<FeatureHit> ChartOverlay::featuresAt(const QPointF& screen, const OverlayFrame& frame,
                                                 double logicalDpi, const DepthDisplaySettings& settings) const
 {
-    if (!frame.screenRect.contains(screen) || !std::isfinite(logicalDpi) || logicalDpi <= 0)
+    if (!frame.screenRect.contains(screen) || (frame.screenClip && !frame.screenClip->contains(screen)) ||
+        !std::isfinite(logicalDpi) || logicalDpi <= 0)
         return {};
     const auto local = detail::localFrame(frame, projection_);
-    const auto mask = visibleCoverage(coverage_, local.view);
-    if (mask.isEmpty())
+    const auto mask = nearbyCoverage(coverage_, local.view);
+    if (local.view.isEmpty())
         return {};
-    auto hits = portrayal_->hitTest(screen, local.projection, mask, local.view, settings,
-                                    frame.scaleDenominator, logicalDpi);
+    const auto pickMask =
+        frame.screenClip ? mask.intersected(local.projection.inverted().map(*frame.screenClip)) : mask;
+    auto hits = portrayal_->hitTest(screen, local.projection, pickMask, local.view, settings, frame.scaleDenominator,
+                                    logicalDpi, frame.devicePixelRatio, frame.openGlSurface);
+    if (hits.empty())
+        hits = pickBoundaryMarks(*portrayal_,
+                                 {local.projection, frame.screenRect, coverage_, footprint_, frame.scaleDenominator,
+                                  frame.screenClip ? &*frame.screenClip : nullptr},
+                                 screen, settings, logicalDpi, frame.devicePixelRatio, frame.openGlSurface);
     for (auto& hit : hits)
         hit.cellId = cellId_;
     return hits;

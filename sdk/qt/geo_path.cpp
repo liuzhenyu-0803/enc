@@ -51,6 +51,22 @@ QPainterPath alignTo(QPainterPath path, double longitude)
     return path;
 }
 
+// CE、EC、CC 连接段按要素方向；EE 与 EE_REV 都顺读同一份内部顶点缓冲。
+void appendDashEdge(QPainterPath& target, const Ring& edge, bool reversed,
+                    OverlayProjection projection, double longitude)
+{
+    const auto append = [&](const Ring& part) {
+        target.addPath(alignTo(projectLine(part, projection), longitude));
+    };
+    if (!reversed || edge.size() <= 3) {
+        append(edge);
+        return;
+    }
+    append({edge[0], edge[1]});
+    append(Ring(edge.rbegin() + 1, edge.rend() - 1));
+    append({edge[edge.size() - 2], edge.back()});
+}
+
 QPainterPath projectPolygon(const Polygon& polygon, OverlayProjection projection)
 {
     QPainterPath path = projectLine(polygon.outer, projection, true);

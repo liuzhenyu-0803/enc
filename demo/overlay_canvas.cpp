@@ -51,12 +51,13 @@ OverlayCanvas::OverlayCanvas(std::shared_ptr<const enc::Catalog> catalog, enc::G
 // 两个绘制后端读取相同帧和独立解码的源记录，点选复用 SDK 的空间查询。
 OverlayCanvas::OverlayCanvas(std::shared_ptr<const enc::qt::ChartOverlay> reference,
                              std::shared_ptr<const enc::qt::NativeObjects> objects, enc::GeoPoint anchor,
-                             double scale, QLabel* hit, QLabel* status, QWidget* parent)
+                             double scale, QLabel* hit, QLabel* status, QWidget* parent,
+                             std::shared_ptr<const enc::gl::ChartBase> base)
     : OverlayCanvas(OverlayBasemap(enc::qt::OverlayProjection::WebMercator, anchor, OverlayBasemap::Marks::Wreck),
                     scale, hit, parent)
 {
     overlay_ = std::move(reference);
-    native_ = new NativeGlCanvas(*this, std::move(objects), status);
+    native_ = new NativeGlCanvas(*this, std::move(objects), std::move(base), status);
     native_->setGeometry(rect());
 }
 
@@ -65,6 +66,7 @@ void OverlayCanvas::setNativeBackend(bool enabled)
 {
     native_->setVisible(enabled);
     native_->updateStatus(enabled);
+    if (enabled) native_->update();
     update();
 }
 
@@ -203,7 +205,7 @@ enc::qt::OverlayFrame OverlayCanvas::frame() const
 {
     const QPointF origin = QRectF(rect()).center() - center_ * pixelsPerUnit_;
     QTransform transform(pixelsPerUnit_, 0, 0, pixelsPerUnit_, origin.x(), origin.y());
-    return {transform, plotRect(), basemap_.scaleAt(center_.y(), logicalDpiX()) / pixelsPerUnit_};
+    return {transform, plotRect(), basemap_.scaleAt(center_.y(), logicalDpiX()) / pixelsPerUnit_,devicePixelRatioF()};
 }
 
 // 图层或相机变化时原点选作废；普通重绘不触发后台请求。

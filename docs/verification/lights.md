@@ -1,6 +1,15 @@
 # 灯光、扇区与灯质文字
 
-桌面查找表中的 `CS(LIGHTS05)` 在固定版本 OpenCPN 5.14.2 实际转入 `LIGHTS06`。本 SDK 使用该桌面库的 LIGHTS11、LIGHTS12、LIGHTS13、LITDEF11、LIGHTS81、LIGHTS82 及 QUESMRK1 原始矢量，保留笔迹、定位点和透明度。灯芒填色的 ST2 表示半透明，HPGL 另有独立的不透明轮廓。相同的笔迹用于灯色切换和点选。[固定版条件过程](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52cnsy.cpp) · [固定版图形](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/data/s57data/chartsymbols.xml)
+桌面查找表中的 `CS(LIGHTS05)` 在固定版本 OpenCPN 5.14.2 实际转入 `LIGHTS06`。普通 Qt 软件画布按 HPGL 的 ST2 绘制半透明灯芒，Windows OpenGL 画布按固定版的缓存矢量符号路径绘制 LIGHTS11、LIGHTS12、LIGHTS13 和 LITDEF11。固定版将灯芒按 5/7 缩小，乘以 0.8 的矢量标定系数及显示器物理密度，再将 HPGL 点截为整数绘入 Windows 内存设备。此路径所得的笔画和多边形不透明，背景由色键产生透明度。SDK 按实际浮点标位线性采样同一张缓存图，并用其可见墨迹点选。宿主调用单图或拼图的 `featuresAt` 时，通过 `OverlayFrame::openGlSurface` 指定使用 OpenGL 画布。[固定版条件过程](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52cnsy.cpp) · [固定版图形](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/data/s57data/chartsymbols.xml) · [固定版纹理绘制](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52plib.cpp)
+
+在固定港图的 2122 × 1203 帧上，Intel Arc、Windows OpenGL 4.6、192 DPI、3072 像素／312 毫米，分别取两处灯芒的 54 × 54 像素窗口与 OpenCPN 原始帧比较。下表修正前按任一 RGB 通道相差超过 1 计，修正后要求所有通道逐像素完全相同。坐标原点为帧左上。
+
+| 控点 | 窗口左上角 | 修正前差异 | 修正后差异 | 与原版同色同位置的纯色像素 |
+|---|---:|---:|---:|---:|
+| LIGHTS #23 红灯 | (1149, 855) | 898 | 0 | 281 / 281 |
+| LIGHTS #29 黄灯 | (1011, 1047) | 807 | 0 | 251 / 251 |
+
+原版把点对象按 SENC 顺序加入同一优先级的绘制队列。黄灯与系泊设施重合时，SDK 按该顺序叠绘，再在最终窗口缓冲绘制灯质注记。灯芒保留完整的二次幂纹理与重复寻址，双线性采样在透明边缘也能取到对侧的墨迹。单独隐藏原版灯光后，远端的四个暗色像素均恢复为水色；重新启用灯光时，SDK 与原版的四处 RGB 完全相同。固定版纹理缓存未把灯芒方向纳入键，尚缺同位 45° 灯的独立参考画面。若单独生成 45° 纹理会使整束灯色被原点裁去，SDK 保留原方向的矢量灯芒。[原版画面和采集条件](opencpn-frame.md)
 
 ## 真实海图控点
 
@@ -13,6 +22,8 @@
 | LIGHTS #118 | 10.1506989°, 10.1523641° | 未记录灯色，按 LITDEF11 绘出 CHMGD 色灯芒。 |
 
 巴尔的摩 `US5BALBA` 版次 6、更新 3 的 LIGHTS #23 与 BOYLAT #14 共位，经纬度 −76.5773056°, 39.2145106°。放大到 1:29999 以内后可同时命中灯与浮标，灯质为 Fl R 4s。日间、黄昏及夜间用同一矢量形状，LITRD 按所选色表与底图混色。
+
+Windows GL 的 `BuildHPGLTexture` 在本机参考密度下将红、黄灯芒存入 128 × 256 纹理。`RenderCachedVectorSymbol` 绘制完整矩形。线性过滤和 `GL_REPEAT` 会在次像素位置把首行、首列的墨迹带到矩形远边。固定视口关闭原版 LIGHTS 时，(1276,855)、(1138,1047)、(1149,1110)、(1276,1110) 四点都恢复水色。打开灯标后，SDK 与原版在四点的 RGB 逐通道相等。视口查询和点选覆盖这段半纹素边缘。[整帧复验](opencpn-frame.md)
 
 ## 条件分支
 

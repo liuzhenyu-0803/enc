@@ -1,6 +1,17 @@
 // 用桌面源库的具体查找行和颜色，检验五张表、透明度、裁剪、符号方向和文字替换。
 #include "../sdk/qt/lookup_engine.h"
 #include "../sdk/qt/lookup_conditions.h"
+#include "../sdk/qt/hazard_portrayal.h"
+#include "../sdk/qt/day_portrayal.h"
+#include <enc/day_chart.h>
+#include <QApplication>
+#include "../sdk/qt/straight_image.h"
+#include <QOffscreenSurface>
+#include <QOpenGLFramebufferObject>
+#include <QOpenGLPaintDevice>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
+#include <enc/portrayal_text.h>
 #include <QPainter>
 #include <QDir>
 #include <QFile>
@@ -62,8 +73,8 @@ SourceReference readReference(QFile& xmlFile, QFile& catalog)
     const QStringList schemes{"DAY_BRIGHT","DUSK","NIGHT"};
     QXmlStreamReader xml(&xmlFile);
     int palette = -1;
-    bool symbol=false, vector=false, marine=false;
-    QString name, definition;
+    bool symbol=false, vector=false, marine=false, bitmap=false, preferBitmap=true;
+    QString name;
     VectorReference current;
     while (!xml.atEnd()) {
         xml.readNext();
@@ -73,20 +84,25 @@ SourceReference readReference(QFile& xmlFile, QFile& catalog)
             else if (tag=="vector") vector=false;
             else if (tag=="color-table") palette=-1;
             else if (tag=="symbol") {
-                if (definition!="R" && !current.hpgl.isEmpty()) result.vectors.insert(name,current);
+                if (!current.hpgl.isEmpty() && (!bitmap || !preferBitmap)) result.vectors.insert(name,current);
+                else result.vectors.remove(name);
                 symbol=false;
             }
             continue;
         }
         if (!xml.isStartElement()) continue;
         const auto attrs=xml.attributes();
-        if (tag=="symbol") { symbol=true; current={}; name.clear(); definition.clear(); }
+        if (tag=="symbol") { symbol=true; current={}; name.clear(); bitmap=false; preferBitmap=true; }
         else if (symbol && tag=="vector") {
             vector=true;
             current.declared={attrs.value("width").toInt(),attrs.value("height").toInt()};
         }
         else if (symbol && tag=="name") name=xml.readElementText();
-        else if (symbol && tag=="definition") definition=xml.readElementText();
+        else if (symbol && tag=="bitmap") bitmap=true;
+        else if (symbol && tag=="prefer-bitmap") {
+            const auto preference=xml.readElementText();
+            preferBitmap=preference!="no" && preference!="false";
+        }
         else if (symbol && tag=="HPGL") current.hpgl=xml.readElementText();
         else if (symbol && tag=="color-ref") current.colors=xml.readElementText();
         else if (vector && tag=="pivot") current.pivot={attrs.value("x").toInt(),attrs.value("y").toInt()};
@@ -134,6 +150,127 @@ private slots:
     // 构建指定资源缺失即暴露，避免所有图空白的退化被跳过。
     void initTestCase() { QVERIFY2(lookupEngine().ready(),qPrintable(lookupEngine().error())); }
 
+    // 反向航道跨两个分配片区，只允许同向或反向共线的部分出墨，虚线沿原始边计距。
+    void fairwayDashKeepsPhaseAcrossCoverageGaps()
+    {
+        QPainterPath edge;
+        edge.moveTo(60,146);
+        edge.lineTo(60,8);
+        const auto draw = [&](const QPainterPath& owned) {
+            QImage image(90,160,QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter painter(&image);
+            painter.setClipRect(QRect(60,0,30,160));
+            lookupEngine().drawBoundaryDashes(painter,"LS(DASH,1,CHGRD)",edge,owned,ColorScheme::Day,12.);
+            painter.end();
+            return image;
+        };
+        QPainterPath full, pieces;
+        full.addRect(10,0,50,158);
+        pieces.addRect(10,17,50,31);
+        pieces.addRect(10,72,50,49);
+        pieces.addRect(55,135,14,8); // 穿过航道但没有重合边。
+        const auto uncut = draw(full), clipped = draw(pieces);
+        QVERIFY(ink(clipped).height() > 65);
+        for (int y = 0; y < clipped.height(); ++y) {
+            const bool owned = (17 <= y && y < 48) || (72 <= y && y < 121);
+            QCOMPARE(clipped.pixel(60,y), owned ? uncut.pixel(60,y) : QRgb(0));
+            QCOMPARE(clipped.pixel(59,y), QRgb(0));
+            QCOMPARE(clipped.pixel(61,y), QRgb(0));
+        }
+    }
+
+    // 原始 GL 图集以子框定位。放大后的首末行须采到框外不同颜色的纹素，绘制范围止于目标框。
+    void atlasEdgesSampleAdjacentTexels()
+    {
+        QOpenGLContext context;
+        if (!context.create() && QGuiApplication::platformName() == "offscreen" && !qEnvironmentVariableIsSet("ENC_EXPECT_GL_API"))
+            QSKIP("The headless Qt platform cannot create a GL context.");
+        QVERIFY(context.isValid());
+        QOffscreenSurface surface;
+        surface.setFormat(context.format());
+        surface.create();
+        QVERIFY(context.makeCurrent(&surface));
+        QOpenGLFramebufferObject target(16,16,QOpenGLFramebufferObject::CombinedDepthStencil);
+        QVERIFY(target.bind());
+        QImage atlas(5,6,QImage::Format_RGBA8888);
+        atlas.fill(Qt::red);
+        for (int x=0; x<atlas.width(); ++x) {
+            atlas.setPixelColor(x,0,Qt::green);
+            atlas.setPixelColor(x,3,Qt::blue);
+        }
+        QOpenGLPaintDevice device(target.size());
+        QPainter p(&device);
+        p.fillRect(0,0,16,16,Qt::black);
+        drawStraightImage(p,{4,4,8,8},atlas,ImageInk::Symbol,{1,1,2,2});
+        p.end();
+        const auto result = target.toImage();
+        QCOMPARE(result.pixelColor(7,7),QColor(Qt::red));
+        QCOMPARE(result.pixelColor(7,3),QColor(Qt::black));
+        QCOMPARE(result.pixelColor(7,12),QColor(Qt::black));
+        const auto upper = result.pixelColor(7,4), lower = result.pixelColor(7,11);
+        QVERIFY(std::abs(upper.green()-96)<=1 && upper.blue()==0);
+        QVERIFY(std::abs(lower.blue()-96)<=1 && lower.green()==0);
+        QImage raster(target.size(),QImage::Format_ARGB32_Premultiplied);
+        raster.fill(Qt::black);
+        QPainter software(&raster);
+        software.setRenderHint(QPainter::SmoothPixmapTransform);
+        drawStraightImage(software,{4,4,8,8},atlas,ImageInk::Symbol,{1,1,2,2});
+        software.end();
+        QCOMPARE(raster.pixelColor(7,3),QColor(Qt::black));
+        QCOMPARE(raster.pixelColor(7,12),QColor(Qt::black));
+        // Qt 光栅变换与定点双线性插值在末行产生 94/255，GPU 理论值为 96/255。
+        QVERIFY(std::abs(raster.pixelColor(7,4).green()-upper.green())<=2);
+        QVERIFY(std::abs(raster.pixelColor(7,11).blue()-lower.blue())<=2);
+    }
+
+    // 双倍 DPR、复合模板剪裁和半透明宿主用同一组逻辑坐标；下一条 Qt 笔画也必须保持裁剪。
+    void clippedStraightImageOnTransparentHost()
+    {
+        QOpenGLContext context;
+        if (!context.create() && QGuiApplication::platformName() == "offscreen" && !qEnvironmentVariableIsSet("ENC_EXPECT_GL_API"))
+            QSKIP("The headless Qt platform cannot create a GL context.");
+        QVERIFY(context.isValid());
+        QOffscreenSurface surface;
+        surface.setFormat(context.format());
+        surface.create();
+        QVERIFY(context.makeCurrent(&surface));
+        QOpenGLFramebufferObject target(80, 64, QOpenGLFramebufferObject::CombinedDepthStencil);
+        QVERIFY(target.bind());
+        QOpenGLPaintDevice device(target.size());
+        device.setDevicePixelRatio(2);
+        QImage sprite(3,5,QImage::Format_RGBA8888);
+        sprite.fill(QColor(200,100,52,128));
+        // 清空 FBO，然后由宿主写入半透明底色。
+        auto& gl = *context.functions();
+        gl.glClearColor(0,0,0,0);
+        gl.glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+        QPainter p(&device);
+        p.fillRect(QRectF(0,0,40,32),QColor(20,40,60,128));
+        QPainterPath mask;
+        mask.addRect(QRectF(3,3,31,22));
+        mask.addEllipse(QRectF(13,8,11,12));
+        p.setClipPath(mask);
+        p.setClipRect(QRectF(4,3,28,19),Qt::IntersectClip);
+        p.setOpacity(.5);
+        drawStraightImage(p, QRectF(0,0,40,32), sprite, ImageInk::Symbol);
+        p.setOpacity(1);
+        p.fillRect(QRectF(5,5,2,2),Qt::magenta);
+        p.fillRect(QRectF(16,12,3,3),Qt::magenta);
+        p.end();
+        const auto image = target.toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        const auto composited = image.pixel(20,12);
+        // 目标 alpha=.5*(1-.25)+.25，RGB 保持预乘显示，无双乘 alpha。
+        QVERIFY(std::abs(qAlpha(composited)-160) <= 1);
+        QVERIFY(std::abs(qRed(composited)-58) <= 1);
+        QVERIFY(std::abs(qGreen(composited)-40) <= 1);
+        QVERIFY(std::abs(qBlue(composited)-35) <= 1);
+        const auto background = qRgba(10,20,30,128);
+        QCOMPARE(image.pixel(36,26),background); // 宿主模板中的孔。
+        QCOMPARE(image.pixel(66,26),background); // 第二个矩形剪裁范围以外。
+        QCOMPARE(image.pixel(2,2),background);
+        QCOMPARE(image.pixel(12,12),qRgb(255,0,255)); // native pass 后继续使用 Qt。
+    }
     // 整目录为空时，显式返回错误及无规则。
     void missingResources()
     {
@@ -275,34 +412,20 @@ private slots:
         for (const auto& name : patterns)
             for (const auto scheme : {ColorScheme::Day,ColorScheme::Dusk,ColorScheme::Night}) {
                 const auto frame=render("AP("+name+")",{},full,scheme);
-                QVERIFY2(!ink(frame).isEmpty(),qPrintable(name+QString::number(int(scheme))));
+                const bool emptyTile=scheme!=ColorScheme::Day && (name=="CROSSX01" || name=="CROSSX02");
+                QCOMPARE(ink(frame).isEmpty(),emptyTile);
                 QVERIFY2(ink(frame.copy(98,68,89,69)).isEmpty(),qPrintable(name));
             }
-        for (const auto& name : {"CROSSX01","CROSSX02"}) {
-            const auto cmd=QString("AP(%1)").arg(name);
-            const auto day=render(cmd,{},full,ColorScheme::Day,25.4/.32);
-            for (const auto scheme : {ColorScheme::Dusk,ColorScheme::Night}) {
-                const auto frame=render(cmd,{},full,scheme,25.4/.32);
-                const QColor expected=scheme==ColorScheme::Dusk ? QColor(54,44,17) : QColor(15,13,5);
-                int solid=0;
-                for (int y=0;y<16;++y)
-                    for (int x=0;x<16;++x) {
-                        const auto pixel=frame.pixelColor(x,y);
-                        QCOMPARE(pixel.alpha(),day.pixelColor(x,y).alpha());
-                        if (pixel.alpha()==255) { QCOMPARE(pixel,expected); ++solid; }
-                    }
-                QVERIFY(solid>0);
-            }
-        }
+
     }
 
-    // WEDKLP03 为矢量，TOWERS74 为位图；均验证真正的可见范围和比例。
+    // WEDKLP03 与 TOWERS74 使用图集，FAIRWY51 明确要求可旋转的矢量。
     void sourceSymbols()
     {
-        const auto small = ink(render("SY(WEDKLP03)"));
+        const auto ink96 = ink(render("SY(WEDKLP03)"));
         const auto large = ink(render("SY(WEDKLP03)",{}, {},ColorScheme::Day,192));
-        QVERIFY(small.width() > 3);
-        QVERIFY(large.width() >= 2*small.width()-3);
+        QVERIFY(ink96.width() > 3);
+        QVERIFY(large.width() >= 2*ink96.width()-3);
         const auto raster = ink(render("SY(TOWERS74)"));
         QVERIFY(raster.width()>3 && raster.width()<80);
         FeatureInfo lane{"FAIRWY","",12,{{"ORIENT","90"}}};
@@ -313,14 +436,22 @@ private slots:
         QVERIFY(ink(render("SY(MISSING1)")).isEmpty());
     }
 
-    // 文字以等价常量做像素对照，检验有序底质缩写、精度、零填充、分组及缺失输入。
+    // 以 OpenCPN 5.14.2 的底质字符串核对图面正文，并覆盖转义格式、文字组和未知编码。
     void formattedText()
     {
         FeatureInfo feature{"SBDARE","",7,{{"NATSUR","1,4,6"},{"ORIENT","9.2"},{"VERCLR","10.552"}}};
         const QString tail = ",3,1,2,'15110',0,0,CHBLK,25)";
         const auto actual = render("TX(NATSUR"+tail,feature);
         QVERIFY(!ink(actual).isEmpty());
-        QCOMPARE(actual,render("TX('M S G'"+tail));
+        QCOMPARE(actual,render("TX('mud,sand,gravel'"+tail));
+        for (auto scheme : {ColorScheme::Day,ColorScheme::Dusk,ColorScheme::Night}) {
+            FeatureInfo realBed{"SBDARE","",1851,{{"NATSUR","1"}}};
+            QCOMPARE(render("TX(NATSUR"+tail,realBed,{},scheme),render("TX('mud'"+tail,{}, {},scheme));
+        }
+        FeatureInfo extra{"SBDARE","",8,{{"NATSUR","51,56,10,?"}}};
+        QCOMPARE(render("TX(NATSUR"+tail,extra),render("TX('Wd,Bo,unk,unk'"+tail));
+        QCOMPARE(render("TX('Baltimore Harbor',1,2,3,'15110',0,0,CHBLK,26)"),
+                 render("TX('Baltimore Harbor',1,2,2,'15110',0,0,CHBLK,26)"));
         QCOMPARE(render("TE('%03.0lf deg','ORIENT'"+tail,feature),render("TX('009 deg'"+tail));
         QCOMPARE(render("TE('clr %4.1lf','VERCLR'"+tail,feature),render("TX('clr 10.6'"+tail));
         QVERIFY(ink(render("TX(OBJNAM"+tail,feature)).isEmpty());
@@ -330,6 +461,150 @@ private slots:
         QCOMPARE(expandLookupInstructions("SY(ABC);CS(TEST);TX(DEF)",[](QString name) {
             return name == "TEST" ? "AP(A);LS(B)" : "";
         }),QString("SY(ABC);AP(A);LS(B);TX(DEF)"));
+    }
+
+    // 独立 wxScreenDC 实测的度量：192 DPI 上规格 X 宽 14，22 pt Wk 的 92×78 含下降部 16。
+    void desktopTextMetrics()
+    {
+        using namespace enc::portrayal;
+        QCOMPARE(chartTextPoints(9,10),11);
+        const auto place = placeText({92,78,16},14,.5,3,1,2,0);
+        QCOMPARE(place.x,28);
+        QCOMPARE(place.y,-30);
+        const auto centered = placeText({92,78,16},14,.5,1,2,0,0);
+        QCOMPARE(centered.x,-23);
+        QCOMPARE(centered.y,-18);
+        QCOMPARE(int(textCoverage(255,64,0)),106);
+        for (double dpi : {96.,144.,192.}) {
+            for (auto scheme : {ColorScheme::Day, ColorScheme::Dusk, ColorScheme::Night}) {
+                const auto mark = wreckLabel(dpi,1,scheme,true);
+                QVERIFY(!mark.image.isNull());
+                QImage expected(320,200,QImage::Format_ARGB32_Premultiplied);
+                expected.fill(Qt::transparent);
+                QPainter painter(&expected);
+                painter.setRenderHint(QPainter::SmoothPixmapTransform);
+                painter.drawImage(mark.bounds.translated(160,100),mark.image);
+                painter.end();
+                QCOMPARE(render("TX('Wk',3,1,2,'15110',2,0,CHBLK,21)",{}, {},scheme,dpi),expected);
+            }
+        }
+    }
+
+#ifdef Q_OS_WIN
+    // 独立 OpenCPN OpenGL 捕获的 Wk 全部位于颜色均匀的水域，可逐通道核对实际字形。
+    void windowsGlyphAgainstOpenCpn()
+    {
+        const auto font = QApplication::font("QMessageBox");
+        if (font.family() != "Microsoft YaHei UI" || font.pointSize() != 9)
+            QSKIP("Reference uses Microsoft YaHei UI 9 pt.");
+        // 5.14.2 在这台 192 DPI 设备上预先用 18pt Arial 作网格字。空面名规格 X
+        // 在 18pt 复用该字，而 10、20pt 保持各自的默认字体，覆盖分别使用 -1/0/2 的标位。
+        for (const auto& sample : {std::make_pair(10,14),std::make_pair(18,31),std::make_pair(20,27)}) {
+            LookupTextSpec spec{sample.first,5,1,2,0,0};
+            const auto centered = lookupTextImage("sample",spec,Qt::black,192.,1.,false);
+            spec.xOffset = -1;
+            const auto shifted = lookupTextImage("sample",spec,Qt::black,192.,1.,false);
+            QCOMPARE(centered.bounds.x()-shifted.bounds.x(),double(sample.second));
+        }
+        const auto path = QFINDTESTDATA("data/portrayal-reference/us5balba-352-opencpn-gl.png");
+        const QImage reference(path);
+        QCOMPARE(reference.size(),QSize(2122,1203));
+        const QRect roi(1087,569,61,41);
+        const QPointF anchor(reference.width()/2,reference.height()/2);
+        const auto glyph = wreckLabel(192,1,ColorScheme::Day,true);
+        QImage expected(roi.size(),QImage::Format_RGB32);
+        expected.fill(reference.pixel(roi.bottomRight()));
+        QPainter painter(&expected);
+        painter.drawImage(glyph.bounds.translated(anchor-roi.topLeft()),glyph.image);
+        painter.end();
+        int worst = 0;
+        for (int y=0; y<roi.height(); ++y) for (int x=0; x<roi.width(); ++x) {
+            const auto a=expected.pixel(x,y), b=reference.pixel(roi.x()+x,roi.y()+y);
+            worst = std::max({worst,std::abs(qRed(a)-qRed(b)),std::abs(qGreen(a)-qGreen(b)),std::abs(qBlue(a)-qBlue(b))});
+        }
+        QVERIFY2(worst <= 2,qPrintable(QString("Maximum RGB difference: %1").arg(worst)));
+    }
+#endif
+
+    // 同一标位的两个海域名按源记录先后避让，隐藏的文字即使在较短名称外也不能点选。
+    void declutterLabels()
+    {
+        DayChart chart;
+        chart.objects = {{"SEAARE","I",10,{}},{"SEAARE","Wide Second Name",20,{}}};
+        ChartGeometry label;
+        label.primitive = 1;
+        label.anchor = {1.6,-1.0};
+        label.objectIndex = 0;
+        chart.lookupFeatures.push_back(label);
+        DayPortrayal first(chart,0);
+        label.objectIndex = 1;
+        chart.lookupFeatures.insert(chart.lookupFeatures.begin(),label);
+        DayPortrayal both(chart,0);
+        const QRectF view(0,0,3.2,2);
+        QPainterPath coverage;
+        coverage.addRect(view);
+        const auto transform = QTransform::fromScale(100.,100.);
+        DepthDisplaySettings settings;
+        settings.textGroups = {26};
+        const auto frame = [&](const DayPortrayal& layer) {
+            QImage image(320,200,QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter painter(&image);
+            painter.setTransform(transform);
+            layer.paint(painter,coverage,view,settings);
+            return image;
+        };
+        const auto all = frame(both);
+        settings.declutterText = true;
+        const auto placed = frame(both);
+        QCOMPARE(placed,frame(first));
+        QVERIFY(placed != all);
+        for (int y=75; y<128; ++y) for (int x=80; x<143; ++x) {
+            if (all.pixel(x,y) == placed.pixel(x,y)) continue;
+            QPointF click(x+.5,y+.5);
+            const double dpi = QImage(1,1,QImage::Format_RGB32).logicalDpiX();
+            QVERIFY(both.hitTest(click,transform,coverage,view,settings,0,dpi).empty());
+            settings.declutterText = false;
+            const auto hits = both.hitTest(click,transform,coverage,view,settings,0,dpi);
+            QVERIFY(!hits.empty());
+            QCOMPARE(hits.front().feature.recordId,20);
+            return;
+        }
+        QFAIL("The second label did not extend beyond the first label");
+    }
+
+    // MARSYS51 的 HPGL 数据从 x=112 的 pivot 起绘，每次前进 2558+109-112 个百分之一毫米。
+    void calibratedComplexLine()
+    {
+        const double physical = 3072./312.;
+        const double period = (2558.+109.-112.)*.01*physical;
+        const auto draw = [&](double length, bool subdivide = false) {
+            QImage image(1080,100,QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter painter(&image);
+            QPainterPath edge(QPointF(5,50));
+            if (subdivide) {
+                for (int x=105; x<length; x+=100) {
+                    edge.lineTo(x,50);
+                    edge.moveTo(x,50);
+                }
+            }
+            edge.lineTo(5+length,50);
+            lookupEngine().draw(painter,"LC(MARSYS51)",{},edge,{},image.rect(),96,ColorScheme::Day,{},nullptr,physical);
+            return image;
+        };
+        const auto image = draw(1050);
+        // 相接的 FSPT 可能把一条长直边拆为十余段。简化应使同一印模的相位贯通整条链。
+        QCOMPARE(draw(1050,true).copy(0,0,750,100),image.copy(0,0,750,100));
+        for (int i=0; i<4; ++i) {
+            // 上三分之一只包含 A 的顶点；每个 A 均应位于该周期的 pivot 之后约 7.3 mm。
+            const int x = qRound(5 + i*period + 7.31*physical);
+            QVERIFY(!ink(image.copy(x-8,33,17,5)).isEmpty());
+            QVERIFY(ink(image.copy(x+10,33,12,5)).isEmpty());
+        }
+        const auto shortInk = ink(draw(std::floor(period)));
+        QVERIFY(!shortInk.isEmpty());
+        QVERIFY(shortInk.height() <= 2);
     }
 
     // 两种平台全部 33 种编码均有真实查得到的符号，缺失形状和未列形状的图形不同。
@@ -447,33 +722,18 @@ private slots:
         extended.sort();
         qInfo("marine vectors %d, empty %d, translucent-only frames %d (%s), beyond XML box %d (%s)",
               checked,empty,translucent,qPrintable(translucentNames.join(',')),extended.size(),qPrintable(extended.join(',')));
-        QCOMPARE(checked,204);
+        QCOMPARE(checked,27);
         QCOMPARE(empty,0);
     }
 
-    // 在图集原生像素密度对三处夜间缺图逐像素比较 alpha，并检查复原后的语义色。
+    // 固定版的三个昏、夜裁片透明，检查 SY 不会从日间图集中引入墨迹。
     void missingDarkTiles()
     {
         for (const auto& name : {"BCNSTK82","BCNSTK83","TOPSHPD5"}) {
             const auto cmd=QStringLiteral("SY(%1)").arg(name);
-            const auto day=render(cmd,{},{},ColorScheme::Day,25.4/.32);
-            const auto bounds=ink(day);
-            QVERIFY(!bounds.isEmpty());
-            for (const auto scheme : {ColorScheme::Dusk,ColorScheme::Night}) {
-                const auto actual=render(cmd,{},{},scheme,25.4/.32);
-                QCOMPARE(ink(actual),bounds);
-                int red=0;
-                for (int y=bounds.top();y<=bounds.bottom();++y)
-                    for (int x=bounds.left();x<=bounds.right();++x) {
-                        const auto reference=day.pixelColor(x,y), pixel=actual.pixelColor(x,y);
-                        QCOMPARE(pixel.alpha(),reference.alpha());
-                        if (reference==QColor(249,56,56)) {
-                            QCOMPARE(pixel,scheme==ColorScheme::Dusk ? QColor(80,28,35) : QColor(59,17,10));
-                            ++red;
-                        }
-                    }
-                QVERIFY(red>0);
-            }
+            QVERIFY(!ink(render(cmd,{},{},ColorScheme::Day)).isEmpty());
+            QVERIFY(ink(render(cmd,{},{},ColorScheme::Dusk)).isEmpty());
+            QVERIFY(ink(render(cmd,{},{},ColorScheme::Night)).isEmpty());
         }
     }
 };

@@ -118,6 +118,7 @@ WreckSoundingGlyph soundingGlyph(const QString& name, ColorScheme scheme)
     if (!graphic) return glyph;
     if (graphic->ink.isEmpty()) {
         glyph.image = library.symbolBitmap(name, scheme);
+        glyph.atlasRect = graphic->raster;
         glyph.bounds96 = QRectF(-graphic->rasterPivot, glyph.image.size());
     } else {
         const auto pixels = QTransform::fromScale(96. / 25.4, 96. / 25.4);

@@ -2,6 +2,8 @@
 #pragma once
 
 #include <QOpenGLWidget>
+#include <QOpenGLFramebufferObject>
+#include <memory>
 
 namespace enc::qt {
 class MapView;
@@ -28,6 +30,7 @@ private:
     MapView& map_;
     QString driver_;
     QString renderer_;
+    std::unique_ptr<QOpenGLFramebufferObject> graphics_; // 尺寸或上下文变化时重建图面附件。
     bool failed_ = false;
 };
 } // namespace enc::qt

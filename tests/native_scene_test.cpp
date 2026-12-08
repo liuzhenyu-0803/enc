@@ -1,11 +1,18 @@
 // 从 Qt 实窗比较同一宿主相机下两条真实记录的水色、沉船笔迹、空白区及交互。
 #include "main_window.h"
+#include <enc/gl/chart_base.h>
+#include <enc/gl/color.h>
 #include <enc/qt/native_objects.h>
+#include "../sdk/qt/chart_palette.h"
 #include <QCheckBox>
 #include <QComboBox>
+#include <QElapsedTimer>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QOpenGLContext>
+#include <QOffscreenSurface>
+#include <QOpenGLFramebufferObject>
+#include <QOpenGLFunctions>
 #include <QOpenGLWidget>
 #include <QPushButton>
 #include <QWheelEvent>
@@ -102,6 +109,196 @@ void wheel(QWidget* canvas, QPoint point, int steps)
 class NativeSceneTest final : public QObject {
     Q_OBJECT
 private slots:
+    // 跨日期线的真实覆盖、CATCOV=2 孔与 SCAMIN 在重复世界及离开视口时一致。
+    void baseCoverageAndScale()
+    {
+        enc::Cell cell;
+        const enc::Polygon area{{{179, -1}, {-179, -1}, {-179, 1}, {179, 1}}, {}};
+        cell.coverage = {area};
+        cell.exclusions = {{{{179.8, -.2}, {-179.8, -.2}, {-179.8, .2}, {179.8, .2}}, {}}};
+        enc::DayChart chart;
+        enc::DayFeature waterArea;
+        waterArea.depthMin = 1;
+        waterArea.depthMax = 2;
+        waterArea.areas = {area};
+        waterArea.scaleMinimum = 20000;
+        chart.features = {waterArea};
+        enc::gl::ChartBase base(cell, chart);
+        enc::gl::ChartPalette palette{};
+        enc::gl::ChartBaseView view{1, .5, 36000, 160, 120, 20000};
+        const auto mesh = base.vertices(view, {}, palette);
+        QVERIFY(!mesh.empty());
+        // 在独立计算的局部位置核对：面内左右均有色，排除孔和外部没有。
+        auto inMesh = [](const std::vector<enc::gl::Vertex>& mesh, double x, double y) {
+            for (std::size_t i = 0; i < mesh.size(); i += 3) {
+                const auto side = [&](int j, int k) {
+                    const auto& p = mesh[i + j];
+                    const auto& q = mesh[i + k];
+                    return (q.x - p.x) * (y - p.y) - (q.y - p.y) * (x - p.x);
+                };
+                const double a = side(0, 1), b = side(1, 2), c = side(2, 0);
+                if ((a > 0 && b > 0 && c > 0) || (a < 0 && b < 0 && c < 0))
+                    return true;
+            }
+            return false;
+        };
+        QVERIFY(inMesh(mesh, -.5 / 360, .1 / 360));
+        QVERIFY(inMesh(mesh, .5 / 360, .1 / 360));
+        QVERIFY(!inMesh(mesh, 0, 0));
+        QVERIFY(!inMesh(mesh, .9 / 360, .1 / 360));
+        view.centerX = 0; // 等价世界副本使用相同的局部坐标和图元。
+        const auto repeated = base.vertices(view, {}, palette);
+        QCOMPARE(repeated.size(), mesh.size());
+        for (std::size_t i = 0; i < mesh.size(); ++i) {
+            QCOMPARE(repeated[i].x, mesh[i].x);
+            QCOMPARE(repeated[i].y, mesh[i].y);
+        }
+        view.scaleDenominator = 20001;
+        QVERIFY(base.vertices(view, {}, palette).empty());
+        view.scaleDenominator = 20000;
+        view.centerX = .5;
+        QVERIFY(base.vertices(view, {}, palette).empty());
+        // 全球覆盖片自身止于日期线时，跨线海图几何与排除区要分别出现在左右两个世界中。
+        cell.coverage = {{{{-180, -2}, {180, -2}, {180, 2}, {-180, 2}}, {}}};
+        view.centerX = 0.;
+        const auto global = enc::gl::ChartBase(cell, chart).vertices(view, {}, palette);
+        QVERIFY(inMesh(global, -.5 / 360, .1 / 360));
+        QVERIFY(inMesh(global, .5 / 360, .1 / 360));
+        QVERIFY(!inMesh(global, -.05 / 360, 0));
+        QVERIFY(!inMesh(global, .05 / 360, 0));
+    }
+
+    // 用完整 NOAA 单元和实际宿主 FBO 核对基础面、岸线及动态选中的第 583 号安全线。
+    void chartBaseFramebuffer()
+    {
+        const auto catalog = enc::readCatalog(ENC_UPDATE_FIXTURE_DIR);
+        QCOMPARE(catalog.cells.size(), std::size_t(1));
+        const auto& cell = catalog.cells.front();
+        const auto chart = enc::readDayChart(cell);
+        QVERIFY2(chart.error.empty(), chart.error.c_str());
+        enc::gl::ChartBase base(cell, chart);
+        enc::DepthDisplaySettings settings;
+        settings.safetyContour = 10;
+        settings.displayPixelsPerMm = 9.84615;
+        enc::gl::ChartPalette palette;
+        for (std::size_t i = 0; i < palette.size(); ++i) {
+            const auto color = enc::qt::chartColor(enc::ColorScheme::Day, static_cast<enc::ChartColor>(i));
+            palette[i] = {enc::gl::shaderColorByte(quint8(color.red())),
+                          enc::gl::shaderColorByte(quint8(color.green())),
+                          enc::gl::shaderColorByte(quint8(color.blue()))};
+        }
+        QOpenGLContext context;
+        QSurfaceFormat format;
+        const bool es = QOpenGLContext::openGLModuleType() == QOpenGLContext::LibGLES;
+        format.setRenderableType(es ? QSurfaceFormat::OpenGLES : QSurfaceFormat::OpenGL);
+        format.setVersion(3, es ? 0 : 3);
+        context.setFormat(format);
+        if (!context.create() && QGuiApplication::platformName() == "offscreen" &&
+            !qEnvironmentVariableIsSet("ENC_EXPECT_GL_API"))
+            QSKIP("The Qt platform cannot create an offscreen GL context.");
+        QVERIFY(context.isValid());
+        QOffscreenSurface surface;
+        surface.setFormat(context.format());
+        surface.create();
+        QVERIFY(context.makeCurrent(&surface));
+        enc::gl::OverlayRenderer renderer;
+        std::string error;
+        QVERIFY2(
+            renderer.initialize([&](const char* n) { return context.getProcAddress(n); }, context.isOpenGLES(), error),
+            error.c_str());
+        constexpr int size = 160;
+        QOpenGLFramebufferObject fbo(size, size);
+        QVERIFY(fbo.isValid());
+        const auto render = [&](enc::GeoPoint point) {
+            const double pi = std::acos(-1.);
+            const enc::gl::ChartBaseView view{(point.lon + 180.) / 360.,
+                                              .5 - std::asinh(std::tan(point.lat * pi / 180.)) / (2. * pi),
+                                              50000000.,
+                                              double(size),
+                                              double(size),
+                                              6093.};
+            const auto vertices = base.vertices(view, settings, palette);
+            if (vertices.empty() || !renderer.upload(vertices, error) || !fbo.bind())
+                return QImage{};
+            auto* gl = context.functions();
+            gl->glViewport(0, 0, size, size);
+            gl->glClearColor(1, 0, 1, 1);
+            gl->glClear(GL_COLOR_BUFFER_BIT);
+            enc::gl::Frame frame;
+            frame.localToClip = {float(2 * view.worldPixels / size),
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 float(-2 * view.worldPixels / size),
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 1,
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 1};
+            frame.scissor = {0, 0, size, size};
+            renderer.draw(frame);
+            return fbo.toImage();
+        };
+        const auto waterImage = render({-76.5779364, 39.2159234});
+        QVERIFY2(!waterImage.isNull(), error.c_str());
+        QCOMPARE(waterImage.pixelColor(size / 2, size / 2), QColor(115, 181, 238));
+        // 固定版无损基准 (100,40) 陆面内部，由三个已公开控制点独立换算为经纬度。
+        QCOMPARE(render({-76.58484402963457, 39.21905032794312}).pixelColor(size / 2, size / 2), QColor(200, 184, 122));
+        const enc::GeoPoint safetyVertex{-76.5753935, 39.2203875};
+        const auto hasInk = [&](const QImage& image, enc::ChartColor token) {
+            const auto& rgb = palette[static_cast<std::size_t>(token)];
+            const QColor expected(rgb[0], rgb[1], rgb[2]);
+            for (int y = size / 2 - 2; y <= size / 2 + 2; ++y)
+                for (int x = size / 2 - 2; x <= size / 2 + 2; ++x)
+                    if (image.pixelColor(x, y) == expected)
+                        return true;
+            return false;
+        };
+        settings.displayCategory = 0;
+        QVERIFY(hasInk(render(safetyVertex), enc::ChartColor::DEPSC));
+        settings.safetyContour = 1;
+        QVERIFY(!hasInk(render(safetyVertex), enc::ChartColor::DEPSC));
+        settings.displayCategory = 2;
+        QVERIFY(hasInk(render(safetyVertex), enc::ChartColor::DEPCN));
+        // 取真实、未掩蔽的普通 COALNE 空间边，不依赖新加的基础图层自行确定其墨迹。
+        const auto coast = std::find_if(chart.features.begin(), chart.features.end(), [](const enc::DayFeature& f) {
+            return f.object == enc::DayObject::Coastline && f.coastCategory == 0 && f.positionQuality < 2 &&
+                   !f.lines.empty() && f.lines.front().size() > 4;
+        });
+        QVERIFY(coast != chart.features.end());
+        const auto& line = coast->lines.front();
+        QVERIFY(hasInk(render(line[line.size() / 2]), enc::ChartColor::CSTLN));
+        // 复放与原生参考图等大的九个相邻视口，只计可见几何的编译，不含磁盘或 GL 读回。
+        enc::gl::ChartBaseView full{(-76.5779364 + 180) / 360,
+                                    .5 - std::asinh(std::tan(qDegreesToRadians(39.2159234))) / (2 * std::acos(-1.)),
+                                    50000000.,
+                                    2122.,
+                                    1203.,
+                                    6093.};
+        settings.safetyContour = 10;
+        std::array<double, 9> prepareMs;
+        std::size_t vertexCount = 0;
+        for (auto& duration : prepareMs) {
+            full.centerX += 24 / full.worldPixels;
+            QElapsedTimer timer;
+            timer.start();
+            const auto vertices = base.vertices(full, settings, palette);
+            duration = timer.nsecsElapsed() / 1000000.;
+            QVERIFY(!vertices.empty());
+            vertexCount += vertices.size();
+        }
+        std::sort(prepareMs.begin(), prepareMs.end());
+        qInfo() << "US5BALBA_base_2122x1203_pan_median_ms" << prepareMs[4] << "max_ms" << prepareMs.back()
+                << "mean_vertices" << vertexCount / prepareMs.size();
+        renderer.release();
+    }
+
     // 凹水域中的孔、单元排除区与覆盖外均不得被三角形盖住。
     void holesAndCoverage()
     {
@@ -145,6 +342,61 @@ private slots:
         QCOMPARE(withLabel.areaVertexCount, withoutLabel.areaVertexCount);
         QCOMPARE(rightEdge(mesh), rightEdge(withLabel));
         QVERIFY(rightEdge(withLabel) > rightEdge(withoutLabel) + 4);
+    }
+
+    // 从正常菜单所用的场景 ID 打开整单元基础图层；两种后端保持当前视口与点选来源。
+    void harborWindowAndBackends()
+    {
+        MainWindow window;
+        window.show();
+        window.openDirectory(QStringLiteral(ENC_UPDATE_FIXTURE_DIR), "native-gl-harbor");
+        QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QOpenGLWidget*>("nativeGlCanvas"), 10000);
+        auto* gl = window.findChild<QOpenGLWidget*>("nativeGlCanvas");
+        auto* canvas = window.findChild<QWidget*>("overlayCanvas");
+        auto* backend = window.findChild<QComboBox*>("nativeBackend");
+        auto* status = window.findChild<QLabel*>("nativeFrameStatus");
+        auto* hit = window.findChild<QLabel*>("overlayHit");
+        QVERIFY(gl && canvas && backend && status && hit);
+        QTRY_VERIFY_WITH_TIMEOUT(status->property("ready").toBool() || !status->property("error").toString().isEmpty(),
+                                 10000);
+        if (!gl->isValid() && QGuiApplication::platformName() == "offscreen" &&
+            !qEnvironmentVariableIsSet("ENC_EXPECT_GL_API"))
+            QSKIP("The Qt platform cannot create a GL widget.");
+        QVERIFY2(status->property("ready").toBool(), qPrintable(status->text()));
+        const QPoint center(canvas->width() / 2, canvas->height() / 2);
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, center);
+        QVERIFY2(hit->text().contains("DEPARE #373"), qPrintable(hit->text()));
+        // 以沉船保持中心缩小三档，使实际窗口包含港区两岸和水域内部。
+        wheel(canvas, center, -3);
+        const auto hasSeaAndLand = [](const QImage& image) {
+            if (image.isNull())
+                return false;
+            int waterCount = 0, landCount = 0;
+            for (int y = 3; y < image.height(); y += 5)
+                for (int x = 3; x < image.width(); x += 5) {
+                    const auto rgb = image.pixel(x, y);
+                    const auto matches = [&](int r, int g, int b) {
+                        return std::abs(qRed(rgb) - r) <= 1 && std::abs(qGreen(rgb) - g) <= 1 &&
+                               std::abs(qBlue(rgb) - b) <= 1;
+                    };
+                    if (matches(200, 184, 122))
+                        ++landCount;
+                    if (matches(115, 181, 238) || matches(151, 196, 241))
+                        ++waterCount;
+                }
+            return waterCount > 20 && landCount > 20;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(hasSeaAndLand(gl->grabFramebuffer()), 5000);
+        backend->setCurrentIndex(1);
+        QTRY_VERIFY_WITH_TIMEOUT(!gl->isVisible() && hasSeaAndLand(canvas->grab().toImage()), 5000);
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, center);
+        QVERIFY2(hit->text().contains("DEPARE #373"), qPrintable(hit->text()));
+        backend->setCurrentIndex(0);
+        QTRY_VERIFY_WITH_TIMEOUT(gl->isVisible(),5000);
+        QTRY_VERIFY2_WITH_TIMEOUT(status->property("ready").toBool(),qPrintable(status->text()),5000);
+        QTRY_VERIFY2_WITH_TIMEOUT(hasSeaAndLand(gl->grabFramebuffer()),qPrintable(status->text()),5000);
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, center);
+        QVERIFY2(hit->text().contains("DEPARE #373"), qPrintable(hit->text()));
     }
 
     void realChartAndCamera()

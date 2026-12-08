@@ -98,7 +98,12 @@ private slots:
         const auto publish = [&] {
             auto plan = quilt->plan(map.viewport());
             std::vector<QuiltLayer> layers;
-            for (const auto& patch : plan.visible) layers.push_back({patch,charts.at(patch.index)});
+            // 与 readViewportCharts 相同，缓冲区内只有外缘笔迹能进入视口的邻图才随帧发布。
+            for (const auto& patch : plan.visible) {
+                const auto& chart = charts.at(patch.index);
+                if (!patch.mask.isEmpty() || chart->hasBoundaryMarks())
+                    layers.push_back({patch,chart});
+            }
             map.setQuiltFrame(std::move(layers));
         };
         publish();
@@ -123,7 +128,8 @@ private slots:
         QCOMPARE(picked(map,shore),14);
         const QPoint sample = (wet * before.devicePixelRatio());
         QCOMPARE(before.pixelColor(sample),after.pixelColor(sample));
-        QCOMPARE(before.pixelColor(sample),QColor("#98c5f2"));
+        // 固定版 GL 颜色经着色器量化后，每个水色通道比日间栅格调色板低一级。
+        QCOMPARE(before.pixelColor(sample),gpu ? QColor("#97c4f1") : QColor("#98c5f2"));
         const QRect linePixels((shore-QPoint(4,3))*before.devicePixelRatio(),QSize(9,7)*before.devicePixelRatio());
         QCOMPARE(before.copy(linePixels),after.copy(linePixels));
         bool ink = false;
