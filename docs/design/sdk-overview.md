@@ -52,15 +52,17 @@ Qt 的参考场景先从已解码单元提取指定水深区和点状沉船。�
 
 SDK 集中管理查找表、颜色表、符号、线型、填充图案及条件符号化。安全等深线的选择依赖当前设置和单元数据，改变设置时重新求值；切换配色时复用已解码的几何和属性。Qt Demo 仅传入用户选择的参数。[IHO 对 S-52 显示库的说明](https://iho.int/en/enc-portrayal-s-57)
 
-SDK 采用开源交付。PC 与未来移动端共用 C++ 的 S-57 数据、条件图示、几何、符号、文字布局与绘制顺序。直接复用或移植固定版 OpenCPN 中对应的逻辑，宿主负责相机、DPI 和 GPU 绘制目标。生产 SDK 不依赖 wxWidgets，Qt 用于桌面宿主及现有绘制路径对照。Windows 基准文字通过 GDI 度量和栅格化，布局计算可跨平台复用。以后 Android 可在 Mapbox 的 OpenGL ES 回调提交图形，iOS 通过 Metal 提交同一批图元。两端在各自设备核实成像。[上游图幅绘制](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/gui/src/s57chart.cpp) · [上游显示库](https://github.com/OpenCPN/OpenCPN/tree/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib)
+SDK 采用开源交付。PC 与未来的 Mapbox 自定义图层应共用 S-57 数据和图示决定，包括选用哪条规则、放置哪些符号和文字、按什么顺序叠绘。优先复用固定版 OpenCPN 的原代码和资源；涉及 wxWidgets 或桌面绘图接口时，按同版行为移植。每个复用组件记录来源、版本和许可。Qt 提供 PC 窗口，Windows 基准文字通过 GDI 度量和栅格化。地图宿主提供每帧相机、视口、显示密度和 GPU 绘制目标。[上游图幅绘制](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/gui/src/s57chart.cpp) · [上游绘制库](https://github.com/OpenCPN/OpenCPN/tree/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib)
 
-已接入可移植原生路径的部分是整单元的水深、陆地、岸线与等深线基础图层。它从 SDK 的单元与几何生成当前视口的三角形，在宿主已绑定的桌面 OpenGL 或 OpenGL ES 帧缓冲内合成。窗口、诊断工具和宿主图层调用同一个接口。Qt 完整绘制路径仍承担其余要素和整图对照。在 PC 验收所需对象、画面和帧耗时后，再启动移动端集成。[可移植图层接口](../../sdk/include/enc/gl/chart_base_layer.h) · [整图对照](../verification/opencpn-frame.md)
+现有 `enc_sdk` 和 `enc_gl` 可在关闭 Qt、wxWidgets 查找的配置中独立构建。原生 `ChartBaseLayer` 已绘制水深区、陆地、岸线与等深线，独立的沉船场景也可由宿主提交符号网格。巴尔的摩港零像素差的完整视口使用 Qt OpenGL 路径；五表图示、文字和可见要素点选目前仍有 Qt 实现。后续在 PC 上将这些能力逐项移入宿主可复用的接口，用同一份输入对照 OpenCPN 的固定画面。[可移植图层接口](../../sdk/include/enc/gl/chart_base_layer.h) · [Qt 绘制与查询接口](../../sdk/include/enc/qt/chart_overlay.h) · [整图对照](../verification/opencpn-frame.md)
+
+启动移动端接入前，先在 PC 宿主回调中验证所需原生图示、点选与视口性能。使用同一 Web Mercator 相机平移缩放，检查要素与底图对齐、接缝两侧的命中单元，以及图层绘制后宿主能继续叠画。海陆填色止于有效覆盖，沿边符号按实际笔迹伸出，笔迹之间和覆盖孔洞透出底图。达到这些条件后，在一个移动平台对接所选 Mapbox SDK 的自定义图层回调，用相同控制点复验并记录真机帧耗时。[接缝与拾取用例](../verification/mercator-quilt.md) · [原生绘制与宿主状态复验](../verification/native-gl-overlay.md)
 
 桌面行为基准固定为 OpenCPN 5.14.2（提交 `bd6986a0854d89c662a3d3cab011e629337fcb88`），使用配套版本的查找表、图集与条件过程。本地参考仓库可按该标签查阅。验证时先比较实际命中的表项、符号和文字指令，再比较同一输入与设置下的成像；历史上与上游不同的结果以对应任务的修订记录追溯。[固定版绘制代码](https://github.com/OpenCPN/OpenCPN/tree/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib)
 
 OpenCPN 自己的软件绘制和 OpenGL 在部分文字的位置上存在可测差异。考虑到 SDK 的原生图层要进入地图宿主的 GPU 渲染回调，这类位置差异以同设置的 OpenCPN OpenGL 画面为对照，Qt 对照后端共用同一布局。[两种上游后端的沉船实图](../verification/wrecks.md)
 
-正式核对的目标为 S-52 主文档 6.1(.1) 及 Annex A 4.0(.4)，参考测试采用 S-64 3.0(.3)。每组规则记录测试单元、视口或比例尺、显示设置、预期画面和实际结果。获得目标版显示库后，以原件复核 OpenCPN 和 SDK 的实际行为；目标 PC 的性能阈值按视口性能任务验收。[项目核查的版本与资料](../verification/s52-sources.md) · [IHO 标准目录](https://iho.int/en/standards-and-specifications)
+本期按 OpenCPN 5.14.2 的桌面 OpenGL 输出验收绘制。使用 S-64 3.0(.3) 与 NOAA 单元提供可重复的输入，对每个场景记录版次与更新、相机、显示设置和原版无损画面，固定环境下要求整图 RGB 零差异。PC 性能按目标机器的视口用例验收。S-52 Annex A 4.0(.4) 原件核对独立保留在暂停的任务 08.7；当前绘制、性能及 Mapbox 接入均采用上述项目验收依据。[项目核查的版本与资料](../verification/s52-sources.md) · [视口性能](viewport-rendering.md)
 
 ## 第一个可验收的开发任务
 
