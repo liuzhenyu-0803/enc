@@ -225,6 +225,62 @@ private slots:
         QCOMPARE(map->size(),mapSize);
     }
 
+    // 图幅属性对应最新的列表选择，只有定位按钮能改变视口。
+    void catalogSelectionAndLocate()
+    {
+        MainWindow window;
+        auto* map=window.findChild<MapView*>();
+        auto* catalog=window.findChild<QWidget*>("catalogPanel");
+        auto* list=window.findChild<QTreeWidget*>("chartCells");
+        auto* details=window.findChild<QLabel*>("cellDetails");
+        auto* openCatalog=window.findChild<QAbstractButton*>("catalogButton");
+        auto* locate=window.findChild<QAbstractButton*>("locateCellButton");
+        auto* overview=window.findChild<QAbstractButton*>("overviewButton");
+        QVERIFY(map && catalog && list && details && openCatalog && locate && overview);
+        window.show();
+        const auto directory=QStringLiteral(ENC_QUILT_FIXTURE_DIR);
+        window.openDirectory(directory);
+        auto* canvas=map->findChild<QOpenGLWidget*>("nativeChartCanvas");
+        QTRY_VERIFY_WITH_TIMEOUT(published(canvas,{coast}),30000);
+        const auto full=map->nativeView();
+
+        QTest::mouseClick(openCatalog,Qt::LeftButton);
+        QVERIFY(catalog->isVisible() && !locate->isEnabled());
+        const auto westItem=list->findItems(west,Qt::MatchExactly).value(0);
+        QVERIFY(westItem);
+        const auto row=list->visualItemRect(westItem).center();
+        QTest::mouseClick(list->viewport(),Qt::LeftButton,Qt::NoModifier,row);
+        QCOMPARE(list->currentItem(),westItem);
+        QVERIFY(details->text().contains(west) && details->text().contains(QStringLiteral("1:12000")));
+        QVERIFY(locate->isEnabled());
+        QVERIFY(map->nativeView()==full);
+        QTest::mouseDClick(list->viewport(),Qt::LeftButton,Qt::NoModifier,row);
+        QTest::keyClick(list,Qt::Key_Return);
+        QVERIFY(map->nativeView()==full);
+
+        QTest::mouseClick(locate,Qt::LeftButton);
+        QVERIFY(!catalog->isVisible());
+        const auto located=map->nativeView();
+        QVERIFY(located.worldPixels>full.worldPixels);
+        QVERIFY(std::abs((located.centerX-.5)*360+76.6)<.05);
+
+        QTest::mouseClick(openCatalog,Qt::LeftButton);
+        const auto adjacent=list->findItems(east,Qt::MatchExactly).value(0);
+        QVERIFY(adjacent);
+        QTest::mouseClick(list->viewport(),Qt::LeftButton,Qt::NoModifier,list->visualItemRect(adjacent).center());
+        QVERIFY(details->text().contains(east));
+        QVERIFY(map->nativeView()==located);
+
+        // 同目录重载应恢复属性选择与主动定位，二者可以来自不同的图幅。
+        window.openDirectory(directory);
+        QTRY_VERIFY_WITH_TIMEOUT(details->text().contains(east) && locate->isEnabled(),30000);
+        QCOMPARE(list->currentItem()->text(0),east);
+        QVERIFY(map->nativeView()==located);
+        QTest::mouseClick(overview,Qt::LeftButton);
+        QVERIFY(!locate->isEnabled());
+        QVERIFY(map->nativeView()==full);
+    }
+
     // 用截图中的沿岸单元验证启动菜单，并在同一相机比较全量文字与避让后的实际画面。
     void coastalOverviewDefaults()
     {

@@ -401,15 +401,17 @@ private slots:
         auto* list = window.findChild<QTreeWidget*>();
         auto* toggle = window.findChild<QAction*>("dayChartAction");
         auto* status = window.findChild<QLabel*>("dayChartStatus");
-        QVERIFY(list && map && toggle && status);
+        auto* locate = window.findChild<QPushButton*>("locateCellButton");
+        QVERIFY(list && map && toggle && status && locate);
         QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 2, 15000);
-        // 按名字命中真实行，使用与用户单击列表相同的路径。
-        const auto choose = [&window,list](const QString& id) {
+        // 按名字选中真实行，通过定位按钮切换绘制目标。
+        const auto choose = [&window,list,locate](const QString& id) {
             openCatalogDrawer(window,*list);
             const auto found = list->findItems(id, Qt::MatchExactly);
             QCOMPARE(found.size(), 1);
             QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier,
                               list->visualItemRect(found.front()).center());
+            QTest::mouseClick(locate,Qt::LeftButton);
         };
         choose(west);
         choose(pacific);

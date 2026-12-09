@@ -426,21 +426,32 @@ void MapView::setView(const GeoPoint& center, double scaleDenominator)
     emit viewportChanged();
 }
 
+// 单独更新绘制边界所用的选中状态。
+void MapView::setSelectedCell(int index)
+{
+    if (!quilt_ || index<0 || static_cast<std::size_t>(index)>=quilt_->paths().size())
+        index=-1;
+    if (selected_==index) return;
+    selected_=index;
+    scheduleFrame();
+}
+
+// 调整相机以容纳图幅，后续调整窗口时按同一图幅适配。
 void MapView::focusCell(int index, bool keepManualView)
 {
     if (index < 0) {
-        selected_ = -1;
-        scheduleFrame();
+        setSelectedCell(-1);
         return;
     }
     if (!quilt_ || static_cast<std::size_t>(index) >= quilt_->paths().size())
         return;
-    selected_ = index;
     fitIndex_ = index;
     if (keepManualView && !autoFit_)
-        scheduleFrame();
-    else
+        setSelectedCell(index);
+    else {
+        selected_=index;
         fitBounds(quilt_->paths()[index].boundingRect());
+    }
 }
 
 void MapView::fitAll()
@@ -851,8 +862,7 @@ void MapView::moveCamera(QPointF center, double pixelsPerDegree)
 // 点选图幅与要素共用同一屏幕位置。
 void MapView::pickAt(const QPointF& screen)
 {
-    selected_=pickCell(screen);
-    scheduleFrame();
+    setSelectedCell(pickCell(screen));
     emit cellPicked(selected_);
     emit mapClicked(screen);
 }

@@ -189,7 +189,7 @@ bool MainWindow::replayReferenceScene(const QString& id, bool locateSample)
     }
     delete overlayScene_.data();
     showPanel(nullptr);
-    selectCell(index, false);
+    selectCell(index);
     // 恢复详图时由最后的相机定位统一请求一帧，避免短暂提交旧相机的请求。
     const QSignalBlocker blockLayer(dayAction_);
     dayAction_->setChecked(true);

@@ -63,6 +63,8 @@ public:
     std::vector<std::pair<int, std::optional<double>>> frameSafetyContours() const;
     // 以控件逻辑像素查询实际画面；同处多要素按图上从上到下的顺序返回。
     std::vector<FeatureHit> featuresAt(const QPointF& screen) const;
+    // 更新图幅的选中状态，保留中心和缩放。传入负数清除选择。
+    void setSelectedCell(int index);
     // 定位并高亮所选单元；刷新时可原位恢复高亮，传入负数只清除选择。
     void focusCell(int index, bool keepManualView = false);
     // 调整中心和缩放以展示目录的整体范围。

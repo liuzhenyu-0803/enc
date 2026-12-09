@@ -56,7 +56,8 @@ private:
     static CatalogSources readCatalogSources(const QString& path,const std::atomic_bool& cancelled);
     void showCatalog(std::shared_ptr<enc::Catalog> catalog, std::shared_ptr<const enc::qt::ChartQuilt> quilt,
                      std::shared_ptr<enc::gl::ChartQuiltLayer> native, bool keepManualView);
-    void selectCell(int index, bool locate, bool keepManualView = false);
+    void selectCell(int index);
+    void locateSelectedCell();
     // 平移、缩放和目录变化时只保留最新视口的请求。
     void requestViewport();
     void startViewport();
@@ -99,6 +100,7 @@ private:
     QWidget* inspectionPanel_;
     QWidget* emptyChartPanel_;
     QPushButton* catalogButton_;
+    QPushButton* locateCellButton_;
     QPushButton* settingsButton_;
     QLabel* catalogTitle_;
     QLabel* emptyChartMessage_;
@@ -111,6 +113,7 @@ private:
     bool pendingSceneFromMenu_ = false;
     QPointer<OverlayScene> overlayScene_;
     QString selectedCellId_;
+    QString locatedCellId_;
     std::shared_ptr<enc::Catalog> catalog_;
     std::shared_ptr<const enc::qt::ChartQuilt> quilt_;
     std::shared_ptr<enc::gl::ChartQuiltLayer> nativeQuilt_;

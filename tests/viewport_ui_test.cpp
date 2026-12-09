@@ -92,11 +92,12 @@ private slots:
         const auto row = list->findItems(west, Qt::MatchExactly).value(0);
         QVERIFY(row);
         auto* catalogButton=window.findChild<QPushButton*>("catalogButton");
-        QVERIFY(catalogButton);
+        auto* locate=window.findChild<QPushButton*>("locateCellButton");
+        QVERIFY(catalogButton && locate);
         QTest::mouseClick(catalogButton,Qt::LeftButton);
         QVERIFY(list->isVisible());
         QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, list->visualItemRect(row).center());
-        QTest::mouseClick(catalogButton,Qt::LeftButton);
+        QTest::mouseClick(locate,Qt::LeftButton);
         zoom(*map, 4);
         QTRY_VERIFY_WITH_TIMEOUT(only(west), 15000);
         panTo(*map, -76.575, 39.224);

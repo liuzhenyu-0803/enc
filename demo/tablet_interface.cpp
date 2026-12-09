@@ -312,7 +312,13 @@ void MainWindow::buildInterface()
     auto* choose=tabletButton(catalog,tr("打开目录"),"openDirectoryButton");
     choose->setProperty("primary",true);
     connect(choose,&QPushButton::clicked,open,&QAction::trigger);
-    catalogBody->addWidget(choose);
+    locateCellButton_=tabletButton(catalog,tr("定位到图幅"),"locateCellButton");
+    locateCellButton_->setEnabled(false);
+    connect(locateCellButton_,&QPushButton::clicked,this,&MainWindow::locateSelectedCell);
+    auto* catalogActions=new QHBoxLayout();
+    catalogActions->addWidget(choose,1);
+    catalogActions->addWidget(locateCellButton_);
+    catalogBody->addLayout(catalogActions);
     auto* errors=tabletButton(catalog,tr("查看读取问题"),"showCatalogErrorsButton");
     errors->hide();
     connect(errors,&QPushButton::clicked,errorsAction_,&QAction::trigger);
@@ -410,7 +416,8 @@ void MainWindow::buildInterface()
     connect(zoomOut,&QPushButton::clicked,map_,[this]{map_->zoomBySteps(-1);});
     connect(overview,&QPushButton::clicked,this,[this] {
         showPanel(nullptr);
-        selectCell(-1,false);
+        selectCell(-1);
+        locatedCellId_.clear();
         map_->fitAll();
     });
     auto* north=new QLabel(tr("北 ↑"),workspace_);

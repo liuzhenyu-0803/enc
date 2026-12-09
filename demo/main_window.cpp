@@ -14,6 +14,7 @@
 #include <QFutureWatcher>
 #include <QLabel>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSignalBlocker>
 #include <QStatusBar>
 #include <QStandardPaths>
@@ -61,14 +62,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     connect(dayAction_,&QAction::toggled,this,&MainWindow::requestViewport);
     connect(errorsAction_,&QAction::triggered,this,&MainWindow::showErrors);
     connect(list_,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem* item) {
-        if (item) selectCell(list_->indexOfTopLevelItem(item),false);
+        selectCell(item ? list_->indexOfTopLevelItem(item) : -1);
     });
-    const auto locate=[this](QTreeWidgetItem* item) {
-        if (item) selectCell(list_->indexOfTopLevelItem(item),true);
-    };
-    connect(list_,&QTreeWidget::itemClicked,this,locate);
-    connect(list_,&QTreeWidget::itemActivated,this,locate);
-    connect(map_,&MapView::cellPicked,this,[this](int index){selectCell(index,false);});
+    connect(map_,&MapView::cellPicked,this,&MainWindow::selectCell);
     connect(map_,&MapView::mapClicked,this,[this](QPointF screen) {
         if (!dayAction_->isChecked() || !catalog_ || catalog_->cells.empty()) return;
         pickedPosition_=screen;
@@ -132,8 +128,10 @@ void MainWindow::loadDirectory(const QString& path,const QString& scene,bool aut
 {
     const QDir requested(path);
     const bool sameDirectory = !currentDirectory_.isEmpty() && requested == QDir(currentDirectory_);
-    if (!sameDirectory)
+    if (!sameDirectory) {
         selectedCellId_.clear();
+        locatedCellId_.clear();
+    }
     currentDirectory_ = requested.absolutePath();
     const auto expected=automatic ? std::move(pendingCatalogSources_) : std::nullopt;
     readingCatalog_=true;
@@ -162,7 +160,11 @@ void MainWindow::loadDirectory(const QString& path,const QString& scene,bool aut
         catalog_.reset();
         clearDayChart();
         map_->setCatalog(nullptr,sameDirectory);
-        list_->clear();
+        {
+            const QSignalBlocker blocker(list_);
+            list_->clear();
+        }
+        locateCellButton_->setEnabled(false);
         details_->clear();
         directory_->setText(QDir::toNativeSeparators(currentDirectory_));
         directory_->setToolTip(directory_->text());
@@ -267,15 +269,24 @@ void MainWindow::showCatalog(std::shared_ptr<enc::Catalog> catalog,
     // 列表和相机恢复后再请求详图，避免为过渡视口启动一次解码。
     QSignalBlocker cameraSignals(map_);
     map_->setQuiltCatalog(quilt_, keepManualView);
+    // 同目录重载时恢复主动定位。单图目录沿用该单元的初始取景。
+    if (!locatedCellId_.isEmpty()) {
+        const auto target=list_->findItems(locatedCellId_,Qt::MatchExactly);
+        if (!target.isEmpty())
+            map_->focusCell(list_->indexOfTopLevelItem(target.front()),keepManualView);
+    } else if (catalog_->cells.size()==1)
+        map_->focusCell(0,keepManualView);
+    map_->setSelectedCell(-1);
+    locateCellButton_->setEnabled(false);
     if (!selectedCellId_.isEmpty()) {
         const auto matches = list_->findItems(selectedCellId_, Qt::MatchExactly);
         if (!matches.isEmpty()) {
-            selectCell(list_->indexOfTopLevelItem(matches.front()), true, keepManualView);
+            selectCell(list_->indexOfTopLevelItem(matches.front()));
         } else {
             details_->setText(tr("%1 本次未加载，当前未显示该单元。").arg(selectedCellId_));
         }
     } else if (catalog_->cells.size() == 1) {
-        selectCell(0, true, keepManualView);
+        selectCell(0);
     } else if (catalog_->cells.empty()) {
         details_->setText(tr("当前没有显示海图单元。"));
     }
@@ -308,24 +319,35 @@ void MainWindow::recordFirstFrame()
                       .arg(catalog_->rebuiltCells).arg(residentAfterScan_));
 }
 
-// 在同一份目录摘要上联动列表与视口，地图点击只改变选中状态。
-void MainWindow::selectCell(int index, bool locate, bool keepManualView)
+// 在目录和图面联动图幅选择与属性，相机沿用当前中心和比例尺。
+void MainWindow::selectCell(int index)
 {
     const QSignalBlocker blocker(list_);
     if (!catalog_ || index < 0 || static_cast<std::size_t>(index) >= catalog_->cells.size()) {
         selectedCellId_.clear();
         list_->setCurrentItem(nullptr);
-        map_->focusCell(-1);
+        map_->setSelectedCell(-1);
+        locateCellButton_->setEnabled(false);
         details_->setText(tr("此处没有可选的海图单元。"));
         return;
     }
     const auto& cell = catalog_->cells[static_cast<std::size_t>(index)];
     selectedCellId_ = QString::fromStdString(cell.id);
     list_->setCurrentItem(list_->topLevelItem(index));
+    map_->setSelectedCell(index);
+    locateCellButton_->setEnabled(true);
     details_->setText(tr("单元  %1\n编图比例尺  1:%2\n航海用途  %3\n版次  %4\n已应用更新号  %5")
                       .arg(selectedCellId_).arg(cell.scale).arg(usageName(cell.usage)).arg(cell.edition).arg(cell.update));
-    if (locate)
-        map_->focusCell(index, keepManualView);
+}
+
+// 明确定位后收起目录，让所选图幅在完整画布中可见。
+void MainWindow::locateSelectedCell()
+{
+    auto* item=list_->currentItem();
+    if (!item) return;
+    locatedCellId_=selectedCellId_;
+    showPanel(nullptr);
+    map_->focusCell(list_->indexOfTopLevelItem(item));
 }
 
 // 按目录中出现问题的文件展示原始读取说明。

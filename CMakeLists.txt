@@ -172,7 +172,7 @@ if(BUILD_TESTING)
     set_target_properties(native_main_window_test PROPERTIES AUTOMOC ON)
     target_link_libraries(native_main_window_test PRIVATE enc_ui Qt5::Test)
     target_compile_definitions(native_main_window_test PRIVATE ENC_QUILT_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures")
-    add_test(NAME native_main_window COMMAND native_main_window_test tabletProductShell coastalOverviewDefaults normalNavigation navigationPreview missingSymbols unavailableOpenGl -o -,txt)
+    add_test(NAME native_main_window COMMAND native_main_window_test tabletProductShell catalogSelectionAndLocate coastalOverviewDefaults normalNavigation navigationPreview missingSymbols unavailableOpenGl -o -,txt)
     list(APPEND enc_test_suites native_main_window)
 
     add_executable(native_quilt_test tests/native_quilt_test.cpp)
