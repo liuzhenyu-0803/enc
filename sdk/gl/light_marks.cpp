@@ -1,28 +1,38 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // 依据固定版 LIGHTS06 选择普通灯芒、特殊点符号、全周灯圈或扇区灯弧，再按源次序生成灯质。
 #include "light_parts.h"
+#include <enc/light_procedure.h>
 #include "frame_profile.h"
 #include "../src/senc_coordinates.h"
 #include <algorithm>
 #include <cmath>
-#include <map>
+#include <tuple>
+
 
 namespace enc::gl {
 namespace {
-// 选择上游实际编码的单色与白红、白绿双色。短程灯及扇区的黄色集合在原程序中不同。
-const char* colorName(const std::vector<int>& colors,bool sector)
+// 地理框的经度合并直接复用固定版 LLBBox::Expand，包括 ±180° 对称情形的取舍。
+#include "../../third_party/opencpn/geoprim/light_bounds.inc"
+// 与 s52plib::GetLLFromPix 使用相同的经度范围。
+double canonicalLon(double lon) {return lon>180. ? lon-360. : lon< -180. ? lon+360. : lon;}
+// GenerateStateHash 纳入航海员参数及全局显示开关。换相机和配色均可复用 CS。
+auto stateKey(const DepthDisplaySettings& d)
 {
-    const auto has=[&](int key){return std::find(colors.begin(),colors.end(),key)!=colors.end();};
-    if (colors.size()==1) {
-        if(has(3)) return "LITRD";
-        if(has(4)) return "LITGN";
-        if(has(1) || has(6) || has(sector?11:9)) return "LITYW";
-    }
-    if (colors.size()==2 && has(1)) {
-        if (has(3)) return "LITRD";
-        if (has(4)) return "LITGN";
-    }
-    return "CHMGD";
+    return std::make_tuple(d.safetyContour,d.safetyDepth,d.displayCategory,d.simplifiedPoints,
+        d.symbolizedBoundaries,d.showSoundings,d.showAtonText,d.showLightDescriptions,d.declutterText,
+        d.textGroups.empty(),d.showAnchorInfo);
+}
+// 原版 BBox 按经纬度（含日期线副本）比较，未绘过的点由 SetPointGeometry 给出一分余量。
+double latitude(double y) { return std::atan(std::sinh((.5-y)*360.*senc::radians))/senc::radians; }
+double worldY(double lat) { return .5-senc::northing(lat)/(360.*senc::radius*senc::radians); }
+
+// 未通过源图类和 SCAMIN 的灯不触发条件过程。
+const LookupRule* visibleRule(const FeatureInfo& object,int scamin,double scale,const DepthDisplaySettings& settings,
+                                const LookupRules& source,LookupTable table)
+{
+    const auto* rule=source.find(object,table);
+    if (!rule || rule->category>settings.displayCategory || (rule->category && scamin>0 && scale>scamin)) return nullptr;
+    return rule;
 }
 // 真实灯芒纹理从定位点延伸到完整 POT 边界，保留末端半个纹素的环绕采样。
 void texturedFlare(PointMark& mark,std::shared_ptr<const SymbolAtlas> image)
@@ -35,70 +45,142 @@ void texturedFlare(PointMark& mark,std::shared_ptr<const SymbolAtlas> image)
     mark.graphics.vertices.insert(mark.graphics.vertices.end(),{a,b,c,c,b,d});
     mark.graphicsAtlas=std::move(image);
 }
-// 图形优先分支照 LIGHTS06，配置中的点类型仅通过查找表选择。
-void populate(PointMark& mark,const FeatureInfo& info,int scamin,const ChartBaseView& view,
+// 只执行条件过程已经选出的 SY 或 CA，每帧按宿主物理密度生成对应图元。
+void populate(PointMark& mark,const LightGraphic& graphic,int scamin,const ChartBaseView& view,
               const HazardSymbols& symbols,double dpi,double density,double displayMm)
 {
-    const auto cat=lights::codes(info,"CATLIT"), colors=lights::codes(info,"COLOUR");
-    const auto has=[&](int code){return std::find(cat.begin(),cat.end(),code)!=cat.end();};
-    const auto symbol=[&](const char* name){symbols.appendSymbol(mark.graphics.vertices,mark.localX,mark.localY,name,dpi);};
-    if (has(8) || has(11)) {symbol("LIGHTS82");return;}
-    if (has(9)) {symbol("LIGHTS81");return;}
-    const auto first=lights::number(info,"SECTR1"),last=lights::number(info,"SECTR2");
-    const double range=lights::number(info,"VALNMR").value_or(9.);
-    const bool sectors=first && last;
-    double sweep=sectors?*last-*first:0;
-    if (sweep<0) sweep+=360.;
-    const bool partial=sectors && sweep>=1 && sweep<360;
-    const std::string_view color=colorName(colors,partial);
-    if (!sectors) {
-        // 此标签中 orientstr 的填充被注释，定向与原代码八进制 016 类别均回退问号。
-        if(has(1) || has(14)) {symbol("QUESMRK1");return;}
-        if(range<10.) {
-            const char* name=color=="LITRD"?"LIGHTS11":color=="LITGN"?"LIGHTS12":color=="LITYW"?"LIGHTS13":"LITDEF11";
-            texturedFlare(mark,lights::flare(symbols,name,density,135.));
-            return;
-        }
+    if (graphic.symbol) {
+        if (graphic.bearing != 0)
+            texturedFlare(mark,lights::flare(symbols,graphic.name,density,graphic.bearing));
+        else
+            symbols.appendSymbol(mark.graphics.vertices,mark.localX,mark.localY,graphic.name,dpi);
+        return;
     }
-    double radius=range<=0?20.:range<15?10.:range<30?15.:20.;
-    const auto vis=lights::codes(info,"LITVIS");
-    const bool faint=partial && std::any_of(vis.begin(),vis.end(),[](int n){return n==3 || n==7 || n==8;});
-    if (!partial) {
-        if (range<7) radius=3;
-        if (color=="LITRD") radius+=1;
-        if (color=="LITYW") radius+=2;
-        if (color=="CHMGD") radius+=colors.empty() || (colors.size()==1 && colors[0]==12)?3:5;
-    }
-    lights::arc(mark,symbols,view,density,displayMm,scamin,partial?std::fmod(*first+180,360.):0.,partial?sweep:360.,
-                radius,partial?25.:0.,faint?"CHBRN":color.data(),faint);
+    const double sweep = graphic.end > graphic.start ? graphic.end - graphic.start : graphic.end + 360 - graphic.start;
+    lights::arc(mark,symbols,view,density,displayMm,scamin,graphic.start,sweep,graphic.radiusMm,graphic.legsMm,
+                graphic.name.c_str(),graphic.faint);
 }
 }
 
-LightMarks::LightMarks(const DayChart& chart)
+LightMarks::LightMarks(const DayChart& chart,std::shared_ptr<LightRulesCache> cache)
+    : cache_(cache ? std::move(cache) : std::make_shared<LightRulesCache>())
 {
     const auto origin=senc::cellOrigin(chart);
     const double north=origin?senc::northing(origin->lat):0;
-    for (const auto& nav:chart.navPoints) {
+    for (std::size_t i=0; i<chart.navPoints.size(); ++i) {
+        const auto& nav=chart.navPoints[i];
         if(nav.objectIndex<0 || std::size_t(nav.objectIndex)>=chart.objects.size()) continue;
         const auto& info=chart.objects[nav.objectIndex];
         if(info.objectClass!="LIGHTS") continue;
         const auto xy=origin?senc::projectedPoint(nav.position,*origin,north):
             std::make_pair(nav.position.lon,-senc::northing(nav.position.lat)/(senc::radius*senc::radians));
         if (!std::isfinite(xy.first+xy.second)) continue;
-        auto desc=lights::description(info);
-        maxTextWidth96_=std::max(maxTextWidth96_,double(desc.size())*20.);
-        lights_.push_back({info,nav.objectIndex,nav.scaleMinimum,0,.5+xy.first/360.,.5+xy.second/360.,std::move(desc)});
+        maxProjectionOffsetY_=std::max(maxProjectionOffsetY_,std::abs(worldY(nav.position.lat)-(.5+xy.second/360.)));
+        slotByObject_.emplace(nav.objectIndex,lights_.size());
+        lights_.push_back({info,nav.objectIndex,nav.scaleMinimum,lights_.size(),nav.position,
+                           .5+xy.first/360.,.5+xy.second/360.});
     }
-    // 同一位置连续的扇区共用第一条灯质基线，下一个不同描述使用下一行；同描述不叠印。
-    std::stable_sort(lights_.begin(),lights_.end(),[](const Light& a,const Light& b){return a.info.drawOrder()<b.info.drawOrder();});
-    for (std::size_t i=1;i<lights_.size();++i) {
-        auto& current=lights_[i]; const auto& prev=lights_[i-1];
-        if (prev.x==current.x && prev.y==current.y) current.row=current.description==prev.description?-1:1;
-    }
-    std::stable_sort(lights_.begin(),lights_.end(),[](const Light& a,const Light& b){return a.y<b.y;});
+    std::stable_sort(lights_.begin(),lights_.end(),[](const Light& a,const Light& b){return a.position.lat>b.position.lat;});
 }
+// 图幅、原生拼图和 Qt 查询共用首次可见筛选。读取缓存不会改变宿主的灯状态。
+const LightRule* LightMarks::ruleForObject(int index) const
+{
+    const auto i=slotByObject_.find(index);
+    if (i==slotByObject_.end() || i->second>=cache_->rules.size()) return nullptr;
+    const auto& result=cache_->rules[i->second];
+    return result.graphic.name.empty() ? nullptr : &result;
+}
+
+// RenderCachedVectorSymbol 只提交纹理，没有写回 BBObj。只有位图和 CA 产生图形范围。
+std::optional<LightPixelBox> lightGraphicBounds(const LightGraphic& g,const RasterSymbolBox* bitmap,
+                                                double worldPixels,int scamin,double density,double displayMm)
+{
+    if (!g.symbol) {
+        const double radius=lights::arcRadius(g.radiusMm,density,displayMm,worldPixels,scamin);
+        return LightPixelBox{-radius,-radius,radius,radius};
+    }
+    if (!bitmap) return {};
+    return LightPixelBox{double(bitmap->left),double(bitmap->top),double(bitmap->left+bitmap->width),double(bitmap->top+bitmap->height)};
+}
+
+ChartTextRequest lightTextRequest(const LightRule& rule) { return {rule.text,"CHBLK",10,5,3,2,2,rule.row,23}; }
+
+void LightMarks::prepareVisible(double centerLon,double widthDegrees,double south,double north,double worldPixels,
+                                double scale,const DepthDisplaySettings& settings,const LookupRules& source,
+                                const LightMeasurement& measure) const
+{
+    auto& cache=*cache_;
+    const bool changed=cache.display && stateKey(*cache.display)!=stateKey(settings);
+    if (cache.lastWorldPixels>0 && (changed || cache.lastWorldPixels!=worldPixels)) {
+        // ResetPointBBoxes 只缩放有效框，再标为无效。ObjectRenderCheckPos 仍检查原有坐标。
+        const double ratio=cache.lastWorldPixels/worldPixels;
+        cache.latitudeReach=0;
+        const auto reset=[&](LightBounds& b) {
+            if (b.valid) {
+                b.west*=ratio; b.east*=ratio; b.south*=ratio; b.north*=ratio;
+                b.valid=false;
+            }
+            cache.latitudeReach=std::max({cache.latitudeReach,-b.south,b.north});
+        };
+        reset(cache.initial);
+        for (auto& entry:cache.drawnBounds) reset(entry.second);
+    }
+    cache.lastWorldPixels=worldPixels;
+    if (!cache.display || changed) {
+        cache.rules.assign(lights_.size(),{});
+        cache.ready=0;
+        cache.maxTextWidth96=0;
+        cache.display=settings;
+        cache.bytes.store(cache.rules.capacity()*sizeof(LightRule)+cache.drawnBounds.size()*
+                          (sizeof(std::pair<const std::size_t,LightBounds>)+3*sizeof(void*)),std::memory_order_relaxed);
+    }
+    if (!measure && cache.ready==lights_.size()) return;
+    const auto table=settings.simplifiedPoints?LookupTable::Simplified:LookupTable::Paper;
+    const auto first=std::lower_bound(lights_.begin(),lights_.end(),north+cache.latitudeReach,
+                                      [](const Light& l,double lat){return l.position.lat>lat;});
+    std::vector<const Light*> pending,visible;
+    for (auto it=first;it!=lights_.end() && it->position.lat>=south-cache.latitudeReach;++it) {
+        const auto drawn=cache.drawnBounds.find(it->slot);
+        const auto& b=drawn==cache.drawnBounds.end() ? cache.initial : drawn->second;
+        const double x=std::remainder(it->position.lon+(b.west+b.east)*.5-centerLon,360.);
+        if (it->position.lat+b.south>north || it->position.lat+b.north<south ||
+            std::abs(x)>(widthDegrees+b.east-b.west)*.5 || !visibleRule(it->info,it->scamin,scale,settings,source,table))
+            continue;
+        if (cache.rules[it->slot].graphic.name.empty()) pending.push_back(&*it);
+        if (measure) visible.push_back(&*it);
+    }
+    std::stable_sort(pending.begin(),pending.end(),[](const Light* a,const Light* b) {
+        return a->info.drawOrder()<b->info.drawOrder();
+    });
+    for (auto light:pending) {
+        auto& result=cache.rules[light->slot];
+        result=evaluateLight(light->info,light->position,*cache.sequence);
+        cache.maxTextWidth96=std::max(cache.maxTextWidth96,double(result.text.size())*20.);
+        cache.bytes.fetch_add(result.graphic.name.capacity()+result.text.capacity(),std::memory_order_relaxed);
+        ++cache.ready;
+    }
+    for (auto light:visible) {
+        const auto& rule=cache.rules[light->slot];
+        const auto boxes=measure(rule,{(light->x-.5)*360.,latitude(light->y)},light->index,light->scamin);
+        if (!boxes.graphic && !boxes.text) continue;
+        const auto inserted=cache.drawnBounds.try_emplace(light->slot,cache.initial);
+        if (inserted.second) cache.bytes.fetch_add(sizeof(std::pair<const std::size_t,LightBounds>)+3*sizeof(void*),std::memory_order_relaxed);
+        auto& b=inserted.first->second;
+        const auto lon=light->position.lon,lat=light->position.lat;
+        LightBounds absolute{lon+b.west,lat+b.south,lon+b.east,lat+b.north,b.valid};
+        const auto add=[&](const std::optional<HazardExtent>& box) {
+            if (!box) return;
+            const double west=canonicalLon(box->west),east=canonicalLon(box->east);
+            expandLightBounds(absolute,{west,box->south,east,box->north,west<=east && box->south<=box->north});
+        };
+        add(boxes.graphic); add(boxes.text);
+        b={absolute.west-lon,absolute.south-lat,absolute.east-lon,absolute.north-lat,absolute.valid};
+        cache.latitudeReach=std::max({cache.latitudeReach,-b.south,b.north});
+    }
+}
+
 std::vector<PointMark> LightMarks::layout(const ChartBaseView& view,const DepthDisplaySettings& settings,
-                                         double dpi,const HazardSymbols& symbols) const
+                                         double dpi,const HazardSymbols& symbols,const ChartTextRasterizer& text) const
 {
     profile::Timer lightTimer(profile::Lights);
     if(!(dpi>0 && view.width>0 && view.height>0 && view.worldPixels>=1 && view.scaleDenominator>0) ||
@@ -106,16 +188,51 @@ std::vector<PointMark> LightMarks::layout(const ChartBaseView& view,const DepthD
         throw std::invalid_argument("Invalid light camera");
     const double density=settings.displayPixelsPerMm>0?settings.displayPixelsPerMm:dpi/25.4;
     const double displayMm=settings.displayWidthMm>0?settings.displayWidthMm:view.width/density;
-    // 密度较大时，原版灯芒缓冲的远边可以明显超出灯芒笔画。
-    const double reach=std::max({512.*std::pow(density/10.,2),32.*density,maxTextWidth96_*dpi/96.});
-    const double rx=(view.width*.5+reach)/view.worldPixels,ry=(view.height*.5+reach)/view.worldPixels;
-    const auto table=settings.simplifiedPoints?LookupTable::Simplified:LookupTable::Paper;
+    const double verticalSpan=view.height*.5/view.worldPixels;
     const auto& groups=settings.navigationTextGroups("LIGHTS");
+    const bool descriptions=groups.count(-1) || groups.count(23);
+    const auto measure=[&](const LightRule& rule,GeoPoint point,int,int scamin)->LightDrawnBounds {
+        std::optional<RasterSymbolBox> raster;
+        if (rule.graphic.symbol && rule.graphic.bearing==0) {
+            if (const auto* bitmap=symbols.selectedRaster(rule.graphic.name))
+                raster=rasterSymbolBox(bitmap->source.width,bitmap->source.height,bitmap->pivotX,bitmap->pivotY,dpi/96.);
+        }
+        const auto graphic=lightGraphicBounds(rule.graphic,raster ? &*raster : nullptr,view.worldPixels,scamin,density,displayMm);
+        std::optional<LightPixelBox> label;
+        if (text && descriptions && rule.row>=0 && !rule.text.empty()) {
+            if (auto g=text(lightTextRequest(rule),symbols.scheme(),dpi))
+                label=LightPixelBox{g->left,g->top,g->left+(g->collisionWidth>0?g->collisionWidth:g->image.width),
+                                   g->top+(g->collisionHeight>0?g->collisionHeight:g->image.height)};
+        }
+        if (!graphic && !label) return {};
+        // GetDoublePointPixSingle 的半个窗口是整数除法，逆投影 GetLLFromPix 使用浮点半宽。
+        const double x=std::remainder(.5+point.lon/360.-view.centerX,1.)*view.worldPixels+std::trunc(view.width*.5);
+        const double y=(worldY(point.lat)-view.centerY)*view.worldPixels+std::trunc(view.height*.5);
+        // GetPixPointSingleNoRotate 的像素形参为 int，含负数时也向零截断。
+        const auto lon=[&](double px){return ((std::trunc(x+px)-view.width*.5)/view.worldPixels+view.centerX-.5)*360.;};
+        const auto lat=[&](double py){return latitude((std::trunc(y+py)-view.height*.5)/view.worldPixels+view.centerY);};
+        const auto bounds=[&](const std::optional<LightPixelBox>& box)->std::optional<HazardExtent>{
+            if (!box) return {};
+            return HazardExtent{lon(box->left),lat(box->bottom),lon(box->right),lat(box->top)};
+        };
+        return {bounds(graphic),bounds(label)};
+    };
+    prepareVisible((view.centerX-.5)*360.,view.width*360./view.worldPixels,latitude(view.centerY+verticalSpan),
+                   latitude(view.centerY-verticalSpan),view.worldPixels,view.scaleDenominator,settings,symbols.rules(),measure);
+    const auto& cache=*cache_;
+    const auto table=settings.simplifiedPoints?LookupTable::Simplified:LookupTable::Paper;
+    const auto lower=[&](double lat) {
+        return std::lower_bound(lights_.begin(),lights_.end(),lat,[](const Light& light,double limit){return light.position.lat>limit;});
+    };
+    const double reach=std::max({512.*std::pow(density/10.,2),32.*density,cache.maxTextWidth96*dpi/96.});
+    const double rx=(view.width*.5+reach)/view.worldPixels,ry=(view.height*.5+reach)/view.worldPixels;
     std::vector<PointMark> out;
-    auto it=std::lower_bound(lights_.begin(),lights_.end(),view.centerY-ry,[](const Light& light,double y){return light.y<y;});
-    for(;it!=lights_.end() && it->y<=view.centerY+ry;++it) {
-        const auto* rule=symbols.rules().find(it->info,table);
-        if(!rule || rule->category>settings.displayCategory || (rule->category && it->scamin>0 && view.scaleDenominator>it->scamin)) continue;
+    const double top=latitude(view.centerY-ry-maxProjectionOffsetY_),bottom=latitude(view.centerY+ry+maxProjectionOffsetY_);
+    for(auto it=lower(top);it!=lights_.end() && it->position.lat>=bottom;++it) {
+        const auto& condition=cache.rules[it->slot];
+        if (condition.graphic.name.empty()) continue;
+        const auto* rule=visibleRule(it->info,it->scamin,view.scaleDenominator,settings,symbols.rules(),table);
+        if (!rule) continue;
         const double nx=std::remainder(it->x-view.centerX,1.),dy=it->y-view.centerY;
         for(double copy=std::ceil(-rx-nx);copy<=std::floor(rx-nx);++copy) {
             PointMark mark;
@@ -123,9 +240,9 @@ std::vector<PointMark> LightMarks::layout(const ChartBaseView& view,const DepthD
             auto& obj=mark.graphics;
             obj.objectIndex=it->index;obj.order=it->info.drawOrder();obj.priority=rule->priority;
             obj.screenX=view.width*.5+(nx+copy)*view.worldPixels;obj.screenY=view.height*.5+dy*view.worldPixels;
-            populate(mark,it->info,it->scamin,view,symbols,dpi,density,displayMm);
-            if (it->row>=0 && !it->description.empty() && (groups.count(-1) || groups.count(23)))
-                mark.labels.push_back({it->description,"CHBLK",10,5,3,2,2,it->row,23});
+            populate(mark,condition.graphic,it->scamin,view,symbols,dpi,density,displayMm);
+            if (condition.row>=0 && !condition.text.empty() && (groups.count(-1) || groups.count(23)))
+                mark.labels.push_back(lightTextRequest(condition));
             if (!obj.vertices.empty() || !mark.labels.empty()) out.push_back(std::move(mark));
         }
     }

@@ -1,0 +1,13 @@
+sequence	record	instructions
+pan	A	;SY(LIGHTS11,135);TX(' R',3,2,3,'15110',2,0,CHBLK,23)
+pan	C	;SY(LIGHTS11,135)
+pan	B	;SY(LIGHTS12,135);TX(' G',3,2,3,'15110',2,0,CHBLK,23)
+wide	A	;SY(LIGHTS11,135);TX(' R',3,2,3,'15110',2,0,CHBLK,23)
+wide	B	;SY(LIGHTS12,135);TX(' G',3,2,3,'15110',2,0,CHBLK,23)
+wide	C	;SY(LIGHTS11,135);TX(' R',3,2,3,'15110',2,0,CHBLK,23)
+shared	A	;SY(LIGHTS11,135);TX(' R',3,2,3,'15110',2,0,CHBLK,23)
+shared	C	;SY(LIGHTS11,135)
+redisplay	A	;SY(LIGHTS11,135);TX(' R',3,2,3,'15110',2,0,CHBLK,23)
+redisplay	C	;SY(LIGHTS11,135)
+redisplay	A	;SY(LIGHTS11,135)
+redisplay	C	;SY(LIGHTS11,135)

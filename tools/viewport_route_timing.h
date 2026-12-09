@@ -90,8 +90,8 @@ public:
     {
         QJsonArray records;
         if (!profileStops_) return records;
-        const char* const names[] = {"water","unsurveyed","land","coast","dashed_coast","radar_coast",
-            "low_accuracy_coast","contour","dashed_contour","sounding","navigation","hazard","lookup","seabed_boundary"};
+        const char* const names[] = {"water","land","coast","dashed_coast","radar_coast",
+            "low_accuracy_coast","contour","dashed_contour","sounding","navigation","hazard","lookup"};
         static_assert(std::size(names) == std::tuple_size<decltype(sample_.styles)>::value);
         for (const auto& entry : samples_) {
             const auto& sample = entry.data;

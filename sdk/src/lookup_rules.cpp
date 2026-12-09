@@ -3,29 +3,48 @@
 #include "portrayal_number.h"
 #include <cpl_minixml.h>
 #include <algorithm>
+#include <charconv>
+#include <cstdlib>
 #include <stdexcept>
 
 namespace enc {
 namespace {
+#include "../../third_party/opencpn/portrayal/lookup_numeric_attributes.inc"
 // 名称位置即固定版显示类别或优先级编号。
 template<std::size_t N>
 int indexOf(const char* const (&names)[N],std::string_view value) {
     const auto found=std::find(std::begin(names),std::end(names),value);
     return found==std::end(names) ? -1 : int(found-std::begin(names));
 }
-bool match(const FeatureInfo& feature,const std::pair<std::string,std::string>& predicate) {
-    const auto& expected=predicate.second;
-    if (!expected.empty() && expected.front()=='?') return false;
-    const auto actual=feature.attribute(predicate.first);
-    if (!actual.data()) return false;
-    if (expected.empty() || expected.front()==' ') return true;
-    if (predicate.first=="BURDEP") {
-        const auto value=portrayalNumber(actual);
-        const auto reference=portrayalNumber<float>(expected);
-        return value && reference && *value==*reference;
-    }
-    return actual==expected;
 }
+
+// BuildLookup 把六字节属性名补成空格通配符。问号在 FindBestLUP 中不会增加匹配数。
+LookupRules::Predicate::Predicate(std::string key,std::string value)
+    : attribute(std::move(key)),expected(std::move(value)),kind(Kind::Text)
+{
+    if (expected.empty() || expected.front()==' ') kind=Kind::Exists;
+    else if (expected.front()=='?') kind=Kind::Undefined;
+    else if (std::binary_search(std::begin(integerAttributes),std::end(integerAttributes),attribute)) kind=Kind::Integer;
+    else if (std::binary_search(std::begin(realAttributes),std::end(realAttributes),attribute)) kind=Kind::Real;
+}
+
+// FindBestLUP 按 SENC 类型比较。COLOUR 等列表按原始字节，单值枚举和实数按数值。
+bool LookupRules::Predicate::matches(const FeatureInfo& feature) const {
+    const auto actual=feature.attribute(attribute);
+    if (actual.empty() || kind==Kind::Undefined) return false;
+    if (kind==Kind::Exists) return true;
+    if (kind==Kind::Text) return actual==expected;
+    if (kind==Kind::Real) {
+        const auto objValue=portrayalNumber(actual);
+        const auto lookupValue=portrayalNumber<float>(expected);
+        return objValue && lookupValue && *objValue==*lookupValue;
+    }
+    if (actual==expected) return true;
+    int number=0;
+    const auto first=actual.data()+(actual.front()=='+');
+    const auto end=actual.data()+actual.size();
+    const auto result=std::from_chars(first,end,number);
+    return result.ec==std::errc{} && result.ptr==end && number==std::atoi(expected.c_str());
 }
 
 LookupRules::LookupRules(const std::filesystem::path& path) {
@@ -87,7 +106,7 @@ const LookupRule* LookupRules::find(const FeatureInfo& feature,LookupTable table
     for (const auto& row:group->second) {
         if (row.predicates.empty()) {
             if (!def) def=&records_[row.index];
-        } else if (std::all_of(row.predicates.begin(),row.predicates.end(),[&](const auto& p){return match(feature,p);}))
+        } else if (std::all_of(row.predicates.begin(),row.predicates.end(),[&](const auto& p){return p.matches(feature);}))
             return &records_[row.index];
     }
     return def ? def : &records_[group->second.front().index];

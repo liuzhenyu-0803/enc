@@ -40,10 +40,13 @@ class Device final : public QObject {
             uniform highp mat4 view;
             uniform highp mat4 model;
             uniform bool useMeters;
+            uniform bool sounding;
             varying highp vec2 origin;
 
             void main() {
-                if (useMeters)
+                if (sounding)
+                    gl_Position = vec4(vertex.xy, 0., 1.);
+                else if (useMeters)
                     gl_Position = view * model * vec4(vertex.xy, 0., 1.);
                 else
                     gl_Position = vec4(vertex.xy * scale + vec2(-1., 1.), 0., 1.);
@@ -57,10 +60,13 @@ class Device final : public QObject {
             uniform highp vec2 offset;
             uniform highp float height;
             uniform sampler2D tile;
+            uniform bool sounding;
             varying highp vec2 origin;
 
             void main() {
-                if (tileSize.x > 0.) {
+                if (sounding) {
+                    gl_FragColor = vec4(color.rgb, color.a * texture2D(tile, origin).a);
+                } else if (tileSize.x > 0.) {
                     highp vec2 p = vec2(gl_FragCoord.x, height - gl_FragCoord.y);
                     lowp vec4 sampleColor = texture2D(tile, (p - offset) / tileSize);
                     gl_FragColor = vec4(sampleColor.rgb, sampleColor.a * color.a);
@@ -159,6 +165,7 @@ template <class Draw> bool paintNative(QPainter& p, Draw draw)
         d->program.setUniformValue("scale", QVector2D(2.f / view[2], -2.f / view[3]));
         d->program.setUniformValue("height", float(view[1] + view[3]));
         d->program.setUniformValue("useMeters", false);
+        d->program.setUniformValue("sounding", false);
         ok = draw(*d, f, view);
         d->program.disableAttributeArray(0);
         if (d->vao.isCreated())
@@ -249,6 +256,65 @@ bool drawChartGlLines(QPainter& p, const QPainterPath& path, QColor color, doubl
     });
 }
 
+// 两类纹理分别以自己的 QImage 缓存，测深取线性采样，面图案取最近邻。
+static bool bindChartTexture(Device& d, QOpenGLExtraFunctions& f, const QImage& tile, GLint filter)
+{
+    d.retired->collect(f);
+    auto* texture = d.textures.object(tile.cacheKey());
+    if (!texture) {
+        texture = new Texture;
+        texture->group = QOpenGLContext::currentContext()->shareGroup();
+        texture->retired = d.retired;
+        f.glGenTextures(1, &texture->name);
+        if (!texture->name) {
+            delete texture;
+            return false;
+        }
+        f.glBindTexture(GL_TEXTURE_2D, texture->name);
+        f.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        f.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        f.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+        f.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+        uploadTightRgba(f, d.pixelBuffer, d.rowLength, tile);
+        if (!d.textures.insert(tile.cacheKey(), texture, std::max(1, int(tile.sizeInBytes() / 1024))))
+            return false;
+    }
+    f.glBindTexture(GL_TEXTURE_2D, texture->name);
+    return true;
+}
+
+// 按原版 RenderMPSArray 的矩阵运算次序量化顶点，以原字色 / 256 乘设备字形的透明度。
+bool drawChartGlDigits(QPainter& painter, QPointF anchor, const QImage& atlas,
+                       const QVector<GlDigit>& digits, QColor color)
+{
+    const auto xf=painter.deviceTransform();
+    if (xf.type()>QTransform::TxScale || xf.m11()<=0 || xf.m22()<=0) return false;
+    const auto physical=xf.map(anchor);
+    return paintNative(painter,[&](Device& d,QOpenGLExtraFunctions& f,const GLint* view) {
+        if (!bindChartTexture(d,f,atlas,GL_LINEAR)) return false;
+        d.program.setUniformValue("sounding",true);
+        d.program.setUniformValue("tile",0);
+        d.program.setUniformValue("color",QVector4D(color.red()/256.f,color.green()/256.f,color.blue()/256.f,painter.opacity()));
+        QVector<Vertex> vertices;
+        vertices.reserve(digits.size()*6);
+        const float sx=2.f/view[2],sy=-2.f/view[3];
+        for (const auto& digit : digits) {
+            const auto& src=digit.source;
+            const float x=std::fma(sx,float(physical.x())+digit.offset.x(),sx*float(-view[2]*.5));
+            const float y=std::fma(sy,float(physical.y())+digit.offset.y(),sy*float(-view[3]*.5));
+            const auto corner=[&](int u,int v) -> Vertex {
+                return {std::fma(sx,float(u),x),std::fma(sy,float(v),y),
+                        float(src.x()+u)/atlas.width(),float(src.y()+v)/atlas.height()};
+            };
+            const auto tl=corner(0,0),tr=corner(src.width(),0),bl=corner(0,src.height()),br=corner(src.width(),src.height());
+            vertices << tl << tr << bl << bl << tr << br;
+        }
+        d.buffer.allocate(vertices.constData(),vertices.size()*int(sizeof(Vertex)));
+        f.glDrawArrays(GL_TRIANGLES,0,vertices.size());
+        return true;
+    });
+}
+
 bool drawChartGlPattern(QPainter& p, const QImage& tile, QRectF bounds, QPointF origin)
 {
     const auto xf = p.deviceTransform();
@@ -257,27 +323,7 @@ bool drawChartGlPattern(QPainter& p, const QImage& tile, QRectF bounds, QPointF 
     p.save();
     bounds = xf.mapRect(bounds);
     const bool ok = paintNative(p, [&](Device& d, QOpenGLExtraFunctions& f, const GLint* v) {
-        d.retired->collect(f);
-        auto* texture = d.textures.object(tile.cacheKey());
-        if (!texture) {
-            texture = new Texture;
-            texture->group = QOpenGLContext::currentContext()->shareGroup();
-            texture->retired = d.retired;
-            f.glGenTextures(1, &texture->name);
-            if (!texture->name) {
-                delete texture;
-                return false;
-            }
-            f.glBindTexture(GL_TEXTURE_2D, texture->name);
-            f.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-            f.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-            f.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            f.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            uploadTightRgba(f, d.pixelBuffer, d.rowLength, tile);
-            if (!d.textures.insert(tile.cacheKey(), texture, std::max(1, int(tile.sizeInBytes() / 1024))))
-                return false;
-        }
-        f.glBindTexture(GL_TEXTURE_2D, texture->name);
+        if (!bindChartTexture(d,f,tile,GL_NEAREST)) return false;
         d.program.setUniformValue("tile", 0);
         d.program.setUniformValue("tileSize", QVector2D(tile.width(), tile.height()));
         d.program.setUniformValue("offset", QVector2D(v[0] + origin.x(), origin.y()));

@@ -31,15 +31,14 @@ struct NavSymbol {
     QRectF bounds;
     int priority = 0;
     QString label;
-    bool flareAt45 = false;
+    QString lightSymbolCommand; // 由通用 SY 执行器选择实际发布的位图或矢量版本。
     QString flareName;
     double flareBearing = 0;
     QString lightDescriptionCommand; // 固定版 LIGHTS06 生成的第 23 组 TX 指令。
 };
 
 // 从航标属性选取简化图形，多盏同位灯按序号错开文字。
-NavSymbol compileNavSymbol(const FeatureInfo& feature, int colocatedLightIndex = 0, bool colocatedLights = false,
-                           bool extendedArc = false);
+NavSymbol compileNavSymbol(const FeatureInfo& feature, int colocatedLightIndex = 0);
 // 在屏幕逻辑坐标中保持图形的物理大小，继承调用者的裁剪和变换。
 void drawNavSymbol(QPainter& painter, const NavSymbol& symbol, QPointF screenAnchor, double dpi,
                    ColorScheme scheme = ColorScheme::Day, const std::set<int>* groups = nullptr,

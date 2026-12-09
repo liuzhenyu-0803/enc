@@ -72,7 +72,7 @@ void HazardEdges::append(ChartBaseMesh& mesh,const ChartBase& base,const ChartBa
     for (const auto& edge:boundaries_) {
         const auto style=hazardStyle(edge.rules,display);
         if ((display.displayCategory<2 && !style.displayBase) ||
-            (!style.ignoreScaleMinimum && edge.scamin>0 && v.scaleDenominator>edge.scamin)) continue;
+            style.aboveScaleMinimum(v.scaleDenominator,edge.scamin)) continue;
         if (!style.showBoundary) continue;
         if (style.fill) appendChartArea(mesh,base,v,edge.areas,edge.object,style.priority,
             palette[std::size_t(*style.fill)],1,{},origin_,edge.centerY);

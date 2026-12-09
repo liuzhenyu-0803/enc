@@ -159,7 +159,7 @@ struct ChartLayer::Impl {
     void publishBytes() {
         const auto outline=quiltCoverage ? sizeof(StrokeCoverage)+quiltCoverage->estimatedCpuBytes() : 0;
         const auto mask=quiltMask ? sizeof(SymbolAtlas)+memory::storage(quiltMask->rgba) : 0;
-        publishedBytes.store(fixedBytes+strokeBytes+(connectors.size()+blockedCoverage.size())*(sizeof(void*)*4+sizeof(std::pair<int,bool>))+geometry.cachedStrokeBytes()+graphics.cpuBytes()+text.cpuBytes()+outline+mask,
+        publishedBytes.store(fixedBytes+lights.cachedBytes()+strokeBytes+(connectors.size()+blockedCoverage.size())*(sizeof(void*)*4+sizeof(std::pair<int,bool>))+geometry.cachedStrokeBytes()+graphics.cpuBytes()+text.cpuBytes()+outline+mask,
                              std::memory_order_relaxed);
     }
     void clearFrame() {
@@ -168,8 +168,8 @@ struct ChartLayer::Impl {
         symbols.reset(); label.reset(); view.reset();
         publishBytes();
     }
-    Impl(const Cell& cell,const DayChart& chart)
-        :base(cell,chart),coverage(cell),baseStrokes(chart),origin(senc::cellOrigin(chart)),lights(chart),hazards(chart),edges(chart),geometry(chart),points(chart),edgeUses(chart.sencEdgeUses) {
+    Impl(const Cell& cell,const DayChart& chart,std::shared_ptr<LightRulesCache> lightCache)
+        :base(cell,chart),coverage(cell),baseStrokes(chart),origin(senc::cellOrigin(chart)),lights(chart,std::move(lightCache)),hazards(chart),edges(chart),geometry(chart),points(chart),edgeUses(chart.sencEdgeUses) {
         hasSoundings=!chart.soundings.empty();
         hasWrecks=!chart.wrecks.empty();
         fixedBytes=sizeof(ChartLayer)+sizeof(Impl)+base.estimatedCpuBytes()+coverage.estimatedCpuBytes()+
@@ -248,7 +248,7 @@ struct ChartLayer::Impl {
             }
         };
         for (const auto& p:points.layout(camera,settings,physicalDpi,*resources,font.get())) appendPoint(p);
-        for (const auto& p:lights.layout(camera,settings,physicalDpi,*resources)) appendPoint(p);
+        for (const auto& p:lights.layout(camera,settings,physicalDpi,*resources,rasterize)) appendPoint(p);
         const auto rank=[&](const ChartDrawRange& r) {
             return std::make_tuple(r.fill ? 0 : 4-r.primitive,r.priority,order(r.objectIndex));
         };
@@ -293,7 +293,9 @@ struct ChartLayer::Impl {
     }
 };
 
-ChartLayer::ChartLayer(const Cell& cell,const DayChart& chart):impl_(std::make_unique<Impl>(cell,chart)) {}
+ChartLayer::ChartLayer(const Cell& cell,const DayChart& chart):ChartLayer(cell,chart,{}) {}
+ChartLayer::ChartLayer(const Cell& cell,const DayChart& chart,std::shared_ptr<LightRulesCache> lights)
+    :impl_(std::make_unique<Impl>(cell,chart,std::move(lights))) {}
 ChartLayer::~ChartLayer()=default;
 std::size_t ChartLayer::estimatedCpuBytes() const {
     return impl_->publishedBytes.load(std::memory_order_relaxed);

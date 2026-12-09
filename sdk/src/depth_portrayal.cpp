@@ -1,5 +1,7 @@
 // 水深区和等深线的选择与具体绘制设备无关。
 #include <enc/depth_portrayal.h>
+#include "s52_source.h"
+#include "portrayal_number.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -16,35 +18,41 @@ DepthAreaRules prepareDepthArea(const DayFeature& feature)
 // 四色模式默认的浅、深分界是 2、30 米，安全等深线改变时保持阈值有序。
 DepthAreaStyle depthAreaStyle(double lower, double upper, double safetyContour)
 {
-    const auto above = [=](double threshold) { return lower >= threshold && upper > threshold; };
-    if (above(std::max(30.0, safetyContour))) return {ChartColor::DEPDW, "AC(DEPDW)"};
-    if (above(safetyContour)) return {ChartColor::DEPMD, "AC(DEPMD)"};
-    if (above(std::min(2.0, safetyContour))) return {ChartColor::DEPMS, "AC(DEPMS)"};
-    if (above(0.0)) return {ChartColor::DEPVS, "AC(DEPVS)"};
-    return {ChartColor::DEPIT, "AC(DEPIT)"};
+    const auto cmd=s52::depthArea(lower,upper,safetyContour,false);
+    if (cmd=="AC(DEPDW)") return {ChartColor::DEPDW,"AC(DEPDW)"};
+    if (cmd=="AC(DEPMD)") return {ChartColor::DEPMD,"AC(DEPMD)"};
+    if (cmd=="AC(DEPMS)") return {ChartColor::DEPMS,"AC(DEPMS)"};
+    if (cmd=="AC(DEPVS)") return {ChartColor::DEPVS,"AC(DEPVS)"};
+    return {ChartColor::DEPIT,"AC(DEPIT)"};
+}
+
+// 疏浚区与普通水深区都从原始属性运行 DEPARE01，保留缺少 DRVAL1 时的专用填色。
+std::string depthAreaCommands(const FeatureInfo& feature,double safetyContour)
+{
+    return s52::depthArea(portrayalNumber(feature.attribute("DRVAL1")),portrayalNumber(feature.attribute("DRVAL2")),
+                          safetyContour,feature.objectClass=="DRGARE");
 }
 
 DepthContourRules prepareDepthContour(const DayFeature& feature)
 {
-    const bool areaLine = !feature.contourDepth && (feature.depthMin || feature.depthMax);
+    const bool areaLine = feature.depthAreaLine || (!feature.contourDepth && (feature.depthMin || feature.depthMax));
     const double lower = feature.contourDepth.value_or(feature.depthMin.value_or(
-        std::numeric_limits<double>::quiet_NaN()));
+        areaLine ? 0. : std::numeric_limits<double>::quiet_NaN()));
     return {lower, feature.depthMax.value_or(lower), areaLine,
-            feature.positionQuality >= 2 && feature.positionQuality <= 9};
+            feature.positionQuality >= 2 && feature.positionQuality <= 9,feature.positionQuality};
 }
 
 std::optional<double> selectSafetyContour(const std::vector<double>& sortedLevels, double requested)
 {
     if (!std::isfinite(requested)) return std::nullopt;
     const auto it = std::lower_bound(sortedLevels.begin(), sortedLevels.end(), requested);
-    return it == sortedLevels.end() ? std::nullopt : std::optional<double>{*it};
+    return it == sortedLevels.end() || (*it > 30. && *it != requested) ? std::nullopt : std::optional<double>{*it};
 }
 
 DepthContourStyle depthContourStyle(const DepthContourRules& rules, double requested, std::optional<double> selected)
 {
-    const bool safety = (selected && rules.lower == *selected) ||
-                        (rules.areaLine && rules.lower <= requested && rules.upper >= requested);
-    return {safety, rules.lowAccuracy};
+    const auto result=s52::depthContour(rules,requested,selected);
+    return {result.displayBase,result.text.find("DASH")!=std::string::npos,!result.text.empty(),rules.areaLine};
 }
 
 bool showSeabedSafetyEdge(double shallowLimit, double deepLimit, std::optional<double> sharedContour,

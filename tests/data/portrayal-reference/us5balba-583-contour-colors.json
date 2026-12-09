@@ -1,0 +1,106 @@
+{
+  "feature": {
+    "cell": "US5BALBA",
+    "edition": 6,
+    "update": 3,
+    "class": "DEPCNT",
+    "RCID": 583,
+    "VALDCO": 15.2,
+    "edgeRCID": 863,
+    "segmentMidpoint": [
+      -76.5761014,
+      39.2215621
+    ]
+  },
+  "capture": "tools/capture_opencpn_reference.py",
+  "cameraRequest": {
+    "lon": -76.57658815,
+    "lat": 39.2217657,
+    "ppm": 1.25
+  },
+  "pixelWindow": {
+    "x": 1123,
+    "y": 632,
+    "width": 13,
+    "height": 13
+  },
+  "captures": [
+    {
+      "safetyContour": 10,
+      "independentLaunches": 2,
+      "fullFrameSha256Rgb": "eb4deee908fcff2aedeb1bda88eaaaf2619f2bf15ad9b738ab896605e69424b7",
+      "sampleSha256Rgb": "4ce935d678eb1ee4f76c7ea285e40eafe3f494b1472c27ddfde8a9a58bbfcf4e",
+      "sampleHistogram": [
+        {
+          "rgb": [
+            151,
+            196,
+            241
+          ],
+          "pixels": 78
+        },
+        {
+          "rgb": [
+            185,
+            212,
+            224
+          ],
+          "pixels": 52
+        },
+        {
+          "rgb": [
+            82,
+            90,
+            92
+          ],
+          "pixels": 39
+        }
+      ]
+    },
+    {
+      "safetyContour": 5,
+      "independentLaunches": 2,
+      "fullFrameSha256Rgb": "abc9adc4da3a563c7a37a50466c617119d9c744eed947eece659755f99924647",
+      "sampleSha256Rgb": "c3a04890cdca93659f0983277d0201d6c90990ff0d54dc6e89684685e444d090",
+      "sampleHistogram": [
+        {
+          "rgb": [
+            185,
+            212,
+            224
+          ],
+          "pixels": 143
+        },
+        {
+          "rgb": [
+            125,
+            136,
+            139
+          ],
+          "pixels": 26
+        }
+      ]
+    }
+  ],
+  "source": {
+    "version": "5.14.2-0+37fcbab",
+    "captureStage": "OVERLAY_CHARTS",
+    "sha256Fixture": "b13897080b2e15dc4d2e9840546848995a64d72b76ec0a2cfd648b99d0b19ed1",
+    "sha256Application": "1a0b1aa4e6381ea5830de30cd3eecaefbc9d99d7ef928f9725d8151a615e66dd",
+    "sha256SymbolFiles": {
+      "chartsymbols.xml": "95b519c1b53e262f53a6d18ffe09aadbfd5d379e73854c98e251fb03141d046d",
+      "rastersymbols-day.png": "ee1020a8b94b312faba8c146974e49147d280e5ef3cc13f3cd688bbfd54dde0c",
+      "rastersymbols-dusk.png": "56d6191b954978d0a85484b490228aab467610bfbf646c814af003428a766c2d",
+      "rastersymbols-dark.png": "179cb516fd1a7795e8ab9ecbb8d4d5d88bf15cf42e5528c2f4e3ea2340320c33"
+    }
+  },
+  "cameraObserved": {
+    "centerLon": -76.57658815,
+    "centerLat": 39.2217657,
+    "width": 2122,
+    "height": 1203,
+    "scaleDenominator": 6092.5224609375,
+    "viewScalePpm": 1.2502500630497932,
+    "renderer": "Intel(R) Arc(TM) Graphics"
+  }
+}

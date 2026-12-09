@@ -16,13 +16,22 @@ struct LookupRule {
 class LookupRules {
 public:
     explicit LookupRules(const std::filesystem::path& xmlPath);
-    const LookupRule* find(const FeatureInfo&,LookupTable,bool fallback=true) const;
+    // 发布版仅用同名物标行；诊断工具可显式请求 ###### 的图例。
+    const LookupRule* find(const FeatureInfo&,LookupTable,bool fallback=false) const;
     const std::vector<LookupRule>& records() const { return records_; }
 private:
+    // 固定版 SENC 比较的属性类型在 XML 加载时确定。列表与普通字符串完全同型。
+    struct Predicate {
+        enum class Kind { Text, Integer, Real, Exists, Undefined };
+        std::string attribute, expected;
+        Kind kind;
+        Predicate(std::string attribute,std::string expected);
+        bool matches(const FeatureInfo&) const;
+    };
     struct Row {
         std::size_t index;
         int sequence;
-        std::vector<std::pair<std::string,std::string>> predicates;
+        std::vector<Predicate> predicates;
     };
     std::array<std::map<std::string,std::vector<Row>,std::less<>>,5> tables_;
     std::vector<LookupRule> records_;

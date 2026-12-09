@@ -293,8 +293,8 @@ private slots:
         QCOMPARE(engine.find(mark,LookupTable::Lines)->rcid,31838);
         QCOMPARE(engine.find(mark,LookupTable::Simplified)->rcid,31192);
         QCOMPARE(engine.find({"BRIDGE"},LookupTable::Paper)->instruction,QString());
-        QVERIFY(engine.find({"ZZZZZZ"},LookupTable::Simplified)->instruction.contains("QUESMRK1"));
-        QVERIFY(!engine.find({"ZZZZZZ"},LookupTable::Simplified,false));
+        QVERIFY(!engine.find({"ZZZZZZ"},LookupTable::Simplified));
+        QVERIFY(engine.find({"ZZZZZZ"},LookupTable::Simplified,true)->instruction.contains("QUESMRK1"));
         QCOMPARE(engine.find({"ACHARE"},LookupTable::Plain)->instruction,
                  QString("SY(ACHARE51);LS(DASH,2,CHMGF);CS(RESTRN01)"));
         QVERIFY(engine.find({"ACHARE"},LookupTable::Symbolized)->instruction.contains("LC(ACHARE51)"));
@@ -306,6 +306,11 @@ private slots:
         QCOMPARE(engine.find(multi,LookupTable::Simplified)->rcid,31049);
         multi.attributes[0].second = "03"; // L 型单值也是字符串。
         QCOMPARE(engine.find(multi,LookupTable::Simplified)->rcid,31054);
+        // 同一输入中 E 型按整数比较，L、S 型仍须精确相等。
+        const FeatureInfo padded{"BOYSPP","",1,{{"BOYSHP","02"},{"COLOUR","6"},{"INFORM","white/orange"}}};
+        QCOMPARE(engine.find(padded,LookupTable::Paper)->rcid,3024200);
+        QCOMPARE(engine.find({"DEPARE"},LookupTable::Plain)->rcid,32076);
+        QCOMPARE(engine.find({"DEPARE"},LookupTable::Symbolized)->rcid,32415);
         FeatureInfo exact{"TOPMAR","",8,{{"COLOUR","4"},{"INFORM","square|SG"}}};
         QCOMPARE(engine.find(exact,LookupTable::Paper)->rcid,940121);
         // INFORM 是自由文本，附带说明时回到仅匹配 COLOUR4 的顶标行。
@@ -338,16 +343,25 @@ private slots:
         edges.moveTo(10,10);
         edges.lineTo(250,10);
         const QString cmds = "AC(LANDA);LS(SOLD,3,CHGRD)";
-        struct Sample { ColorScheme scheme; QColor land, edge; };
-        for (const auto& s : {Sample{ColorScheme::Day,{201,185,122},{125,137,140}},
-                              Sample{ColorScheme::Dusk,{44,41,27},{54,60,61}},
-                              Sample{ColorScheme::Night,{13,10,8},{31,34,35}}}) {
+        struct Sample { ColorScheme scheme; QColor land, edge, traffic; };
+        for (const auto& s : {Sample{ColorScheme::Day,{201,185,122},{125,137,140},{211,166,233}},
+                              Sample{ColorScheme::Dusk,{44,41,27},{54,60,61},{58,20,57}},
+                              Sample{ColorScheme::Night,{13,10,8},{31,34,35},{52,18,52}}}) {
             const auto frame = render(cmds,{},area,s.scheme,96,{},&edges);
             QCOMPARE(frame.pixelColor(40,40),s.land);
             QCOMPARE(frame.pixelColor(40,10),s.edge);
             QCOMPARE(frame.pixelColor(40,179),s.land);
             QCOMPARE(frame.pixelColor(100,90).alpha(),0);
-            QCOMPARE(render("AC(LANDA,3)",{},area,s.scheme).pixelColor(40,40).alpha(),64);
+            const FeatureInfo zone{"TSEZNE"};
+            for (const auto table : {LookupTable::Plain,LookupTable::Symbolized}) {
+                const auto* rule = lookupEngine().find(zone,table);
+                QVERIFY(rule);
+                QCOMPARE(rule->rcid,table == LookupTable::Plain ? 32232 : 32573);
+                const auto fill = render(rule->instruction,zone,area,s.scheme);
+                QCOMPARE(fill.pixelColor(40,40),s.traffic);
+                QCOMPARE(fill.pixelColor(100,90).alpha(),0);
+                QCOMPARE(fill.pixelColor(5,5).alpha(),0);
+            }
         }
         const auto pattern = render("AP(DRGARE01)",{},area);
         QVERIFY(!ink(pattern).isEmpty());
@@ -430,7 +444,15 @@ private slots:
         QVERIFY(raster.width()>3 && raster.width()<80);
         FeatureInfo lane{"FAIRWY","",12,{{"ORIENT","90"}}};
         QCOMPARE(render("SY(FAIRWY51,ORIENT)",lane),render("SY(FAIRWY51,90)",lane));
-        QVERIFY(render("SY(FAIRWY51,0)",lane) != render("SY(FAIRWY51,90)",lane));
+        QCOMPARE(render("SY(FAIRWY51,0)",lane),render("SY(FAIRWY51,90)",lane));
+        FeatureInfo call{"RDOCAL","",1,{{"ORIENT","90"}}};
+        const auto* rule = lookupEngine().find(call,LookupTable::Paper);
+        QVERIFY(rule);
+        QCOMPARE(rule->rcid,30506);
+        QVERIFY(rule->instruction.startsWith("SY(RCLDEF01);"));
+        const auto rotated = render(rule->instruction,call);
+        QCOMPARE(rotated,render("SY(RCLDEF01,90)"));
+        QVERIFY(rotated != render(rule->instruction));
         const int reach = qCeil(lookupEngine().margin96("SY(FAIRWY51,ORIENT)",lane));
         QVERIFY(QRect(160-reach,100-reach,2*reach+1,2*reach+1).contains(ink(render("SY(FAIRWY51,ORIENT)",lane))));
         QCOMPARE(render("SY(MISSING1)"),render("SY(QUESMRK1)"));
@@ -454,6 +476,12 @@ private slots:
                  render("TX('Baltimore Harbor',1,2,2,'15110',0,0,CHBLK,26)"));
         QCOMPARE(render("TE('%03.0lf deg','ORIENT'"+tail,feature),render("TX('009 deg'"+tail));
         QCOMPARE(render("TE('clr %4.1lf','VERCLR'"+tail,feature),render("TX('clr 10.6'"+tail));
+        FeatureInfo unknown{"BRIDGE","",1,{{"VERCLR","2147483641"}}};
+        QVERIFY(ink(render("TE('clr %4.1lf','VERCLR'"+tail,unknown)).isEmpty());
+        FeatureInfo named{"SEAARE","Harbour",1,{{"NOBJNM","Harbour"}}};
+        QVERIFY(ink(render("TX(OBJNAM"+tail,named)).isEmpty());
+        named.attributes.emplace_back("OBJNAM","Sea");
+        QCOMPARE(render("TX(OBJNAM"+tail,named),render("TX('Sea'"+tail));
         QVERIFY(ink(render("TX(OBJNAM"+tail,feature)).isEmpty());
         QVERIFY(ink(render("TE('%03.0lf deg','ORIENT'"+tail)).isEmpty());
         QVERIFY(ink(render("TX(NATSUR"+tail,feature,{},ColorScheme::Day,96,{11})).isEmpty());
@@ -530,7 +558,8 @@ private slots:
     void declutterLabels()
     {
         DayChart chart;
-        chart.objects = {{"SEAARE","I",10,{}},{"SEAARE","Wide Second Name",20,{}}};
+        chart.objects = {{"SEAARE","I",10,{{"OBJNAM","I"}}},
+                         {"SEAARE","Wide Second Name",20,{{"OBJNAM","Wide Second Name"}}}};
         ChartGeometry label;
         label.primitive = 1;
         label.anchor = {1.6,-1.0};

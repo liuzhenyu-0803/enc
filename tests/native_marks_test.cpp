@@ -63,6 +63,36 @@ private slots:
         }
     }
 
+    // OBSTRN04 的 OBJNAM 按组 26 请求宿主文字。直接查找行绕过整个条件过程。
+    void namedObstructionLabel()
+    {
+        DayChart chart;
+        FeatureInfo obj;
+        obj.objectClass="OBSTRN";
+        obj.attributes={{"OBJNAM","Horn Rock"}};
+        chart.objects.push_back(obj);
+        Obstruction hazard;
+        hazard.objectIndex=0;
+        hazard.position={0,0};
+        chart.obstructions.push_back(hazard);
+        const auto symbols=HazardSymbols::load(std::filesystem::u8path(dataPath.toStdString()),ColorScheme::Day);
+        const auto labels=[&](const DepthDisplaySettings& settings) {
+            return PointMarks(chart).layout(camera({0,0}),settings,96,symbols);
+        };
+        DepthDisplaySettings settings;
+        settings.textGroups={26};
+        const auto result=labels(settings);
+        QCOMPARE(result.size(),std::size_t(1));
+        QCOMPARE(result.front().labels.size(),std::size_t(1));
+        QCOMPARE(result.front().labels.front().text,std::string("Horn Rock"));
+        QCOMPARE(result.front().labels.front().group,26);
+        settings.textGroups={21};
+        QVERIFY(labels(settings).empty());
+        settings.textGroups={26};
+        chart.objects.front().attributes.emplace_back("CATOBS","7");
+        QVERIFY(labels(settings).empty());
+    }
+
     // 固定版没有这些点符号。核对取图 UV、线回退所用的点 Rule 及原点，区别同名线型。
     void originalResourceFallback()
     {
@@ -114,7 +144,7 @@ private slots:
             };
             settings.safetyContour=10;
             auto m=selected(settings);
-            QVERIFY(uses(m,symbols,"ISODGR51")); QCOMPARE(m.priority,8);
+            QVERIFY(uses(m,symbols,"ISODGR51")); QCOMPARE(m.priority,4);
             settings.safetyContour=5;
             m=selected(settings);
             QVERIFY(uses(m,symbols,"SOUNDG21")); QVERIFY(uses(m,symbols,"SOUNDG10"));
@@ -199,6 +229,12 @@ private slots:
         auto cmd=parsePointCommands("TX(NATSUR,1,2,2,'15110',0,0,CHBLK,25)");
         auto label=pointText(cmd.front(),bottom);
         QVERIFY(label); QCOMPARE(QString::fromStdString(label->text),QStringLiteral("sand,coral"));
+        const auto name=parsePointCommands("TX(OBJNAM,1,2,2,'15110',0,0,CHBLK,26)").front();
+        FeatureInfo named{"SEAARE","Harbour",1,{{"NOBJNM","Harbour"}}};
+        QVERIFY(!pointText(name,named));
+        named.attributes.emplace_back("OBJNAM","Sea");
+        label=pointText(name,named);
+        QVERIFY(label); QCOMPARE(QString::fromStdString(label->text),QStringLiteral("Sea"));
         // 移动端与 PC 读取完整十进制数字，非法/溢出的原始字段不产生注记。
         const auto depth=parsePointCommands("TE('%.1f','VALSOU',1,2,2,'15110',0,0,CHBLK,25)").front();
         FeatureInfo sample{"OBSTRN","",1,{{"VALSOU","-1.25e1"}}};
@@ -260,6 +296,55 @@ private slots:
             ++checked;
         }
         QCOMPARE(checked,standard ? 7 : 4);
+    }
+
+    // S-64 流向点 #27 与面 #79 都以 CAT_TS=3、ORIENT=90 选择 CURENT01，缺少流速时无文字。
+    void decodedTidalStreams()
+    {
+        const auto directory=qEnvironmentVariable("ENC_S64_DISPLAY_DIR",QStringLiteral(ENC_S64_DEFAULT_DIR));
+        const auto file=QDir(directory).filePath("Other/ENC_ROOT/AA5OTHER.000");
+        if (!QFileInfo::exists(file) && qEnvironmentVariableIntValue("ENC_REQUIRE_REFERENCE_PORTRAYAL")!=1 &&
+            !qEnvironmentVariableIsSet("ENC_S64_DISPLAY_DIR")) QSKIP("未配置 S-64 其他显示页");
+        const auto chart=readDayChart(std::filesystem::u8path(file.toStdString()));
+        QVERIFY2(chart.error.empty(),chart.error.c_str());
+        const auto symbols=HazardSymbols::load(std::filesystem::u8path(dataPath.toStdString()),ColorScheme::Day);
+        const PointMarks marks(chart);
+        std::vector<Vertex> reference;
+        symbols.appendSymbol(reference,0,0,"CURENT01",96,90);
+        QVERIFY(!reference.empty());
+        int checked=0;
+        for (const auto& g : chart.lookupFeatures) {
+            const auto& info=chart.objects.at(g.objectIndex);
+            if (info.objectClass!="TS_FEB" || (info.recordId!=27 && info.recordId!=79)) continue;
+            const bool point=info.recordId==27;
+            QCOMPARE(g.primitive,point ? 1 : 3);
+            QCOMPARE(QString::fromStdString(std::string(info.attribute("CAT_TS"))),QStringLiteral("3"));
+            for (bool alternative : {false,true}) {
+                const auto table=point ? (alternative ? LookupTable::Paper : LookupTable::Simplified)
+                                       : (alternative ? LookupTable::Symbolized : LookupTable::Plain);
+                const auto* rule=symbols.rules().find(info,table);
+                QVERIFY(rule);
+                QCOMPARE(rule->rcid,point ? (alternative ? 30570 : 31318) : (alternative ? 32581 : 32240));
+                DepthDisplaySettings display;
+                display.simplifiedPoints=!alternative;
+                display.symbolizedBoundaries=alternative;
+                display.textGroups={31};
+                const auto frame=marks.layout(camera(g.anchor),display,96,symbols);
+                const auto mark=std::find_if(frame.begin(),frame.end(),[&](const auto& m) {
+                    return m.graphics.objectIndex==g.objectIndex;
+                });
+                QVERIFY(mark!=frame.end());
+                QVERIFY(mark->labels.empty());
+                const auto& vertices=mark->graphics.vertices;
+                QCOMPARE(vertices.size(),reference.size());
+                for (std::size_t i=0;i<vertices.size();++i) {
+                    QCOMPARE(vertices[i].dx,reference[i].dx);
+                    QCOMPARE(vertices[i].dy,reference[i].dy);
+                }
+            }
+            ++checked;
+        }
+        QCOMPARE(checked,2);
     }
 
     // RDOCAL 的默认行没有显式角度。RenderSY 仍按 ORIENT 旋转矢量；该属性也覆盖编码的字面角。

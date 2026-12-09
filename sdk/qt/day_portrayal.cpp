@@ -18,36 +18,6 @@
 #include <utility>
 
 namespace enc::qt {
-namespace {
-
-// 在逻辑屏幕坐标中画 PRTSUR01 的交错短横和边线，缩放海图时保持图案的物理尺寸。
-void drawSurveyPattern(QPainter& painter, const QPainterPath& shape, const QRectF& screen, double mm,
-                       ColorScheme scheme)
-{
-    const QRectF box = shape.boundingRect();
-    const QRectF visible = box.intersected(screen);
-    const double width = 2.02 * mm;
-    const double stepX = width + 10 * mm;
-    const double stepY = 10 * mm;
-    const auto surveyMark = chartColor(scheme, ChartColor::CHGRD);
-    painter.fillPath(shape, chartColor(scheme, ChartColor::NODTA));
-    painter.save();
-    painter.setClipPath(shape, Qt::IntersectClip);
-    painter.setPen(QPen(surveyMark, 2, Qt::SolidLine, Qt::FlatCap));
-    const auto firstRow = static_cast<int>(std::floor((visible.top() - box.top()) / stepY));
-    for (int row = firstRow; box.top() + row * stepY <= visible.bottom(); ++row) {
-        const double y = box.top() + row * stepY;
-        const double origin = box.left() + (row % 2) * stepX / 2;
-        const auto first = std::floor((visible.left() - width - origin) / stepX);
-        for (double x = origin + first * stepX; x < visible.right(); x += stepX)
-            painter.drawLine(QPointF(x, y), QPointF(x + width, y));
-    }
-    painter.restore();
-    painter.strokePath(shape, QPen(surveyMark, 2));
-}
-
-} // namespace
-
 // 沿完整空间边连续布置 LOWACC21，即使每对相邻顶点都很近仍保留图案。
 void DayPortrayal::drawLowAccuracy(QPainter& painter, const QPainterPath& shape, QRectF screen,
                                    double mm, ColorScheme scheme, ChartColor color)
@@ -90,9 +60,12 @@ void DayPortrayal::drawLowAccuracy(QPainter& painter, const QPainterPath& shape,
     }
 }
 
-DayPortrayal::DayPortrayal(const DayChart& chart, double longitude, OverlayProjection projection)
-    : objects_(chart.objects)
+DayPortrayal::DayPortrayal(const DayChart& chart, double longitude, OverlayProjection projection,
+                           std::shared_ptr<gl::LightRulesCache> cache)
+    : objects_(chart.objects),projection_(projection)
 {
+    if (std::any_of(chart.objects.begin(),chart.objects.end(),[](const FeatureInfo& o){return o.objectClass=="LIGHTS";}))
+        lights_=std::make_unique<gl::LightMarks>(chart,std::move(cache));
     const auto unknown = std::numeric_limits<double>::quiet_NaN();
     const auto patternCenter = senc::cellOrigin(chart);
     if(patternCenter && chart.compilationScale>0)
@@ -107,7 +80,7 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude, OverlayProje
             bool areaLine = false;
             if (type == DayObject::DepthArea) {
                 const auto area = prepareDepthArea(feature);
-                style = area.unsurveyed ? Style::Unsurveyed : Style::Water;
+                style = Style::Water;
                 depth = area.lower;
                 upper = area.upper;
             } else if (type == DayObject::DepthContour) {
@@ -134,6 +107,7 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude, OverlayProje
                 const QRectF bounds = path.boundingRect();
                 items_.push_back({std::move(path), bounds, style, depth, upper,
                                   feature.scaleMinimum, false, false, areaLine, feature.objectIndex});
+                items_.back().contourQuality=feature.positionQuality;
             };
             const auto first = items_.size();
             for (const auto& area : feature.areas)
@@ -162,10 +136,11 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude, OverlayProje
             || has(group.status, 18) || std::any_of(group.quality.begin(), group.quality.end(),
                 [](int code) { return code == 3 || code == 4 || code == 5 || code == 8 || code == 9; });
         for (const auto& point : group.points) {
-            if (!(std::abs(point.depth) < 100000.0) || !std::isfinite(point.position.lon)
+            if (!std::isfinite(point.depth) || !std::isfinite(point.position.lon)
                 || !std::isfinite(point.position.lat))
                 continue;
-            const auto anchor = geo::projectAnchor(point.position, longitude, projection);
+            const auto anchor = sencLines_ ? sencLines_->projectPoint(point.position)
+                                           : geo::projectAnchor(point.position, longitude, projection);
             items_.push_back({{}, QRectF(anchor, QSizeF(0, 0)), Style::Sounding, point.depth, unknown,
                               group.scaleMinimum, swept, unreliable, false, group.objectIndex});
         }
@@ -177,16 +152,6 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude, OverlayProje
     const auto firstLookup = items_.size();
     addLookups(chart, longitude, projection, patternCenter);
     scaleOverrides_ = compilationScaleAreas(chart, longitude, projection);
-    for (const auto& edge : chart.seabedEdges) {
-        auto path = geo::alignTo(geo::projectLine(edge.points, projection), longitude);
-        if (path.isEmpty()) continue;
-        const QRectF bounds = path.boundingRect();
-        Item item{std::move(path), bounds, Style::SeabedBoundary, edge.shallowLimit, edge.deepLimit};
-        item.objectIndex = edge.objectIndex;
-        item.unreliable = edge.positionQuality >= 2 && edge.positionQuality <= 9;
-        item.sharedContour = edge.contourDepth;
-        items_.push_back(std::move(item));
-    }
     order_.resize(items_.size());
     std::iota(order_.begin(), order_.end(), std::size_t{0});
     if (firstSounding)
@@ -300,14 +265,14 @@ std::size_t DayPortrayal::estimatedBytes() const
     bytes += scaleOverrides_.capacity() * sizeof(decltype(scaleOverrides_)::value_type);
     for (const auto& area : scaleOverrides_) bytes += area.second.capacity() * sizeof(QPainterPath::Element);
     for (const auto& item : lookups_) {
-        bytes += (item.sencEdges.capacity() + item.lowAccuracySencEdges.capacity()) * sizeof(int);
+        bytes += item.sencEdges.capacity() * sizeof(int);
         bytes+=item.coverageEdges.capacity()*sizeof(CompiledLookup::CoverageEdge);
         for (const auto& edge:item.coverageEdges) bytes+=edge.path.capacity()*sizeof(QPainterPath::Element);
-        bytes += (item.edges.capacity() + item.lowAccuracyEdges.capacity() +
-                  item.dashEdges.capacity() + item.lowAccuracyDashEdges.capacity()) * sizeof(QPainterPath::Element);
+        bytes += (item.edges.capacity() + item.dashEdges.capacity()) * sizeof(QPainterPath::Element);
         for (const auto* mode : {&item.normal, &item.alternate})
-            bytes += (mode->commands.capacity() + mode->text.capacity() + mode->lowAccuracyLines.capacity()) * sizeof(QChar);
+            bytes += (mode->commands.capacity() + mode->text.capacity()) * sizeof(QChar);
     }
+    if (lights_) bytes+=lights_->estimatedCpuBytes()+lights_->cachedBytes();
     return bytes;
 }
 
@@ -333,8 +298,7 @@ DayPortrayal::PaintOrder DayPortrayal::paintOrder(const std::vector<Candidate>& 
             if (item.textOnly) continue;
             bool fill = item.style <= Style::Land;
             bool hasDetails = !fill;
-            int primitive = item.style == Style::Navigation || item.style == Style::Sounding ? 1 :
-                            item.style == Style::SeabedBoundary ? 3 : 2;
+            int primitive = item.style == Style::Navigation || item.style == Style::Sounding ? 1 : 2;
             if (item.style == Style::Lookup) {
                 const auto& mode = lookupMode(item,settings);
                 fill = mode.hasAreaFill;
@@ -370,11 +334,15 @@ std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
     if (target.isEmpty())
         return 0;
     painter.save();
-    painter.setClipRect(viewport, Qt::IntersectClip);
+    const QTransform projection = painter.worldTransform();
+    painter.resetTransform();
+    painter.setClipRect(projection.mapRect(viewport), Qt::IntersectClip);
+    // 在屏幕坐标中保留宿主裁剪；高倍海图的整个视口在世界坐标中可能不到一度。
+    const auto hostClip = soundingsRoot_ && settings.showSoundings ? painter.clipPath() : QPainterPath{};
+    painter.setWorldTransform(projection);
     painter.setClipPath(coverage, Qt::IntersectClip);
     // 宿主已绘无数据底色与纹理，只让真实面覆盖它；独立图层仍有自己的底色。
     if (!basePainted && pass != ChartPass::Text) painter.fillPath(coverage, chartColor(scheme, ChartColor::NODTA));
-    const QTransform projection = painter.worldTransform();
     const double dpi = painter.device()->logicalDpiX();
     const QRectF screen = projection.mapRect(target);
     QPainterPath viewBox;
@@ -382,6 +350,7 @@ std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
     const auto visibleScreen = projection.map(coverage.intersected(viewBox));
     auto* const timing = profile::frame;
     const auto prepareStart = timing ? profile::Clock::now() : profile::Time{};
+    prepareLightRules(viewport,projection,painter.device()->devicePixelRatioF(),dpi,displayScale,settings);
     const auto candidates = visibleItems(target, projection, settings, displayScale, dpi, painter.device()->devicePixelRatioF(),
                                          painter.paintEngine()->type() == QPaintEngine::OpenGL2,pass);
     const bool gl = painter.paintEngine()->type() == QPaintEngine::OpenGL2;
@@ -392,10 +361,26 @@ std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
     const auto drawStart = timing ? profile::Clock::now() : profile::Time{};
     if (timing) timing->prepareMs += profile::milliseconds(prepareStart, drawStart);
     painter.resetTransform();
+    const auto soundingPlacement = soundingTransform(projection,viewport,painter.device()->devicePixelRatioF());
+    bool soundingClip = false;
+    // 连续测点共用同一宿主裁剪；切回其它要素时恢复图幅掩膜。
+    const auto useSoundingClip = [&](bool enabled) {
+        if (enabled == soundingClip) return;
+        if (enabled) {
+            painter.save();
+            painter.setClipPath(hostClip, Qt::ReplaceClip);
+        } else painter.restore();
+        soundingClip = enabled;
+    };
     const auto draw = [&](const Candidate& candidate, PaintPass pass) {
         const auto& item = items_[candidate.first];
-        QTransform transform = projection;
+        QTransform transform = item.style == Style::Sounding ? soundingPlacement : projection;
         transform.translate(candidate.second * geo::period,0);
+        if (item.style == Style::Sounding) {
+            const auto anchor = item.bounds.topLeft() + QPointF(candidate.second * geo::period,0);
+            if (!coverage.contains(anchor)) return;
+        }
+        useSoundingClip(item.style == Style::Sounding);
         const auto it = labels.find(candidate);
         drawItem(painter,item,transform,screen,settings,selected,dpi,scheme,visibleScreen,
                  it == labels.end() ? nullptr : &it->second,pass);
@@ -410,10 +395,14 @@ std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
     }
     const auto paintCandidates = [&](const auto& paint) {
         for (std::size_t i = 0; i < order.steps.size(); ++i) {
-            if (i == order.hostAt) priorityThree(painter);
+            if (i == order.hostAt) {
+                useSoundingClip(false);
+                priorityThree(painter);
+            }
             const auto& step = order.steps[i];
             paint(step.id,step.pass);
         }
+        useSoundingClip(false);
         if (order.hostAt == order.steps.size()) priorityThree(painter);
     };
     if (timing) {
@@ -430,7 +419,7 @@ std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
             const auto itemStart = profile::Clock::now();
             draw(candidate,pass);
             const double duration = profile::milliseconds(itemStart);
-            static_assert(static_cast<int>(Style::SeabedBoundary) + 1 == std::tuple_size<decltype(timing->styles)>::value);
+            static_assert(static_cast<int>(Style::Lookup) + 1 == std::tuple_size<decltype(timing->styles)>::value);
             timing->styles[static_cast<unsigned>(item.style)].ms += duration;
             if (item.objectIndex >= 0 && static_cast<std::size_t>(item.objectIndex) < objects_.size())
                 timing->objects[objects_[item.objectIndex].objectClass].ms += duration;
@@ -484,7 +473,8 @@ void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransfor
     }
     if (item.style == Style::Sounding) {
         drawSounding(painter, transform.map(item.bounds.topLeft()), item.depth,
-                     settings.safetyDepth, item.swept, item.unreliable, mm, scheme);
+                     settings.safetyDepth, item.swept, item.unreliable, dpi,
+                     physicalPixelsPerMm(painter,settings.displayPixelsPerMm), scheme);
         return;
     }
     const bool glSenc=item.sencLine>=0 && painter.paintEngine()->type()==QPaintEngine::OpenGL2;
@@ -508,9 +498,6 @@ void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransfor
         case Style::Land:
             painter.fillPath(path,color(ChartColor::LANDA));
             break;
-        case Style::Unsurveyed:
-            drawSurveyPattern(painter, path, screen, mm, scheme);
-            break;
         case Style::LowAccuracyCoast:
             drawLowAccuracy(painter, path, screen, mm, scheme, ChartColor::CSTLN);
             break;
@@ -525,10 +512,8 @@ void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransfor
             stroke(ChartColor::CSTLN, 1);
             break;
         case Style::Contour:
-        case Style::DashedContour:
-        case Style::SeabedBoundary: {
-            const auto line = item.style == Style::SeabedBoundary ? DepthContourStyle{true, item.unreliable}
-                : item.contourStyle(settings.safetyContour, selected);
+        case Style::DashedContour: {
+            const auto line = item.contourStyle(settings.safetyContour, selected);
             stroke(line.color(), line.width(), line.lowAccuracy ? Qt::DashLine : Qt::SolidLine, Qt::FlatCap);
             break;
         }

@@ -1,37 +1,13 @@
-// 海图顶标、覆盖边界和新对象的条件过程。自船、避险线等航海员叠加有独立数据来源。
+// Qt 和原生图层共用固定版的顶标、覆盖边界及虚拟物标条件过程。
 #include "lookup_conditions.h"
-#include <enc/area_procedure.h>
-#include "../src/symins.h"
-#include <array>
+#include "../src/s52_source.h"
 
 namespace enc::qt {
-namespace {
-// 两表为固定桌面显示过程 TOPMAR01 的形状对应关系。0 对应该平台的通用顶标。
-QString topmark(const FeatureInfo& feature, bool floating)
+std::optional<QString> lookupCondition(const QString& procedure,const FeatureInfo& feature,bool floating,int)
 {
-    static constexpr std::array<int,34> floatingMarks{
-        0,2,4,10,12,13,14,65,17,16,8,7,14,5,6,0,0,0,10,13,14,13,14,14,2,4,10,17,18,2,17,14,10,0};
-    static constexpr std::array<int,34> fixedMarks{
-        0,22,24,30,32,33,34,85,86,36,28,27,14,25,26,88,87,0,30,33,34,33,34,34,22,24,30,86,89,22,86,14,30,0};
-    const auto raw = feature.attribute("TOPSHP");
-    if (raw.empty()) return "SY(QUESMRK1)";
-    const auto shape = QString::fromLatin1(raw.data(),int(raw.size())).toInt();
-    const auto& table = floating ? floatingMarks : fixedMarks;
-    const auto id = shape>0 && shape<int(table.size()) ? table[std::size_t(shape)] : 0;
-    if (!id) return floating ? "SY(TMARDEF2)" : "SY(TMARDEF1)";
-    return QStringLiteral("SY(TOPMAR%1)").arg(id,2,10,QChar('0'));
-}
-}
-
-std::optional<QString> lookupCondition(const QString& procedure, const FeatureInfo& feature,
-                                       bool floatingPlatform, int)
-{
-    if (procedure=="TOPMAR01") return topmark(feature,floatingPlatform);
-    if (procedure=="DATCVR01") return QString::fromLatin1(dataCoverageLine);
-    if (procedure=="SYMINS01") {
-        const auto raw=encodedSymbolInstructions(feature);
-        return QString::fromUtf8(raw.data(),int(raw.size()));
-    }
+    if (procedure=="TOPMAR01") return QString::fromStdString(s52::topmark(feature,floating));
+    if (procedure=="DATCVR01") return QString::fromStdString(s52::coverage());
+    if (procedure=="SYMINS01") return QString::fromStdString(s52::symbolInstructions(feature));
     return std::nullopt;
 }
 }

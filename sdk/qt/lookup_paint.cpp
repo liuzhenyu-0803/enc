@@ -1,6 +1,7 @@
 // 执行被选查找表行的显示指令。画布、离屏命中缓冲共用同一套真实墨迹。
 #include "straight_image.h"
 #include "lookup_graphics.h"
+#include "../src/lookup_symbol_angle.h"
 #include <enc/raster_symbol.h>
 #include "gl_chart_color.h"
 #include "gl_area_pattern.h"
@@ -61,13 +62,6 @@ QString attribute(const FeatureInfo& feature, const QString& key)
     const auto name = key.left(separator);
     const auto raw = feature.attribute(name.toStdString());
     auto result = QString::fromUtf8(raw.data(), static_cast<int>(raw.size()));
-    if (name == "OBJNAM" && result.isEmpty()) {
-        if (!feature.name.empty()) result = QString::fromStdString(feature.name);
-        else {
-            const auto national = feature.attribute("NOBJNM");
-            result = QString::fromUtf8(national.data(),int(national.size()));
-        }
-    }
     if (result.isEmpty() && separator >= 0) return key.mid(separator + 1);
     if (name == "NATSUR") {
         // OpenCPN 5.14.2 的 NATSUR 显示字典保留列表顺序及无法识别的项。
@@ -107,7 +101,7 @@ QString formatText(const Command& command, const FeatureInfo& feature)
         const auto m = matches.next();
         if (which >= keys.size()) return {};
         QString value = attribute(feature, keys[which++].trimmed());
-        if (value.isEmpty()) return {};
+        if (value.isEmpty() || value==QStringLiteral("2147483641")) return {};
         const auto type = m.captured(4);
         if (type != "s") {
             bool ok = false;
@@ -239,7 +233,7 @@ void LookupEngine::draw(QPainter& painter, const QString& instructions, const Fe
         if (cmd.op == "AC") {
             auto color = palette.colors.value(name);
             if (!color.isValid()) continue;
-            color.setAlphaF(1 - .25*std::clamp(cmd.args.value(1).toInt(),0,4));
+            // 固定版 RenderToGLAC 使用完整不透明度，包括实际表行 AC(TRFCF,3)。
             painter.fillPath(path,glChartColor(painter,color));
         } else if (cmd.op == "AP") {
             const auto it = data_->patterns.constFind(name);
@@ -270,7 +264,7 @@ void LookupEngine::draw(QPainter& painter, const QString& instructions, const Fe
                     QSizeF(box.width,box.height)/ratio),palette.atlas,ImageInk::Symbol,graphic->raster);
                 painter.restore();
             } else {
-                lookup::paintGraphic(painter,*graphic,palette,anchor,scale,number(feature,cmd.args.value(1)));
+                lookup::paintGraphic(painter,*graphic,palette,anchor,scale,lookupSymbolAngle(feature,cmd.args.value(1).toStdString()));
             }
         } else if (cmd.op == "TX" || cmd.op == "TE") paintText(&painter,cmd,feature,anchor,scale,palette,groups,&clip);
     }

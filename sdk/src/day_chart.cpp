@@ -77,6 +77,8 @@ struct LinkedLine {
     int scaleMinimum = 0;
     int category = 0;
     int radar = 0;
+    bool depthAreaLine=false;
+    int objectQuality = 0; // SENC 不把岸线的空间边质量追加为要素属性。
     // 一个可绘制的空间边引用，保留其在源要素中的方向。
     struct Link {
         int id;
@@ -91,6 +93,10 @@ LinkedLine readLinkedLine(const OGRFeature& feature, DayObject object,
 {
     LinkedLine line{};
     line.object = object;
+    line.depthAreaLine=std::string_view(feature.GetDefnRef()->GetName())=="DEPARE";
+    const int qualityIndex = feature.GetFieldIndex("QUAPOS");
+    if (qualityIndex >= 0 && feature.IsFieldSetAndNotNull(qualityIndex))
+        line.objectQuality = feature.GetFieldAsInteger(qualityIndex);
     if (object == DayObject::Coastline) {
         line.category = feature.GetFieldAsInteger("CATCOA");
         line.radar = feature.GetFieldAsInteger("CONRAD");
@@ -181,17 +187,19 @@ void appendLinkedLine(const LinkedLine& source, const std::unordered_map<int, Ed
         const int end = link.reversed ? edge.firstNode : edge.lastNode;
         if (start == 0 || end == 0 || !nodes.at(start) || !nodes.at(end))
             throw std::runtime_error("线要素引用的空间边或连接节点不存在");
-        if (!part || part->positionQuality != edge.quality) {
+        const int quality=source.objectQuality;
+        if (!part || part->positionQuality != quality) {
             part = &result.features.emplace_back();
             part->object = source.object;
             part->objectIndex = source.objectIndex;
             part->coastCategory = source.category;
             part->radarConspicuous = source.radar;
             part->contourDepth = source.contourDepth;
+            part->depthAreaLine = source.depthAreaLine;
             part->depthMin = source.depthMin;
             part->depthMax = source.depthMax;
             part->scaleMinimum = source.scaleMinimum;
-            part->positionQuality = edge.quality;
+            part->positionQuality = quality;
         }
         if (part->lines.empty() || previousNode != start) {
             part->lines.push_back({*nodes.at(start)});
@@ -214,11 +222,19 @@ void readAreasAndLines(GDALDataset& dataset, DayChart& result, s57::HazardReader
 {
     std::unordered_map<int, Edge> edges;
     std::vector<LinkedLine> lines;
+    std::vector<OGRFeatureUniquePtr> waters;
+    const auto queueWater=[&](const OGRFeature& feature) {
+        if (!hazards.nearby(feature)) return;
+        int count=0;
+        const auto ids=feature.GetFieldAsIntegerList("NAME_RCID",&count);
+        for (int i=0;i<count;++i) edges.try_emplace(ids[i]); // 面填充包括 MASK=1 的边。
+        waters.emplace_back(feature.Clone());
+    };
     for (const auto& entry : hazards.edgeRefs)
         edges.try_emplace(entry.first);
     visitLayer(dataset, "DEPARE", cancelled, [&](const OGRFeature& feature) {
         if (feature.GetFieldAsInteger("PRIM") == 3)
-            hazards.associate(feature);
+            queueWater(feature);
         if (feature.GetFieldAsInteger("PRIM") == 2)
             lines.push_back(readLinkedLine(feature, DayObject::DepthContour, edges, result));
         else
@@ -227,7 +243,7 @@ void readAreasAndLines(GDALDataset& dataset, DayChart& result, s57::HazardReader
     for (const char* layer : {"DRGARE", "UNSARE"}) {
         visitLayer(dataset, layer, cancelled, [&](const OGRFeature& feature) {
             if (feature.GetFieldAsInteger("PRIM") == 3)
-                hazards.associate(feature);
+                queueWater(feature);
             lookup.append(feature);
         });
     }
@@ -272,18 +288,29 @@ void readAreasAndLines(GDALDataset& dataset, DayChart& result, s57::HazardReader
     uses.shrink_to_fit();
     if (!nodes.empty() || hazards.hasPendingPoints(s57::PointNode::Connected) || lookup.needsNodes(120))
         readConnectedNodes(dataset, nodes, hazards, lookup, cancelled);
+    const auto edgePoints=[&](int id,bool requireBothNodes) {
+        const auto& edge=edges.at(id);
+        const auto start=nodes.find(edge.firstNode),end=nodes.find(edge.lastNode);
+        const bool hasStart=edge.firstNode && start!=nodes.end() && start->second;
+        const bool hasEnd=edge.lastNode && end!=nodes.end() && end->second;
+        if (requireBothNodes && !(hasStart && hasEnd))
+            throw std::runtime_error("水域或水下障碍引用的空间边或连接节点不存在");
+        // S57Reader::AssembleAreaGeometry 仅追加成功读取的端点；仍可用其余边构面。
+        Ring points;
+        if (hasStart) points.push_back(*start->second);
+        points.insert(points.end(),edge.interior.begin(),edge.interior.end());
+        if (hasEnd) points.push_back(*end->second);
+        return points;
+    };
+    for (const auto& water:waters) {
+        if (cancelled && cancelled()) throw Cancelled{};
+        hazards.associate(*water,[&](int id) { return edgePoints(id,false); });
+    }
     for (const auto& entry : edges) {
-        if (!hazards.edgeRefs.count(entry.first) && !lookup.edges.count(entry.first))
-            continue;
-        if (cancelled && cancelled())
-            throw Cancelled{};
-        const auto& edge = edges.at(entry.first);
-        if (edge.firstNode == 0 || edge.lastNode == 0 ||
-            !nodes.at(edge.firstNode) || !nodes.at(edge.lastNode))
-            throw std::runtime_error("水下障碍引用的空间边或连接节点不存在");
-        Ring points{*nodes.at(edge.firstNode)};
-        points.insert(points.end(), edge.interior.begin(), edge.interior.end());
-        points.push_back(*nodes.at(edge.lastNode));
+        if (!hazards.edgeRefs.count(entry.first) && !lookup.edges.count(entry.first)) continue;
+        if (cancelled && cancelled()) throw Cancelled{};
+        const auto& edge=entry.second;
+        const auto points=edgePoints(entry.first,true);
         if (hazards.edgeRefs.count(entry.first))
             hazards.appendEdge(entry.first, points, edge.quality, edge.firstNode, edge.lastNode);
         lookup.attachEdge(entry.first, points, edge.quality);
@@ -398,7 +425,6 @@ DayChart readChart(const std::filesystem::path& file, const Cell* indexed, const
                 hazards.append(feature, kind);
             });
         }
-        hazards.index();
         s57::LookupReader lookup(result);
         static const std::set<std::string_view> dedicated{
             "WRECKS","OBSTRN","UWTROC","DEPARE","DEPCNT","DRGARE","UNSARE","LNDARE","COALNE","SOUNDG",
@@ -411,6 +437,7 @@ DayChart readChart(const std::filesystem::path& file, const Cell* indexed, const
             if (!dedicated.count(name) && layer->GetLayerDefn()->GetFieldIndex("OBJL") >= 0)
                 visitLayer(*dataset, name, cancelled, [&](const OGRFeature& f) { lookup.append(f); });
         }
+        hazards.index(dataset.get()); // M_COVR 已就绪，危险物的 SENC 参考点使用原图幅投影原点。
         readAreasAndLines(*dataset, result, hazards, lookup, cancelled);
         readSoundings(*dataset, result, hazards, lookup, cancelled);
         hazards.discardMaskedLines();

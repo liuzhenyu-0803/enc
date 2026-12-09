@@ -3,6 +3,7 @@
 
 #include <enc/color_scheme.h>
 #include <enc/depth_display.h>
+#include <enc/gl/light_marks.h>
 #include <enc/depth_portrayal.h>
 #include <enc/qt/feature_hit.h>
 #include <enc/qt/chart_pass.h>
@@ -28,7 +29,8 @@ namespace enc::qt {
 class DayPortrayal {
 public:
     // 编译与显示设置无关的几何和属性，以覆盖区域的经度为参照。
-    DayPortrayal(const DayChart& chart, double longitude, OverlayProjection projection = OverlayProjection::Geographic);
+    DayPortrayal(const DayChart& chart, double longitude, OverlayProjection projection = OverlayProjection::Geographic,
+                 std::shared_ptr<gl::LightRulesCache> lights = {});
     // 返回本单元确有几何的等深线中等于请求或紧邻其深侧的值。
     std::optional<double> effectiveSafetyContour(double requested) const;
     // 返回实际提交的候选图元数，含伸入视口的线宽、图案与日期线副本。
@@ -56,8 +58,8 @@ public:
 private:
     std::vector<std::size_t> boundaryItems_;
     // 独立几何片段的样式；缺测水深区有底色、图案和边线三部分。
-    enum class Style { Water, Unsurveyed, Land, Coast, DashedCoast, RadarCoast, LowAccuracyCoast,
-                       Contour, DashedContour, Sounding, Navigation, Hazard, Lookup, SeabedBoundary };
+    enum class Style { Water, Land, Coast, DashedCoast, RadarCoast, LowAccuracyCoast,
+                       Contour, DashedContour, Sounding, Navigation, Hazard, Lookup };
 
     // 单段线或一个含内环的面。索引保留原始绘制顺序的下标。
     struct Item {
@@ -72,8 +74,8 @@ private:
         int objectIndex = -1;
         int symbolIndex = -1;
         bool textOnly = false;
-        std::optional<double> sharedContour;
         int sencLine = -1; // 此项对应的、可按显示密度重新选点的原始空间边。
+        int contourQuality = 0; // 原始 QUAPOS 决定线条是否可见。
         // 已编译的常规等深线保存其源数据，再交回无 Qt 规则计算当前图示。
         DepthContourStyle contourStyle(double requested, std::optional<double> selected) const;
     };
@@ -83,20 +85,20 @@ private:
         const LookupRule* rule = nullptr;
         QString commands;
         QString text;
-        QString lowAccuracyLines;
         int priority = 0, category = 2;
         bool depthDependent = false;
         bool hasAreaFill = false, hasDetails = false;
         double margin96 = 0, textMargin96 = 0;
     };
     struct CompiledLookup {
+        int nameHazardIndex=-1; // 具名碍航物的注记沿用本体的类别提升及比例尺。
         QPointF anchor;
         std::optional<QPointF> patternAnchor;
-        QPainterPath edges, lowAccuracyEdges;
+        QPainterPath edges;
         struct CoverageEdge { QPainterPath path; std::array<unsigned,2> blockers; };
         std::vector<CoverageEdge> coverageEdges;
-        QPainterPath dashEdges, lowAccuracyDashEdges;
-        std::vector<int> sencEdges,lowAccuracySencEdges;
+        QPainterPath dashEdges;
+        std::vector<int> sencEdges;
         bool hasDashEdges = false;
         LookupMode normal, alternate;
         int primitive = 0, quality = 0;
@@ -105,6 +107,10 @@ private:
     void addLookups(const DayChart& chart, double longitude, OverlayProjection projection,
                     const std::optional<GeoPoint>& patternCenter);
     const LookupMode& lookupMode(const Item&, const DepthDisplaySettings&) const;
+    // 灯质指令由当前宿主首次可见时的条件结果选择，图面、避让、点选使用同一行。
+    const QString& currentText(const Item&,const LookupMode&) const;
+    void prepareLightRules(const QRectF& viewport,const QTransform&,double ratio,double dpi,double scale,
+                           const DepthDisplaySettings&) const;
     QString lookupCommands(const Item&, const LookupMode&, const DepthDisplaySettings&) const;
     void drawLookup(QPainter&, const Item&, const QTransform&, const QRectF&, const QPainterPath& visibleScreen,
                     const DepthDisplaySettings&, double dpi, ColorScheme, PaintPass pass) const;
@@ -184,6 +190,8 @@ private:
     std::optional<std::size_t> geometryRoot_, soundingsRoot_, navigationRoot_, hazardRoot_, lookupRoot_;
     std::vector<double> contourLevels_;
     std::vector<FeatureInfo> objects_;
+    OverlayProjection projection_;
+    std::unique_ptr<gl::LightMarks> lights_;
     std::vector<NavSymbol> navSymbols_;
     std::vector<CompiledHazard> hazards_;
     std::vector<CompiledLookup> lookups_;

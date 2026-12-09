@@ -19,9 +19,11 @@
 
 ## 范围和调用路径
 
-任务 15 将固定标签的 `FindBestLUP`、排序函数及 RCID 替换循环独立编译运行。测试外壳适配 wx 容器和属性表示，从同一份显示表构造上游和 SDK 的输入。3,050 组有效源定义、3,312 组列表增尾、倒序或缺字段变体和 15 个单独控制用例，共 6,377 次查询，选中的 RCID 逐次相同。五张表分别覆盖普通面 532、符号化面 547、线 313、简化点 1,428、纸图点 3,557 次。未知类别按关闭 SDK 扩展回退的入口比较。此处核对选行，条件指令及成像另按对象验证。[上游原函数](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib/src/s52plib.cpp#L811) · [可重复执行的 SDK 批量校验](../../tools/audit_lookups.py)
+固定版的完整 `FindBestLUP` 与 `CompareLUPObjects` 可从源码独立编译。读取同版 XML 与字段类型目录，向上游原函数和 SDK 分别发出 11,781 次查询，逐次比较选中的 RCID。覆盖多谓词、单值枚举的前导零、列表顺序及附加元素、缺字段、数值空哨兵和五表未知类。E、I 属性在 SENC 中以整数比较，L 型列表和自由文本均以完整字串比较，F 型将对象的 double 与显示表的 float 精确比较。无同名行时，SDK 默认和桌面一样返回空。调用方仍可在单独诊断时显式读取 ###### 图例。五个类名长达七字节的 _RDOCAL 扩展行不属于标准六字节物标名，未送入原函数这个定长字段。[上游原函数](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib/src/s52plib.cpp#L811) · [可复跑的原函数对照](../../tools/verify_opencpn_lookups.py) · [SDK 批量审计](../../tools/audit_lookups.py)
 
-3040 条候选中，1764 条的类、几何匹配 GDAL 编号小于 1000 的地理或元对象，10 条类名匹配而几何待确认，5 条为各表的未知对象回退。另有内河 628 条、航海员叠加 90 条、制图辅助等字典类 283 条和无法从同版字典确定来源的 260 条。正式适用范围以海上 ENC 产品规范及目标显示库为准。[固定版 GDAL 字典](https://github.com/OSGeo/gdal/blob/v3.12.3/ogr/ogrsf_frmts/s57/data/s57objectclasses.csv)
+可在 MSVC 开发者环境运行 `python -B tools/verify_opencpn_lookups.py --source E:/projects/opencpn --symbols D:/OpenCPN/s57data --probe build/task15/Release/lookup_probe.exe`。运行时还核对生产表中的枚举、实数类型名与固定字典完全一致。
+
+3040 条候选中，1764 条的类、几何匹配 GDAL 编号小于 1000 的地理或元对象，10 条类名匹配而几何待确认，5 条为各表的 ###### 图例。另有内河 628 条、航海员叠加 90 条、制图辅助等字典类 283 条和无法从同版字典确定来源的 260 条。正式适用范围以海上 ENC 产品规范及目标显示库为准。[固定版 GDAL 字典](https://github.com/OSGeo/gdal/blob/v3.12.3/ogr/ogrsf_frmts/s57/data/s57objectclasses.csv)
 
 索引的 `route` 区分通用要素、纸图航标、原生水深与岸线、危险物、原生航标、陆地底图与名称、未知对象回退和其他输入。它表示实际派发位置。每行的属性、类别、优先级、操作类型、CS 名称和源资源问题均可按行展开。[SDK 读取入口](../../sdk/src/day_chart.cpp) · [查找表编译](../../sdk/qt/chart_lookup_items.cpp) · [显示及点选次序](../../sdk/qt/feature_query.cpp)
 
@@ -40,7 +42,7 @@
 | SY(DGPS01DRFSTA01)、SY(BOYSPH79)、SY(TOPSHP33) | 3 | 三者均取原版问号。[Qt 图形断言](../../tests/lookup_engine_test.cpp) · [原生图块及线型断言](../../tests/native_marks_test.cpp) |
 | SY(BCNCON81) | 1 | 源行 1782 同时要求 BCNSPP 和 BOYSHP=1。字典给该立标登记 BCNSHP，无法按本版字典编码此组合。人工提供时取 QUESMRK1。 |
 
-所有 1764 条基础地理或元对象候选所引用的条件过程均有对应代码入口。开发回归分别检查限制区和附加限制、定位质量、岸工、深度、测深、灯光、顶标、水下危险、覆盖界线及新对象的编码指令。不同条件分支及正式库差异需对照相应场景。还有 16 条来自其他输入或来源未明的候选，在映射的派发路径内缺少对应 CS，包括内河及小写对象的 DEPARE02、OBSTRN04、TOPMARI1 和自船等航海员对象。使用 `unhandled_cs` 查看具体行。[新对象和覆盖过程](../../sdk/qt/lookup_conditions.cpp) · [条件限制](../../sdk/qt/traffic_rules.cpp)
+1,764 条基础地理或元对象候选引用 14 个条件过程名称，固定版注册了其中 13 个。符号化锚地 RCID 32377 的 RESARE01 在原版和 SDK 中均无附加图元，该行的直接符号和边界仍执行。开发回归分别检查限制区和附加限制、定位质量、岸工、深度、测深、灯光、顶标、水下危险、覆盖界线及新对象的编码指令。不同条件分支及正式库差异需对照相应场景。还有 16 条来自其他输入或来源未明的候选，在映射的派发路径内缺少对应 CS，包括内河及小写对象的 DEPARE02、OBSTRN04、TOPMARI1 和自船等航海员对象。使用 `unhandled_cs` 查看具体行。[新对象和覆盖过程](../../sdk/qt/lookup_conditions.cpp) · [条件限制](../../sdk/qt/traffic_rules.cpp)
 
 ## 有独立预期的抽样
 

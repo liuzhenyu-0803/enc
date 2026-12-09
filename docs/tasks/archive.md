@@ -187,3 +187,11 @@
 - 范围覆盖 171 个海上地理或元对象类及五张查找表的 1,764 条候选。1,760 条有合法命中样例，其中 1,712 条能产生图形或文字，48 条原表指定为空。另 4 条已登记命中条件或字典限制。独立原版条件对照补充顶标、沉船与碍航物的属性分支。[五表统计](../verification/native-rule-coverage.md)
 - 固定 OpenCPN 5.14.2 图像上，巴尔的摩港昼、昏、夜和 S-64 陆标、相邻沉船、碍航区分别与 Qt 和原生 GL 的整图一致。顶标 #196 在简化表留空、在纸图表绘 TOPMAR24，两幅图只相差 158 个像素。独立检查过比例阈值两侧的宿主提示，以及共用和独立边的元要素开关。[整图与复跑](../verification/native-gl-overlay.md) · [尺度原图](../verification/opencpn-scale-reference.md)
 - 在两档建库简化设置下对照三幅 ENC 的 64 个危险物，并核对 16 个边界查询。解码和编译缓存仍共用 64 MiB 预算，三幅真实海图的往返路线只解码三次。[水域关联](../verification/associated-waters.md) · [缓存回归](../verification/native-route-performance.md)
+
+## 对齐解码后的条件规则与危险物三角网判定
+
+- 类型：任务
+- 状态：已完成
+- 交付：按 OpenCPN 5.14.2 的五张查找表派发解码后的要素，生产端复用可移植的上游条件函数和制图资源。修正危险物、水深、岸线与限制区、灯标和顶标等分支，以及潮流箭头、面透明度、普通测深、名称文字和对象优先级。核心可独立于 Qt、wxWidgets 使用。[五表和条件过程](../verification/native-rule-coverage.md) · [普通绘制指令](../verification/lookup-engine.md)
+- 危险物：从同一海图单元的源空间边调用同版组环和 GLU 三角剖分，按 SENC 次序、包围框和实际三角形选取关联水域。三幅实图的 64 个危险物分别核对两档建库简化。US5BALBA 的 115 个水域两档共 3,031 组图元、21,114 个顶点与原版在分组、次序和顶点比特上吻合。[实图与日期线边界](../verification/associated-waters.md)
+- 验收：11,781 组输入与原版选行结果全部一致。Release 全量 78/78 通过；本机 34 幅 NOAA 海图都能读取。Qt 与原生 GL 均能逐像素复现开启普通测深的港图。独立无 Qt 的 EGL 消费程序通过 ES 3 绘制、拾取沉船 #352 和宿主帧缓冲恢复检查。[测深原图](../design/depth-portrayal.md) · [灯标逐帧与指令](../verification/native-lights.md) · [独立宿主](../design/mapbox-android-layer.md)

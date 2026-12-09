@@ -95,6 +95,8 @@ private slots:
         depth->setValue(9.99);
         const auto ordinary = referencePixels(*map, sounding10);
         depth->setValue(10);
+        QCOMPARE(referencePixels(*map,sounding10),ordinary);
+        depth->setValue(10.1);
         const auto emphasized = referencePixels(*map, sounding10);
         QVERIFY(ordinary != emphasized);
         // 只有锚点附近的数字由灰变深，水深分区与实际安全线应保持相同。

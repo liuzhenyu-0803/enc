@@ -32,6 +32,8 @@ public:
     static HazardSymbols load(const std::filesystem::path& directory, ColorScheme scheme);
     const SymbolAtlas& atlas() const { return atlas_; }
     const AtlasMark* find(const std::string& name) const;
+    // LIGHTS 的 BBObj 只对真正选用的位图扩张。表中也可为同名矢量保留备选图块。
+    const AtlasMark* selectedRaster(const std::string& name) const {return vectors_.count(name) ? nullptr : find(name);}
     ColorScheme scheme() const { return scheme_; }
     const AreaGraphics& areas() const { return *areas_; }
     const LookupRules& rules() const { return *rules_; }

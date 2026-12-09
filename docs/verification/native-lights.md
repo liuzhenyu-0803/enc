@@ -8,7 +8,7 @@ S-64 的 AA5STNDR，版次 1、更新 0，固定相机为 10.1535°E、10.1486°
 |---|---|
 | LIGHTS #1 | 白灯的黄色灯芒及灯质 |
 | LIGHTS #118 | 灯色缺失，使用 LITDEF11 的洋红灯芒 |
-| LIGHTS #27 | 扇区弧、黑色轮廓、两条虚线边以及灯质 `Fl(2) 5s`。两侧原始角度 270° 和 0° |
+| LIGHTS #27 | 扇区弧、黑色轮廓、两条虚线边以及灯质 `Fl2 5s`（记录中的 `SIGGRP` 是字符 `2`）。两侧原始角度 270° 和 0° |
 | FERYRT #28、#29、#135 | 两条黑色航渡线及一条洋红航渡线；每条线包含交替的矢量笔迹和末端实线 |
 
 发行版读取 `[Settings/ObjectFilter]` 的用户分类开关后，可在同一视口单独隐藏 FERYRT。MARINERS_STANDARD 的全部类开启时，整图与 OTHER 原参照的 RGB 及 PNG 摘要都相同。只关 FERYRT 后有 1,199 个像素变化，边界框为 x ∈ [0,414)、y ∈ [58,619)。单类关闭帧的 RGB SHA-256 为 `4387fc49ea3463d20582b8fe8bf2b47ff52649531b7f90b937e107f9a7ab8151`。原先的 899 个 SDK 差异中，779 处属于原航渡线笔身，120 处是 SDK 多画的线尾像素。上游 HPGL 笔身透明度为 255/256。最后一组 HPGL 已设置的笔宽继续用于不足一周期的尾段。SDK 统一按此规则提交复合线。[复合线绘制](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib/src/s52plib.cpp#L6540-L6836) · [HPGL 笔迹](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib/src/s52plib.cpp#L11925-L12019)
@@ -16,6 +16,12 @@ S-64 的 AA5STNDR，版次 1、更新 0，固定相机为 10.1535°E、10.1486°
 ## 图形与文字
 
 SDK 移植固定标签的 LIGHTS06、LITDSN01、灯弧片元和矢量灯芒逻辑。该标签同位灯改转 45° 的代码被注释；运行分支保持 135°。同位同灯质消重，不同灯质使用第二行。扇区灯质不追加灯色。原版的设备毫米影响扇区半径、线宽和虚线长度。独立小屏测试用 73 mm 宽和 312 mm 宽、同一像素密度，验证灯弧取显示器宽度；桌面缩窄窗口不改变该物理宽度。[条件与灯质](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib/src/s52cnsy.cpp) · [移植入口](../../sdk/gl/light_marks.cpp) · [灯弧](../../sdk/gl/light_arcs.cpp)
+
+原生图层和 Qt 从同一个 `LIGHTS05` 获取 SY、CA 和 TX，生产使用的函数体由固定提交抽出。以独立 x86 wxWidgets 运行上游原函数获得 376 组输出，覆盖全部 29 种灯质、各灯色、射程、遮蔽、扇区端点、源次序及图面文字。8.5 米在固定版本的灯质中显示为 9m，邻近非中点分别舍入。单元中的同位灯按 SENC 的经纬度双精度值比较，避免两盏相邻的灯因浮点投影重合而相互遮掉注记。[原版函数](../../third_party/opencpn/portrayal/lights.inc) · [SDK 适配](../../sdk/src/light_procedure.cpp) · [原版指令记录](../../tests/data/portrayal-reference/lights05-cases.tsv)
+
+原生图层和 Qt 主窗口先用源经纬度范围、显示类别及 SCAMIN 筛选候选，再按 SENC 原序计算第一次可见的灯。平移重绘从每幅图的缓存取得之前的指令。单幅的接边裁剪变体复用同一缓存，拼图中的单元按当前宿主的绘制顺序共用上一盏灯的位置和说明；另起一个宿主会建立独立状态。涉及海员显示参数的切换重算条件规则，并保留原过程的上一盏灯。专测中，A 和 C 是同位红灯，B 在远处。先看 A/C 时 C 的文字省略，首次看整图按 A、B、C 求值时 C 有文字。原版对相应访问顺序的输出、平移返回、改变避让开关及宿主隔离均有记录。Qt 主窗口、QPainter 对照、点选及原生图层共用同一首次可见索引。点选按整个相机视口更新条件状态，然后才用点击窗口搜寻具体墨迹。[原版可见性与缓存](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib/src/s52plib.cpp#L7789-L7858) · [首次可见轨迹](../../tests/data/portrayal-reference/lights05-history.tsv)
+
+首次查看屏幕边缘的灯时，原版使用灯位四边各一角分的地理框。绘过后，位图按定位点和完整图块扩张，灯弧按圆心与半径扩张，TX 按实测文字框扩张。扇区的方位虚线和缓存矢量灯芒的透明纹理边缘不计入地理框。首次文字指令被避让时仍会写回测量框。缩放或修改显示设置会围绕灯位缩放有效框并清除有效标志，原版继续用这些边界判断位置，下次扩大时首条实际写回的指令会替换这个框。Qt 和原生图层共用扩张、换日线处理和失效逻辑。独立程序直接执行固定提交的位置检查、缩放和经纬度扩张函数，逐帧记录可见性、有效标志、四条边和灯质命令。30 帧覆盖灯弧、位图、特殊矢量、没有文字的灯芒和跨 180° 经线的扇区。Qt 另以真实字体在 96 和 144 DPI 复核先看到整灯、再平移到只剩文字时的绘图和点选。[原版包围框轨迹](../../tests/data/portrayal-reference/lights05-bounds.tsv) · [上游缩放逻辑](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/gui/src/s57chart.cpp#L4434-L4476) · [直接复用的经度扩张](../../third_party/opencpn/geoprim/light_bounds.inc)
 
 灯芒按原始 XML 指令栅格化到透明的二次幂纹理，保留 Windows 原版色键、宽笔端帽、整数坐标变换与重复寻址。测试对四种灯芒、三套配色及八档密度（约 3.78 至 31 px/mm），逐一比较纹理中的所有 RGBA 字节。96 组与独立 Windows GDI 对照相同。宽笔轮廓来自对空白路径调用 WidenPath，重建工具只使用笔宽及方向。运行时 SDK 仅使用 C++、显示表及几何数据。测试套件 4 项通过，含初始化及清理。[纹理实现](../../sdk/gl/light_flare.cpp) · [笔形重建工具](../../tools/capture_opencpn_pen_geometry.py) · [独立对照](../../tests/native_lights_test.cpp)
 
@@ -26,6 +32,7 @@ SDK 移植固定标签的 LIGHTS06、LITDSN01、灯弧片元和矢量灯芒逻�
 在已有 x86 MSVC、OpenCPN 发行版与同版 wxWidgets 头文件的环境中运行。下列 `$capture` 按 AA5DBASE 说明配置，`$cell` 指向 S-64 Standard/ENC_ROOT/AA5STNDR.000。原生重绘使用此文件和上游原始底图。[采集工具与环境](aa5dbase-reference.md)
 
 ```powershell
+python -B tools/capture_opencpn_lights.py --source $env:OPENCPN_SOURCE --install $env:OPENCPN_INSTALL --wx-include (Join-Path $env:WX_ROOT include) --output tests/data/portrayal-reference/lights05-cases.tsv
 python -B tools/capture_opencpn_reference.py @capture --s64-standard $cell --output build/lights-ref
 python -B tools/capture_opencpn_reference.py @capture --s64-standard $cell --mariner-hide NONE --output build/lights-ref
 python -B tools/capture_opencpn_reference.py @capture --s64-standard $cell --mariner-hide FERYRT --output build/lights-ref

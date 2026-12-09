@@ -6,9 +6,9 @@
 #include <QImage>
 #include <QPointF>
 #include <QVector>
+#include <QTransform>
 
 class QPainter;
-class QPainterPath;
 
 namespace enc::qt {
 
@@ -28,11 +28,16 @@ struct WreckSoundingGlyph {
 QVector<const WreckSoundingGlyph*> wreckSoundingGlyphs(double depth, double safetyDepth, bool swept,
                                                        bool unreliable, ColorScheme scheme);
 
-// 供网格后端使用的 96 DPI 填充轮廓，数字、质量标记与 Qt 绘制共用码位。
-QPainterPath soundingOutline(double depth, bool swept, bool unreliable);
+// GetDoublePixFromLLROT 使用精确半幅宽高；其它 ENC 图示以截整半幅定位。
+inline QTransform soundingTransform(const QTransform& projection, const QRectF& viewport, double ratio)
+{
+    const auto size = projection.mapRect(viewport).size() * ratio;
+    return projection * QTransform::fromTranslate((qRound64(size.width()) % 2) * .5 / ratio,
+                                                    (qRound64(size.height()) % 2) * .5 / ratio);
+}
 
 // 在逻辑像素锚点处放置米制测深数字及质量记号，并按屏幕像素密度缩放。
 void drawSounding(QPainter& painter, QPointF anchor, double depth, double safetyDepth,
-                  bool swept, bool unreliable, double pixelsPerMm, ColorScheme scheme);
+                  bool swept, bool unreliable, double dpi, double pixelsPerMm, ColorScheme scheme);
 
 } // namespace enc::qt

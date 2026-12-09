@@ -4,6 +4,7 @@
 #include <enc/day_chart.h>
 #include <enc/gl/color.h>
 #include <enc/gl/line_style.h>
+#include <enc/qt/native_sounding_font.h>
 
 #include <QImage>
 #include <QOffscreenSurface>
@@ -477,12 +478,83 @@ private slots:
         QVERIFY(line.safety && line.lowAccuracy);
         QCOMPARE(line.color(), enc::ChartColor::DEPSC);
         QCOMPARE(line.width(), 2);
-        QCOMPARE(line.priority(), 8);
+        QCOMPARE(line.priority(), 5);
+        QVERIFY(!line.aboveScaleMinimum(100000001,10000));
+        QVERIFY(line.aboveScaleMinimum(100000002,10000));
+        const auto ordinary=enc::depthContourStyle({5.,5.,false,false},10.,selected);
+        QCOMPARE(ordinary.priority(),5);
+        QVERIFY(!ordinary.aboveScaleMinimum(10000,10000) && ordinary.aboveScaleMinimum(10001,10000));
+        const auto lineArea=enc::depthContourStyle({8.,12.,true,false},10.,selected);
+        QVERIFY(lineArea.safety);
+        QCOMPARE(lineArea.priority(),3);
         const auto water = enc::depthAreaStyle(10, 20, 10);
         QCOMPARE(water.color, enc::ChartColor::DEPMD);
         QVERIFY(water.priority < line.priority());
         QVERIFY(enc::showSeabedSafetyEdge(5, 20, 5, 10, selected));
         QVERIFY(!enc::showSeabedSafetyEdge(5, 20, 20, 10, selected));
+    }
+
+    // 固定版条件源码的边界值：候选容差、显式零米、QUAPOS 空指令及独立深水阈值。
+    void originalDepthBranches()
+    {
+        using namespace enc;
+        QVERIFY(!selectSafetyContour({5,40},10));
+        QCOMPARE(selectSafetyContour({5,40},40).value(),40.);
+        QVERIFY(depthContourStyle({20.00005,20.00005,false,false},12,20).safety);
+        QVERIFY(!depthContourStyle({20.0002,20.0002,false,false},12,20).safety);
+        const auto hidden=depthContourStyle({10,10,false,false,1},10,{});
+        QVERIFY(hidden.safety && !hidden.visible);
+        QCOMPARE(depthAreaStyle(50,51,60).color,ChartColor::DEPDW);
+        FeatureInfo dredged;
+        dredged.objectClass="DRGARE";
+        QCOMPARE(QString::fromStdString(depthAreaCommands(dredged,10)),
+                 QStringLiteral("AC(DEPMD);AP(DRGARE01);LS(DASH,1,CHGRF)"));
+    }
+
+    // 从独立的 x86 wx 原函数采集完整指令及类别，同时检查 SDK 可见性和线型。
+    void upstreamDepthMatrix()
+    {
+        QFile file(QFINDTESTDATA("data/portrayal-reference/depth-conditions.tsv"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        file.readLine();
+        int defined=0,observed=0;
+        while (!file.atEnd()) {
+            const auto row=file.readLine().trimmed().split('\t');
+            QCOMPARE(row.size(),11);
+            const auto value=[&](int i)->std::optional<double> {
+                return row[i].isEmpty() ? std::nullopt : std::optional<double>(row[i].toDouble());
+            };
+            const double safety=row[2].toDouble();
+            QByteArray instructions;
+            bool displayBase=false;
+            if (row[1]=="area") {
+                enc::FeatureInfo f;
+                f.objectClass=row[0].toStdString();
+                if (value(4)) f.attributes.emplace_back("DRVAL1",row[4].toStdString());
+                if (value(5)) f.attributes.emplace_back("DRVAL2",row[5].toStdString());
+                instructions=QByteArray::fromStdString(depthAreaCommands(f,safety));
+            } else {
+                enc::DayFeature f;
+                f.depthAreaLine=row[0]=="DEPARE";
+                f.depthMin=value(4);
+                f.depthMax=value(5);
+                f.contourDepth=value(6);
+                f.positionQuality=row[7].toInt();
+                const auto style=depthContourStyle(prepareDepthContour(f),safety,value(3));
+                displayBase=style.safety;
+                QCOMPARE(style.priority(),f.depthAreaLine ? 3 : 5);
+                QCOMPARE(style.aboveScaleMinimum(200001,200000),!style.safety);
+                if (style.visible) {
+                    instructions=QByteArray("LS(")+(style.lowAccuracy?"DASH,":"SOLD,")+
+                                 (style.safety?"2,DEPSC)":"1,DEPCN)");
+                }
+            }
+            QVERIFY2(instructions==row[8],(row.join('\t')+" => "+instructions).constData());
+            QCOMPARE(displayBase,bool(row[9].toInt()));
+            if (row[10]=="defined") ++defined; else ++observed;
+        }
+        QCOMPARE(defined,91);
+        QCOMPARE(observed,6);
     }
 
     // 固定阈值、几何、像素密度和相机，以对照色表的独立数值检查每种笔色。
@@ -510,11 +582,9 @@ private slots:
             {{35, 42}, "#525a5c", "#363c3d", "#252929"},  // DEPSC
             {{35, 50}, "#525a5c", "#363c3d", "#252929"},  // CSTLN
             {{35, 51}, "#d3a6e9", "#3a1439", "#341234"},  // CHMGF 雷达显著岸线铺底
-            {{22, 70}, "#070707", "#474e4f", "#2b3030"},  // SNDG2
-            {{46, 70}, "#7d898c", "#292e2e", "#1f2223"},  // SNDG1
-            {{110,74}, "#a3b4b7", "#292e2e", "#070707"},  // NODTA 缺测面底色
-            {{70, 75}, "#7d898c", "#363c3d", "#1f2223"},  // CHGRD 缺测面边框
-            {{96, 96}, "#7d898c", "#363c3d", "#1f2223"}   // CHGRD 缺测面交错短横
+            {{110,74}, "#83b295", "#15251f", "#080b09"},  // 无两限的 DEPARE 命中默认行
+            {{70, 75}, "#83b295", "#15251f", "#080b09"},  // 默认行不生成额外边框
+            {{96, 96}, "#83b295", "#15251f", "#080b09"}   // 默认行不生成 PRTSUR01
         };
         for (const auto& probe : probes) {
             QCOMPARE(day.pixelColor(probe.point), QColor(probe.day));
@@ -579,7 +649,7 @@ private slots:
         QCOMPARE(inkPixels(distantFrame, {65, 50, 30, 26}), 0);
     }
 
-    // 原始线状水深区可在真实水深区间内描边；未知深度不能被当成零米实测值。
+    // DEPCNT02 的缺失 VALDCO 局部初值为零，会在请求零米时提升线型；查询的源水深仍缺失。
     void encodedDepthAreaLine()
     {
         enc::DayChart chart;
@@ -595,7 +665,7 @@ private slots:
         const auto inRange = render(portrayal, {10, 30, true});
         QCOMPARE(inRange.pixelColor(60, 40), QColor(82, 90, 92));
         const auto atZero = render(portrayal, {0, 30, true});
-        QCOMPARE(atZero.pixelColor(60, 70), QColor(125, 137, 140));
+        QCOMPARE(atZero.pixelColor(60, 70), QColor(82, 90, 92));
         QCOMPARE(atZero.pixelColor(60, 40), QColor(125, 137, 140));
     }
 
@@ -609,11 +679,13 @@ private slots:
         area.areas.push_back({{{-10,-8}, {10,-8}, {10,8}, {-10,8}}, {}});
         chart.features.push_back(area);
         const enc::qt::DayPortrayal portrayal(chart, 0);
-        enc::DepthDisplaySettings settings{10, 10, true};
+        enc::DepthDisplaySettings settings{10, 10.1, true};
         const auto shallowInk = render(portrayal, settings);
         QCOMPARE(shallowInk.pixelColor(25, 25), QColor(186, 213, 225));
         settings.safetyDepth = 9;
         const auto deepInk = render(portrayal, settings);
+        settings.safetyDepth = 10;
+        QCOMPARE(render(portrayal,settings),deepInk); // 原 SNDFRM02 比较 10.01 米。
         QCOMPARE(deepInk.pixelColor(25, 25), shallowInk.pixelColor(25, 25));
         int minShallow = 255, minDeep = 255;
         for (int x = 63; x <= 95; ++x)
@@ -630,36 +702,57 @@ private slots:
         QCOMPARE(higher.pixelColor(76, 64), higher.pixelColor(25, 25));
     }
 
-    // 检查下沉码位、整数深度、干出线、扫海括号及低质量圈。
+    // 按原版 RenderMPSArray 的码位和宿主经校准的设备字体独立合成整幅期望图。
     void digitsAndQuality()
     {
-        const auto base = pointImage(1);
-        QCOMPARE(inkPixels(base, {82, 63, 7, 12}), 0);
-        QVERIFY(inkPixels(pointImage(1.2), {82, 64, 7, 10}) > 0);
-        QCOMPARE(pointImage(31.9), pointImage(31));
-        QVERIFY(pointImage(30.9) != pointImage(30));
-        QCOMPARE(inkPixels(pointImage(99), {67, 59, 7, 12}), 0);
-        QVERIFY(inkPixels(pointImage(100), {67, 59, 7, 12}) > 0);
-        QVERIFY(inkPixels(pointImage(1000), {89, 59, 7, 12}) > 0);
-        QVERIFY(inkPixels(pointImage(10000), {60, 59, 7, 12}) > 0);
-        QCOMPARE(inkPixels(base, {72, 71, 11, 2}), 0);
-        QVERIFY(inkPixels(pointImage(-1), {72, 71, 11, 2}) > 4);
-        for (int value : {3, 4, 5, 8, 9}) {
-            enc::SoundingGroup low;
-            low.quality = {1, value};
-            QVERIFY(inkPixels(pointImage(1, low), {64, 60, 4, 9}) > 0);
-        }
+        const auto font=enc::qt::nativeSoundingFont(96,96./25.4);
+        QVERIFY(font && font->atlas);
+        const auto digits=[&](std::initializer_list<int> codes,QColor color) {
+            QImage frame(160,128,QImage::Format_ARGB32_Premultiplied);
+            frame.fill(noData);
+            QPainter painter(&frame);
+            for (int code : codes) {
+                const int slot=code/10, digit=code%10;
+                const auto& src=font->digits[digit];
+                const int x=80-int((slot<4 ? slot*src.width : slot==4 ? -src.width : 0)*font->dipFactor);
+                const int y=64-int((slot<5 ? src.height/2 : src.height/5)*font->dipFactor);
+                QImage image(src.width,src.height,QImage::Format_ARGB32_Premultiplied);
+                for (int row=0; row<src.height; ++row) for (int col=0; col<src.width; ++col) {
+                    const auto idx=(src.top+row)*font->atlas->width+src.left+col;
+                    color.setAlpha(font->atlas->rgba[4*idx+3]);
+                    image.setPixelColor(col,row,color);
+                }
+                painter.drawImage(x,y,image);
+            }
+            painter.end();
+            return frame;
+        };
+        const QColor shallow(7,7,7),deep(125,137,140);
+        const auto base=pointImage(1);
+        QCOMPARE(base,digits({11},shallow));
+        QCOMPARE(pointImage(1.2),digits({11,52},shallow));
+        QCOMPARE(pointImage(31.9),digits({13,1},deep));
+        QCOMPARE(pointImage(30.9),digits({23,10,59},deep));
+        QCOMPARE(pointImage(1234),digits({21,12,3,44},deep));
+        QCOMPARE(pointImage(100001),pointImage(99999)); // SNDFRM02 把异常大值写为 99999。
+        QCOMPARE(pointImage(-100001),pointImage(0));
+        QVERIFY(pointImage(-1)!=base);
         enc::SoundingGroup low;
-        low.positionQuality = 4;
-        const auto ring = pointImage(1, low);
-        low.positionQuality = 0;
-        low.status = {18};
-        QCOMPARE(pointImage(1, low), ring);
-        low.status = {1};
-        low.quality = {1};
-        QCOMPARE(pointImage(1, low), base);
-        low.technique = {6};
-        QVERIFY(inkPixels(pointImage(1, low), {67, 75, 25, 3}) > 10);
+        low.positionQuality=4;
+        const auto ring=pointImage(1,low);
+        QVERIFY(ring!=base);
+        low.positionQuality=0;
+        for (int value : {3,4,5,8,9}) {
+            low.quality={1,value};
+            QCOMPARE(pointImage(1,low),ring);
+        }
+        low.quality={1};
+        low.status={18};
+        QCOMPARE(pointImage(1,low),ring);
+        low.status={1};
+        QCOMPARE(pointImage(1,low),base);
+        low.technique={6};
+        QVERIFY(pointImage(1,low)!=base && pointImage(1,low)!=ring);
     }
 
     // 视口之外的锚点仍可贡献符号边缘，单元覆盖孔内不能留下像素。
@@ -672,7 +765,7 @@ private slots:
         chart.soundings.push_back(group);
         const enc::qt::DayPortrayal portrayal(chart, 0);
         QPainterPath coverage;
-        coverage.addRect(extent);
+        coverage.addRect(extent.adjusted(-2,0,0,0));
         coverage.addRect(QRectF(-2, -2, 4, 4));
         std::size_t submitted = 0;
         const auto image = render(portrayal, {}, 0, &submitted, coverage);

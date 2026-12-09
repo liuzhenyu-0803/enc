@@ -1,114 +1,18 @@
-// 按 SNDFRM02 的米制码位独立绘制数字。所有点共用字形，不依赖系统字体。
+// 普通测深与危险物标深共用 SNDFRM02，分别按 RenderMPSArray 的设备字体和制图表 SY 绘制。
 #include "depth_symbols.h"
-#include <enc/hazard_portrayal.h>
 #include "chart_palette.h"
+#include "gl_chart_primitives.h"
+#include <QPaintEngine>
+#include "hazard_portrayal.h"
 #include "lookup_graphics.h"
-
+#include "straight_image.h"
+#include <enc/qt/native_sounding_font.h>
 #include <QPainter>
-#include <QPainterPath>
 #include <array>
-#include <cmath>
+#include <map>
 
 namespace enc::qt {
 namespace {
-
-// 字身 6 × 10，码距 7，各码位以测点为共同锚点。曲线以字身左上角为原点。
-const std::array<QPainterPath, 10>& digits()
-{
-    static const auto paths = [] {
-        std::array<QPainterPath, 10> glyph;
-        glyph[0].addRoundedRect(QRectF(0.7, 0.6, 4.6, 8.6), 2.2, 2.2);
-
-        glyph[1].moveTo(1.1, 2.3);
-        glyph[1].lineTo(3.4, 0.6);
-        glyph[1].lineTo(3.4, 9.2);
-
-        glyph[2].moveTo(0.7, 2.5);
-        glyph[2].cubicTo(1.4, -0.7, 5.7, -0.1, 5.2, 3.0);
-        glyph[2].quadTo(4.8, 4.9, 0.7, 9.2);
-        glyph[2].lineTo(5.4, 9.2);
-
-        glyph[3].moveTo(0.7, 1.7);
-        glyph[3].cubicTo(4.9, -1.8, 7.2, 3.6, 2.6, 4.5);
-        glyph[3].cubicTo(7.2, 4.1, 5.5, 12.2, 0.6, 8.0);
-
-        glyph[4].moveTo(4.2, 9.4);
-        glyph[4].lineTo(4.2, 0.6);
-        glyph[4].lineTo(0.5, 6.2);
-        glyph[4].lineTo(5.5, 6.2);
-
-        glyph[5].moveTo(5.2, 0.7);
-        glyph[5].lineTo(1.1, 0.7);
-        glyph[5].lineTo(0.9, 4.7);
-        glyph[5].cubicTo(7.2, 1.4, 6.3, 12.4, 0.6, 8.2);
-
-        glyph[6].moveTo(4.9, 1.0);
-        glyph[6].cubicTo(1.0, -0.5, 0.2, 4.6, 0.8, 7.1);
-        glyph[6].cubicTo(1.4, 11.1, 6.1, 9.6, 5.2, 6.0);
-        glyph[6].quadTo(4.4, 2.8, 0.8, 5.7);
-
-        glyph[7].moveTo(0.6, 0.7);
-        glyph[7].lineTo(5.4, 0.7);
-        glyph[7].lineTo(1.8, 9.3);
-
-        glyph[8].addEllipse(QRectF(0.9, 0.6, 4.2, 4.0));
-        glyph[8].addEllipse(QRectF(0.6, 4.6, 4.8, 4.7));
-
-        glyph[9].moveTo(1.0, 9.0);
-        glyph[9].cubicTo(5.1, 10.6, 5.7, 5.3, 5.2, 2.8);
-        glyph[9].cubicTo(4.5, -1.3, -0.3, 0.3, 0.8, 4.1);
-        glyph[9].quadTo(1.9, 7.1, 5.1, 4.3);
-        return glyph;
-    }();
-    return paths;
-}
-
-// 各后端复用相同的码位布局与标记，每次回调给出中心线及其相对标位的偏移。
-template<class Draw>
-void visitSoundingStrokes(double depth, bool swept, bool unreliable, const Draw& draw)
-{
-    // 米制数字采用五个整数码位；无有效码位的源值不应变成另一个水深。
-    const double magnitude = std::abs(depth);
-    if (!(magnitude < 100000.0))
-        return;
-    const int decimetres = int(std::floor(magnitude * 10.0 + 1e-8));
-    const int whole = decimetres / 10;
-    const int fraction = whole < 31 ? decimetres % 10 : 0;
-    if (unreliable) {
-        QPainterPath circle;
-        circle.addEllipse(QPointF(), 14., 14.);
-        draw(circle, QPointF());
-    }
-    if (swept) {
-        QPainterPath bracket(QPointF(-12,8));
-        bracket.lineTo(-12,12);
-        bracket.lineTo(10,12);
-        bracket.lineTo(10,8);
-        draw(bracket, QPointF());
-    }
-    if (depth < 0) {
-        QPainterPath underline(QPointF(-7,7.5));
-        underline.lineTo(1,7.5);
-        draw(underline, QPointF());
-    }
-    // 小数码位在右侧下沉；较大深度的整数利用测点两侧的码位居中排列。
-    int unitsX = -5;
-    if (whole >= 1000)
-        unitsX = 9;
-    else if (whole >= 100 || (whole >= 31 && depth >= 0))
-        unitsX = 2;
-    int value = whole;
-    do {
-        draw(digits()[value % 10], QPointF(unitsX, -4));
-        unitsX -= 7;
-        value /= 10;
-    } while (value > 0);
-    if (fraction)
-        draw(digits()[fraction], QPointF(2, 0));
-}
-
-constexpr double penWidth = 1.15;
-
 // 查找实际 SY 资源。日、昏、夜使用同一定位点，位图尺寸沿用桌面源像素。
 WreckSoundingGlyph soundingGlyph(const QString& name, ColorScheme scheme)
 {
@@ -167,36 +71,62 @@ QVector<const WreckSoundingGlyph*> wreckSoundingGlyphs(double depth, double safe
     return result;
 }
 
-QPainterPath soundingOutline(double depth, bool swept, bool unreliable)
+// Qt 光栅和 GL 共用宿主数字字体的透明度图集。每个设备、配色只创建一次带色纹理。
+static const QImage& digitAtlas(const std::shared_ptr<const gl::SoundingFont>& font, QColor color)
 {
-    QPainterPathStroker pen;
-    pen.setWidth(penWidth);
-    pen.setCapStyle(Qt::RoundCap);
-    pen.setJoinStyle(Qt::RoundJoin);
-    QPainterPath outline;
-    outline.setFillRule(Qt::WindingFill);
-    visitSoundingStrokes(depth, swept, unreliable, [&](const QPainterPath& path, QPointF offset) {
-        outline.addPath(pen.createStroke(path).translated(offset));
-    });
-    return outline;
+    using Key = std::pair<std::shared_ptr<const gl::SoundingFont>, QRgb>;
+    static thread_local std::map<Key, QImage> cache;
+    const Key key{font, color.rgb()};
+    if (const auto it = cache.find(key); it != cache.end()) return it->second;
+    const auto& atlas = *font->atlas;
+    QImage image(atlas.width, atlas.height, QImage::Format_RGBA8888);
+    for (int y = 0; y < atlas.height; ++y) {
+        auto* pixel = image.scanLine(y);
+        for (int x = 0; x < atlas.width; ++x, pixel += 4) {
+            pixel[0] = uchar(color.red());
+            pixel[1] = uchar(color.green());
+            pixel[2] = uchar(color.blue());
+            pixel[3] = atlas.rgba[4 * (std::size_t(y) * atlas.width + x) + 3];
+        }
+    }
+    if (cache.size() >= 32) cache.clear();
+    return cache.emplace(key, std::move(image)).first->second;
 }
 
+// 数字使用设备字库及原版定位组，扫测、干出与可靠度记号使用同版图集或矢量符号。
 void drawSounding(QPainter& painter, QPointF anchor, double depth, double safetyDepth,
-                  bool swept, bool unreliable, double pixelsPerMm, ColorScheme scheme)
+                  bool swept, bool unreliable, double dpi, double pixelsPerMm, ColorScheme scheme)
 {
-    const auto ink = chartColor(scheme, depth <= safetyDepth ? ChartColor::SNDG2 : ChartColor::SNDG1);
+    const double ratio = painter.device()->devicePixelRatioF();
+    const auto font = nativeSoundingFont(dpi * ratio, pixelsPerMm);
+    if (!font) return;
     painter.save();
-    painter.translate(anchor);
-    const double unit = pixelsPerMm * 25.4 / 96.0;
-    painter.scale(unit, unit);
-    painter.setBrush(Qt::NoBrush);
-    painter.setPen(QPen(ink, penWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    visitSoundingStrokes(depth, swept, unreliable, [&](const QPainterPath& path, QPointF offset) {
-        painter.translate(offset);
-        painter.drawPath(path);
-        painter.translate(-offset);
-    });
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    QVector<GlDigit> digits;
+    QColor ink;
+    for (const auto* glyph : wreckSoundingGlyphs(depth, safetyDepth, swept, unreliable, scheme)) {
+        const auto slot = glyph->name[6].digitValue(), digit = glyph->name[7].digitValue();
+        if (slot >= 0 && slot <= 5 && digit >= 0) {
+            const auto color = glyph->name[5] == QLatin1Char('G') ? ChartColor::SNDG1 : ChartColor::SNDG2;
+            const auto& source = font->digits[digit];
+            const auto box = font->digitBox(slot, digit);
+            ink = chartColor(scheme,color);
+            digits.push_back({{source.left,source.top,source.width,source.height},{box.left,box.top}});
+        } else if (glyph->image.isNull()) {
+            drawNavSymbol(painter, glyph->vector, anchor, dpi, scheme);
+        } else {
+            drawStraightImage(painter, hazardBitmapBounds(glyph->bounds96,dpi,ratio).translated(anchor),
+                              lookupEngine().symbolAtlas(scheme), ImageInk::Symbol, glyph->atlasRect);
+        }
+    }
+    if (!digits.isEmpty() && (painter.paintEngine()->type()!=QPaintEngine::OpenGL2 ||
+        !drawChartGlDigits(painter,anchor,digitAtlas(font,Qt::white),digits,ink))) {
+        const auto& atlas=digitAtlas(font,ink);
+        for (const auto& digit : digits) {
+            const QRectF target(anchor+QPointF(digit.offset)/ratio,QSizeF(digit.source.size())/ratio);
+            drawStraightImage(painter,target,atlas,ImageInk::Text,digit.source);
+        }
+    }
     painter.restore();
 }
-
 } // namespace enc::qt

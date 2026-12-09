@@ -1,6 +1,7 @@
 // 以独立导出的 NOAA、IHO 源记录及可控的日期线水域核查沉船读取。
 #include <enc/day_chart.h>
 #include "../sdk/src/hazard_reader.h"
+#include "../sdk/src/senc_coordinates.h"
 
 #include <QDir>
 #include <QtTest>
@@ -143,7 +144,8 @@ private slots:
         const auto& wet = chart.wrecks.at(0).waters;
         QVERIFY(wet.size() == 1 && wet[0].objectClass == "DRGARE" && wet[0].underlying);
         const auto& hole = chart.wrecks.at(1).waters;
-        QVERIFY(chart.wrecks[0].portrayalWaters && chart.wrecks[0].portrayalWaters->size()==1);
+        // 这个人为构造的面原始范围为 [-179,179]。原版的源框粗筛在建网前排除 -179.25。
+        QVERIFY(chart.wrecks[0].portrayalWaters && chart.wrecks[0].portrayalWaters->empty());
         QVERIFY(chart.wrecks[1].portrayalWaters && chart.wrecks[1].portrayalWaters->empty());
         QVERIFY(chart.wrecks[4].portrayalWaters && chart.wrecks[4].portrayalWaters->empty());
         QVERIFY(hole.size() == 1 && hole[0].objectClass == "UNSARE" && !hole[0].depthMin);
@@ -321,6 +323,92 @@ private slots:
             QVERIFY(item.waters.empty());
             QVERIFY(item.portrayalWaters && item.portrayalWaters->size()==1);
             QCOMPARE(item.portrayalWaters->front().recordId,i==0?12:13);
+        }
+    }
+
+    // 日期线两侧分别建库；仅原始经度确实跨线的单个面才使用两侧合并后的原始范围。
+    void sourceDateLineBounds()
+    {
+        const auto coverage=[](double west,double east) {
+            enc::DayChart chart;
+            chart.objects.push_back({"M_COVR","",1,{{"CATCOV","1"}}});
+            auto& shape=chart.lookupFeatures.emplace_back();
+            shape.objectIndex=0;
+            shape.areas.push_back({{{west,-1},{east,-1},{east,1},{west,1},{west,-1}},{}});
+            return chart;
+        };
+        QCOMPARE(enc::senc::cellOrigin(coverage(179.75,180))->lon,179.5);
+        QCOMPARE(enc::senc::cellOrigin(coverage(-180,-179.75))->lon,-179.5);
+        auto chart=coverage(-180,180);
+        QCOMPARE(enc::senc::cellOrigin(chart)->lon,0.);
+        enc::s57::HazardReader reader(chart);
+        for (const auto [id,wkt]:{std::pair{1,"POINT(179.75 0)"},{2,"POINT(-179.75 0)"},{3,"POINT(0 0)"}})
+            reader.append(*makeFeature("WRECKS",id,1,wkt),enc::HazardKind::Wreck);
+        reader.index();
+        const enc::Ring east{{179.5,-1},{180,-1},{180,1},{179.5,1},{179.5,-1}};
+        const enc::Ring west{{-180,-1},{-179.5,-1},{-179.5,1},{-180,1},{-180,-1}};
+        const enc::Ring crossing{{179.5,-1},{-179.5,-1},{-179.5,1},{179.5,1},{179.5,-1}};
+        reader.associate(*makeFeature("DEPARE",10,3,"POLYGON((179.5 -1,180 -1,180 1,179.5 1,179.5 -1))"),
+                         [&](int) { return east; });
+        reader.associate(*makeFeature("DEPARE",11,3,"POLYGON((-180 -1,-179.5 -1,-179.5 1,-180 1,-180 -1))"),
+                         [&](int) { return west; });
+        reader.associate(*makeFeature("DEPARE",12,3,"POLYGON((179.5 -1,-179.5 -1,-179.5 1,179.5 1,179.5 -1))"),
+                         [&](int) { return crossing; });
+        for (int i=0;i<3;++i) {
+            const auto& match=chart.wrecks[i].portrayalWaters;
+            QVERIFY(match && match->size()==1);
+            QCOMPARE(match->front().recordId,10+i);
+        }
+    }
+
+    // 源面几何足够做精确查询，但 SENC 源边不足以成面时不能把查询结果充作显示水域。
+    void missingSencEdges()
+    {
+        enc::DayChart chart;
+        enc::s57::HazardReader reader(chart);
+        reader.append(*makeFeature("WRECKS",1,1,"POINT(0.5 0.5)"),enc::HazardKind::Wreck);
+        reader.index();
+        auto area=makeFeature("DEPARE",7,3,"POLYGON((0 0,1 0,1 1,0 1,0 0))");
+        reader.associate(*area,[](int) { return enc::Ring{}; });
+        const auto& item=chart.wrecks.front();
+        QVERIFY(item.waters.size()==1 && item.portrayalWaters && item.portrayalWaters->empty());
+        // 一条引用丢失时，仍保留其余源边能够闭合的轮廓。
+        const int ids[]={701,702},order[]={1,1};
+        area->SetField("NAME_RCID",2,ids);
+        area->SetField("ORNT",2,order);
+        reader.associate(*area,[](int id) {
+            return id==701 ? enc::Ring{} : enc::Ring{{0,0},{1,0},{1,1},{0,1},{0,0}};
+        });
+        QVERIFY(item.portrayalWaters && item.portrayalWaters->size()==1);
+        QCOMPARE(item.portrayalWaters->front().recordId,7);
+    }
+
+    // 直接读图遇到只有负覆盖的单元时，按原版用底层空间记录求参考点。
+    void sourceExtentFallback()
+    {
+        GDALAllRegister();
+        auto* driver=GetGDALDriverManager()->GetDriverByName("MEM");
+        QVERIFY(driver);
+        std::unique_ptr<GDALDataset,decltype(&GDALClose)> source(
+            driver->Create("",0,0,0,GDT_Unknown,nullptr),GDALClose);
+        QVERIFY(source);
+        auto* layer=source->CreateLayer("ConnectedNode",nullptr,wkbPoint,nullptr);
+        QVERIFY(layer);
+        for (bool hasCoordinates:{false,true}) {
+            if (hasCoordinates) {
+                OGRFeature node(layer->GetLayerDefn());
+                OGRPoint p(179.75,1.);
+                node.SetGeometry(&p);
+                QCOMPARE(layer->CreateFeature(&node),OGRERR_NONE);
+            }
+            enc::DayChart chart;
+            enc::s57::HazardReader reader(chart);
+            reader.append(*makeFeature("WRECKS",1,1,"POINT(179.75 1)"),enc::HazardKind::Wreck);
+            reader.index(source.get());
+            reader.associate(*makeFeature("DEPARE",7,3,"POLYGON((179.5 0,180 0,180 2,179.5 2,179.5 0))"));
+            const auto& item=chart.wrecks.front();
+            QVERIFY(item.waters.size()==1 && item.portrayalWaters);
+            QCOMPARE(item.portrayalWaters->size(),std::size_t(hasCoordinates));
         }
     }
 

@@ -77,7 +77,7 @@ private slots:
         cell.id = "TEXT";
         cell.coverage = {coast};
         auto chart = waterChart(coast);
-        chart.objects.push_back({"LNDARE","Harbor",8});
+        chart.objects.push_back({"LNDARE","Harbor",8,{{"OBJNAM","Harbor"}}});
         enc::ChartGeometry label;
         label.objectIndex = 1;
         label.primitive = 3;
@@ -392,8 +392,27 @@ private slots:
         }
         const auto hullPixels = actual.copy(QRect(hull - QPoint(12,12), QSize(25,25)));
         QVERIFY(countInk(hullPixels, qRgb(115,182,239)) > 10);
-        const auto linePixels = actual.copy(QRect(line - QPoint(6,6), QSize(13,13)));
-        QVERIFY(countInk(linePixels, qRgb(82,90,92), 20) >= 5);
+        // 从原顶点沿空间边 863 到第 9 段中点，避开覆盖原采样窗的航标。原版 GL 的 13×13 窗在
+        // 10 米设置下有 39 个 DEPSC 像素；5 米设置下为 26 个 DEPCN 像素。
+        constexpr enc::GeoPoint clearSegment{-76.5761014,39.2215621};
+        const QPoint onContour=transform.map(QPointF(clearSegment.lon,-clearSegment.lat)).toPoint();
+        const QRect lineSample(onContour-QPoint(6,6),QSize(13,13));
+        QVERIFY(actual.rect().contains(lineSample));
+        QCOMPARE(actual.copy(lineSample),original.copy(lineSample));
+        const auto onSegment=overlay.featuresAt(onContour,frame,reference.logicalDpiX(),settings);
+        QVERIFY(record(onSegment,"US5BALBA","DEPCNT",583)!=onSegment.end());
+        const auto highlighted=actual.copy(lineSample);
+        // 请求 5 米后选中 5.4 米等深线。15.2 米线回到普通 DEPCN，几何和相机保持相同。
+        settings.safetyContour=5;
+        QImage ordinary=original.copy();
+        QPainter other(&ordinary);
+        enc::qt::CoveragePortrayal::noData(other,frame.screenRect,reference.logicalDpiX(),enc::ColorScheme::Day);
+        overlay.paint(other,frame,settings);
+        other.end();
+        const auto normal=ordinary.copy(lineSample);
+        // Qt 此视口另有与 DEPSC 同色的笔迹，比较相同采样窗切换前后的颜色数量。
+        QVERIFY(countInk(highlighted,qRgb(82,90,92),4)>=countInk(normal,qRgb(82,90,92),4)+5);
+        QVERIFY(countInk(normal,qRgb(125,137,140),10)>=5);
     }
 
     // 即使水深面跨越整个画布，视口、宿主裁剪、单元边界、内环及排除区仍分别生效。

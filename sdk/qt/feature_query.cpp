@@ -3,14 +3,16 @@
 #include "depth_symbols.h"
 #include "nav_parts.h"
 #include "nav_flare.h"
+#include "lookup_graphics.h"
+#include "lookup_text.h"
 #include "geo_path.h"
 #include <enc/day_chart.h>
+#include <enc/light_procedure.h>
 
 #include <QImage>
 #include <QPainter>
 #include <algorithm>
 #include <cmath>
-#include <map>
 #include <set>
 
 namespace enc::qt {
@@ -91,35 +93,16 @@ bool containsInk(const QImage& image)
 
 void DayPortrayal::addNavigation(const DayChart& chart, double longitude, OverlayProjection projection)
 {
-    using Position = std::pair<double, double>;
-    std::map<Position, std::map<QString,int>> textRows;
-    std::map<Position, std::vector<int>> lights;
-    for (const auto& point : chart.navPoints)
-        if (point.objectIndex >= 0 && std::size_t(point.objectIndex) < objects_.size() &&
-            objects_[point.objectIndex].objectClass == "LIGHTS")
-            lights[{point.position.lon, point.position.lat}].push_back(point.objectIndex);
     const auto start = items_.size();
-    for (const auto& point : chart.navPoints) {
+    for (std::size_t i=0; i<chart.navPoints.size(); ++i) {
+        const auto& point=chart.navPoints[i];
         if (!std::isfinite(point.position.lon) || !std::isfinite(point.position.lat) ||
             point.objectIndex < 0 || static_cast<std::size_t>(point.objectIndex) >= objects_.size())
             continue;
         const auto& object = objects_[point.objectIndex];
         if (object.objectClass != "LIGHTS" && lookupEngine().ready()) continue;
-        const Position pos{point.position.lon, point.position.lat};
-        int row = 0;
-        bool multiple = false, extended = false;
-        if (object.objectClass == "LIGHTS") {
-            const auto& colocated = lights.at(pos);
-            multiple = colocated.size() > 1;
-            extended = std::any_of(colocated.begin(), colocated.end(), [&](int index) {
-                return index != point.objectIndex && nav::extendSectorArc(object, objects_[index]);
-            });
-            auto& rows = textRows[pos];
-            const auto key = nav::lightChartText(object);
-            const auto inserted = rows.emplace(key,int(rows.size()));
-            row = inserted.second ? inserted.first->second : -1;
-        }
-        auto symbol = compileNavSymbol(object, row, multiple, extended);
+        // 此处仅编译静态形状及可能的灯质外框；正文行号由当前视口的首次可见缓存决定。
+        auto symbol = compileNavSymbol(object);
         if (!symbol.lightDescriptionCommand.isEmpty() && lookupEngine().find(object,LookupTable::Simplified)) {
             symbol.parts.erase(std::remove_if(symbol.parts.begin(),symbol.parts.end(),
                 [](const auto& part){ return part.textGroup == 23; }),symbol.parts.end());
@@ -151,20 +134,68 @@ void DayPortrayal::addNavigation(const DayChart& chart, double longitude, Overla
 
 DepthContourStyle DayPortrayal::Item::contourStyle(double requested, std::optional<double> selected) const
 {
-    return depthContourStyle({depth, upper, depthAreaLine, style == Style::DashedContour}, requested, selected);
+    return depthContourStyle({depth, upper, depthAreaLine, style == Style::DashedContour, contourQuality}, requested, selected);
 }
 
 int DayPortrayal::priorityOf(const Item& item, const DepthDisplaySettings& settings, std::optional<double> selected) const
 {
     if (item.style == Style::Lookup) return item.textOnly ? 8 : lookupMode(item, settings).priority;
-    if (item.style == Style::SeabedBoundary) return DepthContourStyle{true, item.unreliable}.priority();
     if (item.style == Style::Navigation) return navSymbols_[item.symbolIndex].priority;
     if (item.style == Style::Hazard) return hazardStyle(hazards_[item.symbolIndex].rules, settings).priority;
     if (item.style <= Style::Land) return DepthAreaStyle::priority;
-    if (item.style == Style::Sounding) return 4;
+    if (item.style == Style::Sounding) return 6;
     if (item.style == Style::Contour || item.style == Style::DashedContour)
         return item.contourStyle(settings.safetyContour, selected).priority();
     return 7;
+}
+
+// Qt 地理视图与球面墨卡托视图都先还原真正的地理范围，再走和原生图层相同的规则索引。
+void DayPortrayal::prepareLightRules(const QRectF& viewport,const QTransform& transform,double ratio,double dpi,
+                                     double scale,const DepthDisplaySettings& settings) const
+{
+    if (!lights_ || !lookupEngine().ready()) return;
+    const auto latitude=[this](double y) {
+        constexpr double rad=0.01745329251994329577;
+        return projection_==OverlayProjection::Geographic ? -y : -std::atan(std::sinh(y*rad))/rad;
+    };
+    const double worldPixels=std::hypot(transform.m11(),transform.m12())*360.*ratio;
+    if (!(worldPixels>0)) return;
+    const auto inverse=transform.inverted();
+    const auto size=transform.mapRect(viewport).size()*ratio;
+    const QPointF halfPixel(.5*std::fmod(std::round(size.width()),2.),.5*std::fmod(std::round(size.height()),2.));
+    const auto& groups=settings.navigationTextGroups("LIGHTS");
+    const bool descriptions=groups.count(-1) || groups.count(23);
+    const double density=settings.displayPixelsPerMm>0?settings.displayPixelsPerMm:dpi*ratio/25.4;
+    const double displayMm=settings.displayWidthMm>0?settings.displayWidthMm:worldPixels*viewport.width()/(360.*density);
+    const auto measure=[&](const LightRule& rule,GeoPoint point,int,int scamin)->gl::LightDrawnBounds {
+        std::optional<RasterSymbolBox> raster;
+        if (rule.graphic.symbol && rule.graphic.bearing==0) {
+            const auto* graphic=lookupEngine().symbolGraphic(QString::fromStdString(rule.graphic.name));
+            if (graphic && !graphic->raster.isEmpty())
+                raster=rasterSymbolBox(graphic->raster.width(),graphic->raster.height(),graphic->rasterPivot.x(),graphic->rasterPivot.y(),dpi*ratio/96.);
+        }
+        const auto graphic=gl::lightGraphicBounds(rule.graphic,raster ? &*raster : nullptr,worldPixels,scamin,density,displayMm);
+        std::optional<gl::LightPixelBox> label;
+        if (descriptions && rule.row>=0 && !rule.text.empty()) {
+            const auto run=lookupTextImage(QString::fromStdString(rule.text),{10,5,3,2,2,rule.row},Qt::black,dpi,ratio,false);
+            const auto& rect=run.collisionBounds;
+            if (!rect.isEmpty()) label=gl::LightPixelBox{rect.left()*ratio,rect.top()*ratio,rect.right()*ratio,rect.bottom()*ratio};
+        }
+        if (!graphic && !label) return {};
+        const auto anchor=transform.map(geo::projectAnchor(point,viewport.center().x(),projection_))*ratio-halfPixel;
+        const auto geographic=[&](double dx,double dy) {
+            const auto q=inverse.map(QPointF(std::trunc(anchor.x()+dx),std::trunc(anchor.y()+dy))/ratio);
+            return GeoPoint{q.x(),latitude(q.y())};
+        };
+        const auto bounds=[&](const std::optional<gl::LightPixelBox>& box)->std::optional<HazardExtent>{
+            if (!box) return {};
+            const auto lower=geographic(box->left,box->bottom), upper=geographic(box->right,box->top);
+            return HazardExtent{lower.lon,lower.lat,upper.lon,upper.lat};
+        };
+        return {bounds(graphic),bounds(label)};
+    };
+    lights_->prepareVisible(viewport.center().x(),viewport.width(),latitude(viewport.bottom()),latitude(viewport.top()),
+                            worldPixels,scale,settings,*lookupEngine().sourceRules(),measure);
 }
 
 std::vector<DayPortrayal::Candidate> DayPortrayal::visibleItems(const QRectF& target,
@@ -192,9 +223,12 @@ std::vector<DayPortrayal::Candidate> DayPortrayal::visibleItems(const QRectF& ta
     candidates.erase(std::remove_if(candidates.begin(), candidates.end(), [&](const Candidate& entry) {
         const auto& item = items_[entry.first];
         const bool contour = item.style == Style::Contour || item.style == Style::DashedContour;
-        const bool safety = contour && item.contourStyle(settings.safetyContour, selected).safety;
+        const auto line = contour ? item.contourStyle(settings.safetyContour, selected) : DepthContourStyle{};
+        if (contour && !line.visible) return true;
+        const bool safety = contour && line.safety;
         if (contour && !safety && settings.displayCategory < 2) return true;
-        return item.scaleMinimum > 0 && displayScale > item.scaleMinimum && !safety;
+        if (contour) return line.aboveScaleMinimum(displayScale,item.scaleMinimum);
+        return item.scaleMinimum>0 && displayScale>item.scaleMinimum;
     }), candidates.end());
     // 孤立危险的比例尺豁免取决于航海员当前设置，先按视口查询，再用实际样式筛选。
     const auto firstHazard = candidates.size();
@@ -220,6 +254,8 @@ std::vector<DayPortrayal::Candidate> DayPortrayal::visibleItems(const QRectF& ta
     candidates.erase(std::remove_if(candidates.begin() + navStart, candidates.end(), [&](const Candidate& entry) {
         const auto& item = items_[entry.first];
         if (settings.displayCategory < 1) return true;
+        if (lights_ && lookupEngine().ready() && objects_[item.objectIndex].objectClass=="LIGHTS" && !lights_->ruleForObject(item.objectIndex))
+            return true;
         const auto anchor = projection.map(item.bounds.topLeft() + QPointF(entry.second * geo::period, 0));
         const auto& symbol = navSymbols_[item.symbolIndex];
         auto bounds = QTransform::fromScale(dpi / 96., dpi / 96.).mapRect(symbol.bounds);
@@ -233,14 +269,19 @@ std::vector<DayPortrayal::Candidate> DayPortrayal::visibleItems(const QRectF& ta
     candidates.erase(std::remove_if(candidates.begin() + lookupStart, candidates.end(), [&](const Candidate& entry) {
         const auto& item = items_[entry.first];
         if ((pass == ChartPass::Text && !item.textOnly) || (pass == ChartPass::Graphics && item.textOnly)) return true;
-        if (item.style == Style::SeabedBoundary)
-            return !showSeabedSafetyEdge(item.depth, item.upper, item.sharedContour, settings.safetyContour, selected);
         const auto& mode = lookupMode(item, settings);
         if (item.textOnly && lookups_[item.symbolIndex].primitive == 1 &&
             !settings.showsPointText(objects_[item.objectIndex].objectClass)) return true;
-        const bool empty = item.textOnly ? mode.text.isEmpty() || settings.textGroups.empty() : mode.commands.isEmpty();
-        if (mode.category > settings.displayCategory ||
-            empty || (mode.category && item.scaleMinimum > 0 && displayScale > item.scaleMinimum))
+        const bool empty = item.textOnly ? currentText(item,mode).isEmpty() || settings.textGroups.empty() : mode.commands.isEmpty();
+        int category=mode.category;
+        bool scaleHidden=category && item.scaleMinimum>0 && displayScale>item.scaleMinimum;
+        const int named=lookups_[item.symbolIndex].nameHazardIndex;
+        if (named>=0) {
+            const auto style=hazardStyle(hazards_[named].rules,settings);
+            if (style.displayBase) category=0;
+            scaleHidden=style.aboveScaleMinimum(displayScale,item.scaleMinimum);
+        }
+        if (category>settings.displayCategory || empty || scaleHidden)
             return true;
         const auto& objectClass = objects_[item.objectIndex].objectClass;
         if (!settings.showsMetadata(objectClass, mode.category) || !settings.showsAnchorClass(objectClass)) return true;
@@ -277,7 +318,8 @@ std::vector<FeatureHit> DayPortrayal::hitTest(const QPointF& screen, const QTran
     bool invertible = false;
     const auto inverse = projection.inverted(&invertible);
     const auto world = inverse.map(screen);
-    if (!invertible || !viewport.contains(world) || !coverage.contains(world) || dpi <= 0 ||
+    const bool inCoverage = coverage.contains(world);
+    if (!invertible || !viewport.contains(world) || dpi <= 0 ||
         !std::isfinite(ratio) || ratio <= 0 || ratio > 16)
         return {};
     // 窄线、数字和符号留三个逻辑像素的点击余量，面内查询始终取点击点本身。
@@ -285,6 +327,7 @@ std::vector<FeatureHit> DayPortrayal::hitTest(const QPointF& screen, const QTran
     const QRect pickBox(QPoint(static_cast<int>(std::floor(screen.x())) - radius,
                                static_cast<int>(std::floor(screen.y())) - radius),
                         QSize(2 * radius + 1, 2 * radius + 1));
+    prepareLightRules(viewport,projection,ratio,dpi,displayScale,settings);
     const auto candidates = visibleItems(inverse.mapRect(QRectF(pickBox)), projection, settings, displayScale, dpi,ratio,openGl);
     TextLayout labels;
     if (settings.declutterText && !settings.textGroups.empty()) {
@@ -297,6 +340,8 @@ std::vector<FeatureHit> DayPortrayal::hitTest(const QPointF& screen, const QTran
     const auto selected = effectiveSafetyContour(settings.safetyContour);
     QImage ink((QSizeF(pickBox.size())*ratio).toSize(),QImage::Format_ARGB32_Premultiplied);
     ink.setDevicePixelRatio(ratio);
+    ink.setDotsPerMeterX(qRound(dpi / .0254));
+    ink.setDotsPerMeterY(qRound(dpi / .0254));
     std::vector<FeatureHit> hits;
     std::set<int> returned;
     const auto ordered = openGl ? orderedLabels(candidates,settings) : std::vector<Candidate>{};
@@ -309,7 +354,10 @@ std::vector<FeatureHit> DayPortrayal::hitTest(const QPointF& screen, const QTran
             returned.count(item.objectIndex))
             continue;
         const double offset = it->id.second * geo::period;
-        auto placement = projection;
+        if (item.style == Style::Sounding) {
+            if (!coverage.contains(item.bounds.topLeft()+QPointF(offset,0))) continue;
+        } else if (!inCoverage) continue;
+        auto placement = item.style == Style::Sounding ? soundingTransform(projection,viewport,ratio) : projection;
         placement.translate(offset, 0);
         bool matched = false;
         if (item.style <= Style::Land) {
@@ -364,7 +412,8 @@ std::vector<FeatureHit> DayPortrayal::hitTest(const QPointF& screen, const QTran
                 ink.fill(Qt::transparent);
                 QPainter painter(&ink);
                 painter.translate(-pickBox.topLeft());
-                painter.setClipPath(visibleScreen);
+                if (item.style == Style::Sounding) painter.setClipRect(projection.mapRect(viewport));
+                else painter.setClipPath(visibleScreen);
                 drawItem(painter,item,placement,pickBox,settings,selected,dpi,ColorScheme::Day,visibleScreen,text,it->pass,openGl);
                 painter.end();
                 matched = containsInk(ink);

@@ -218,16 +218,11 @@ private slots:
         QVERIFY(hasStroke(image, syntheticPixel(5, 4), coast, 1, 15));
         QVERIFY(hasStroke(image, syntheticPixel(5, 4), radar, 2, 15));
 
-        // PRTSUR01 在 NODTA 底色之上布置 CHGRD 短横。
-        int noDataPixels = 0, patternedPixels = 0;
-        for (int y = syntheticPixel(8, 1.6).y(); y < syntheticPixel(8, 0.4).y(); ++y) {
-            for (int x = syntheticPixel(7.6, 1).x(); x < syntheticPixel(9.4, 1).x(); ++x) {
-                const auto pixel = image.pixelColor(x, y);
-                noDataPixels += pixel == QColor(163, 180, 183);
-                patternedPixels += pixel == QColor(125, 137, 140);
-            }
+        // 缺少两个深度界限的 DEPARE 命中默认行，在整个区域持续使用 DEPIT。
+        for (int y=syntheticPixel(8,1.6).y();y<syntheticPixel(8,.4).y();++y) {
+            for (int x=syntheticPixel(7.6,1).x();x<syntheticPixel(9.4,1).x();++x)
+                QCOMPARE(image.pixelColor(x,y),QColor(131,178,149));
         }
-        QVERIFY(noDataPixels > 100 && patternedPixels > 5);
     }
 
     // 文件指纹锁定版次32更新0；控制点直接从独立导出的地理几何计算。

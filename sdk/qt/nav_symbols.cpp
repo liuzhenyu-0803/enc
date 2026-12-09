@@ -3,6 +3,7 @@
 #include "nav_flare.h"
 #include "straight_image.h"
 #include <enc/qt/nav_text.h>
+#include "lookup_engine.h"
 
 #include <QFont>
 #include <QGuiApplication>
@@ -11,6 +12,7 @@
 #include <QPainterPathStroker>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace enc::qt::nav {
 QString attribute(const FeatureInfo& feature, const char* key)
@@ -241,7 +243,7 @@ double addLabel(NavSymbol& s, const QString& text, QPointF baseline, bool alignR
 }
 
 namespace enc::qt {
-NavSymbol compileNavSymbol(const FeatureInfo& f, int lightIndex, bool colocatedLights, bool extendedArc)
+NavSymbol compileNavSymbol(const FeatureInfo& f, int lightIndex)
 {
     using namespace nav;
     NavSymbol symbol;
@@ -250,16 +252,17 @@ NavSymbol compileNavSymbol(const FeatureInfo& f, int lightIndex, bool colocatedL
     const QString name = QString::fromStdString(f.name);
     if (f.objectClass == "LIGHTS") {
         symbol.priority = 8;
-        addLight(symbol, f, lightIndex, colocatedLights, extendedArc);
-        const auto text = nav::lightChartText(f);
+        // 单独编译图标时先保留候选灯质外框，真正显示的行号由首次可见序列求值。
+        LightSequence initial{{0,std::numeric_limits<double>::quiet_NaN()},{}};
+        const auto rule=evaluateLight(f,{},initial);
+        addLight(symbol,rule.graphic);
+        const auto text=QString::fromStdString(rule.text);
         const double y = 13.0 + 15 * lightIndex;
         if (lightIndex >= 0) {
-            const double width = addLabel(symbol, name, {17, y});
-            addLabel(symbol, text, {17 + width, y}, false, 23);
+            addLabel(symbol, text, {17, y}, false, 23);
             if (!text.isEmpty()) {
                 // 固定版 LIGHTS06 对首盏灯与同位的其它灯分别选基线；LITDSN01 由源灯质求值。
                 if (lightIndex > 0) symbol.lightDescriptionCommand = "TX(LITDSN01,3,2,3,'15110',2,1,CHBLK,23)";
-                else if (symbol.flareAt45) symbol.lightDescriptionCommand = "TX(LITDSN01,3,3,3,'15110',2,-1,CHBLK,23)";
                 else symbol.lightDescriptionCommand = "TX(LITDSN01,3,2,3,'15110',2,0,CHBLK,23)";
             }
         }
@@ -309,11 +312,15 @@ void drawNavSymbol(QPainter& painter, const NavSymbol& symbol, QPointF anchor, d
     const double scale = dpi / 96., ratio = painter.device()->devicePixelRatioF();
     const auto flare = !labelsOnly && painter.paintEngine()->type() == QPaintEngine::OpenGL2
         ? lightFlareTexture(symbol, physicalPixelsPerMm > 0 ? physicalPixelsPerMm : dpi*ratio/25.4, scheme) : FlareTexture{};
+    if (!labelsOnly && !symbol.lightSymbolCommand.isEmpty()) {
+        const QRectF bounds(symbol.bounds.topLeft()*scale,symbol.bounds.size()*scale);
+        lookupEngine().draw(painter,symbol.lightSymbolCommand,{},{},{},bounds.adjusted(-2,-2,2,2),dpi,scheme,{});
+    }
     bool submitted = false;
     painter.scale(scale,scale);
     painter.setRenderHint(QPainter::Antialiasing);
     for (const auto& part : symbol.parts) {
-        if (!part.visible(groups) || (labelsOnly && !part.textGroup)) continue;
+        if (!part.visible(groups) || (!part.textGroup && (labelsOnly || !symbol.lightSymbolCommand.isEmpty()))) continue;
         if (part.lightFlare && flare.active) {
             if (!submitted && !flare.image.isNull()) {
                 painter.setRenderHint(QPainter::SmoothPixmapTransform);
@@ -364,7 +371,7 @@ bool hitNavSymbol(const NavSymbol& symbol, QPointF offset, double dpi, double to
 std::size_t navSymbolBytes(const NavSymbol& s)
 {
     std::size_t size = s.parts.capacity() * sizeof(NavSymbol::Part) +
-                       (s.label.capacity() + s.lightDescriptionCommand.capacity() + s.flareName.capacity()) * sizeof(QChar);
+                       (s.label.capacity() + s.lightDescriptionCommand.capacity() + s.flareName.capacity()+s.lightSymbolCommand.capacity()) * sizeof(QChar);
     for (const auto& part : s.parts)
         size += sizeof(QPainterPath::Element) * part.shape.capacity() + 128;
     return size;

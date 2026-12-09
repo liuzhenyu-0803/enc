@@ -19,6 +19,32 @@ VALUES = {"OBJNAM": "Native witness", "INFORM": "Note", "NATSUR": "4", "ORIENT":
           "COMCHA": "16", "VALMAG": "8", "HEIGHT": "12", "ELEVAT": "15", "VALSOU": "4.2",
           "DRVAL1": "5", "DRVAL2": "10", "VALDCO": "5"}
 
+AREA_KEYS = {"RESARE01": (), "RESARE02": ("RESTRN","CATREA"), "RESTRN01": ("RESTRN",),
+             "SLCONS03": ("QUAPOS","CONDTN","CATSLC","WATLEV"), "QUAPOS01": ("QUAPOS","CONRAD")}
+
+
+def area_references():
+    """索引独立 x86 原函数证据，按过程实际读取的参数匹配。"""
+    samples = {}
+    filename = Path(__file__).resolve().parents[1] / "tests/data/portrayal-reference/area-conditions.tsv"
+    with filename.open(encoding="utf-8", newline="") as src:
+        for case in csv.DictReader(src, delimiter="\t"):
+            attrs = dict(pair.split("=",1) for pair in case["attributes"].split())
+            key = area_key(case["procedure"], case["object"], int(case["primitive"]),
+                           case["symbolized"]=="1", int(case["spatialQuality"]), attrs)
+            cmds = case["instructions"]
+            if key in samples and samples[key]!=cmds:
+                raise ValueError(f"不同的源规则共用同一证据索引 {key}")
+            samples[key]=cmds
+    return samples
+
+
+def area_key(procedure, obj, primitive, symbolized, spatial_quality, attrs):
+    """限制过程不读取物标名；位置质量过程只区分岸线和其他物标。"""
+    return (procedure, obj=="COALNE" if procedure=="QUAPOS01" else None, primitive,
+            symbolized if procedure=="RESARE02" else False, spatial_quality,
+            tuple(attrs.get(key) for key in AREA_KEYS[procedure]))
+
 
 def native_cases(symbols, dictionary):
     xml = symbols / "chartsymbols.xml"
@@ -31,6 +57,7 @@ def native_cases(symbols, dictionary):
         ranked[row["table"], row["object"]].append((order, int(row["id"]), predicates(entry)))
     for group in ranked.values():
         group.sort(key=lambda item: (-len(item[2]), item[1], -item[0]))
+    area_samples = area_references()
     for row in source:
         if row["scope"] != "geo-meta" or row["selection"] != "candidate":
             continue
@@ -66,19 +93,30 @@ def native_cases(symbols, dictionary):
             raise ValueError(f"属性样例不再匹配预期行 {order}")
         # _LUP2rules 以八个原始字节识别图形，固定表中也存在缺少闭括号的 SY。
         symbols_used = re.findall(r"\bSY\(([^);,]{1,8})", instruction)
-        yield row, dict(request, attributes=attrs, symbols=symbols_used), instruction, int(source[selected - 1]["rcid"])
+        request = dict(request, attributes=attrs, symbols=symbols_used)
+        if row["procedures"] in AREA_KEYS:
+            primitive = {"Point":1, "Line":2, "Area":3}[row["geometry"]]
+            key = area_key(row["procedures"],row["object"],primitive,row["table"]=="Symbolized",0,attrs)
+            request["sourceCondition"] = area_samples[key]
+            symbols_used += re.findall(r"\bSY\(([^);,]{1,8})",request["sourceCondition"])
+        yield row, request, instruction, int(source[selected - 1]["rcid"])
 
 
-def evaluate(row, attrs, instruction, expected, output):
+def evaluate(row, request, instruction, expected, output):
     if output["rcid"] != expected:
         return "mismatch", f"expected RCID {expected}"
     if row["witness"] != "self":
         return "unreachable", f"matched RCID {expected}"
     if row["dictionary_absent"]:
         return "non-enc-attribute", row["dictionary_absent"]
+    attrs = request["attributes"]
+    expected_cs = request.get("sourceCondition")
+    effective = instruction + ";" + (expected_cs or "")
+    if expected_cs is not None and output.get("areaCondition")!=expected_cs:
+        return "mismatch", f"expected CS {expected_cs!r}, got {output.get('areaCondition')!r}"
     required = set()
     for op, channel in (("SY", "symbol"), ("AC", "fill"), ("AP", "pattern"), ("LS", "edge"), ("LC", "edge")):
-        if re.search(rf"\b{op}\(", instruction):
+        if re.search(rf"\b{op}\(", effective):
             required.add(channel)
     # 固定表内 TE 均为单属性格式串，保留宽度、前导零和空格，与 SDK 输出逐字比较。
     texts = []
@@ -101,14 +139,10 @@ def evaluate(row, attrs, instruction, expected, output):
         required.add({"Point": "symbol", "Line": "edge", "Area": "fill"}[row["geometry"]])
     elif proc == "DEPARE01":
         required.add("fill")
-    elif proc in {"DEPCNT02", "DATCVR01"} or (proc == "QUAPOS01" and row["geometry"] == "Line"):
+    elif proc in {"DEPCNT02", "DATCVR01"}:
         required.add("edge")
     elif proc in {"WRECKS02", "OBSTRN04"}:
         required.add("symbol" if row["geometry"] == "Point" else "edge")
-    elif proc in {"RESARE01", "RESARE02"}:
-        required.add("edge")
-    elif proc == "SLCONS03" and row["geometry"] != "Point":
-        required.add("edge")
     missing = sorted(k for k in required if not output[k])
     missing.extend(f"SY({name})" for name in output["missingSymbols"])
     missing.extend(f"text({content})" for content in (Counter(texts) - Counter(output["text"])).elements())
@@ -117,10 +151,14 @@ def evaluate(row, attrs, instruction, expected, output):
     channels = [k for k in ("fill", "pattern", "edge", "symbol", "text") if output[k]]
     if not instruction.strip() and channels:
         return "unexpected-ink", ",".join(channels)
+    if expected_cs=="" and not required and not texts and channels:
+        return "unexpected-ink", ",".join(channels)
     if channels:
         return "emitted", ",".join(channels)
     if not instruction.strip():
         return "empty-rule", ""
+    if expected_cs=="" and not required and not texts:
+        return "empty-condition", proc
     return "missing", "no output from nonempty rule"
 
 
@@ -192,11 +230,12 @@ def main():
     records = []
     failures = []
     for (row, request, instruction, rcid), output in zip(cases, outputs):
-        status, detail = evaluate(row, request["attributes"], instruction, rcid, output)
+        status, detail = evaluate(row, request, instruction, rcid, output)
         counts[row["table"]][status] += 1
         report = {k: row[k] for k in ("row", "table", "rcid", "object", "geometry", "procedures")}
         report.update(status=status, detail=detail, attributes=json.dumps(request["attributes"], ensure_ascii=False),
-                      instruction=instruction, **{k: output[k] for k in ("fill", "pattern", "edge", "symbol")})
+                      instruction=instruction, condition=request.get("sourceCondition"),
+                      **{k: output[k] for k in ("fill", "pattern", "edge", "symbol")})
         report["text"] = json.dumps(output["text"], ensure_ascii=False)
         records.append(report)
         if status in {"missing", "mismatch", "unexpected-ink"}:
@@ -208,6 +247,7 @@ def main():
             writer.writerows(records)
     for table in sorted(counts):
         print(table, dict(sorted(counts[table].items())))
+    print("Area source instructions:", Counter("empty" if not r["condition"] else "draw" for r in records if r["condition"] is not None))
     if failures:
         raise SystemExit("\n".join(failures))
     if args.verify_topmarks_from:

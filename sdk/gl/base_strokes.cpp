@@ -10,14 +10,10 @@
 namespace enc::gl {
 BaseStrokes::BaseStrokes(const DayChart& chart):compilationScale_(chart.compilationScale),origin_(senc::cellOrigin(chart)) {
     const double north=origin_ ? senc::northing(origin_->lat) : 0;
-    const auto add=[&](const Ring& ring,const DayFeature& f,std::vector<LineEdgeEnd> topology,const SeabedEdge* seabed) {
+    const auto add=[&](const Ring& ring,const DayFeature& f,std::vector<LineEdgeEnd> topology) {
         if (ring.size()<2) return;
         Part p{f.objectIndex,f.scaleMinimum,f.coastCategory,f.radarConspicuous,f.positionQuality,
-               f.object==DayObject::Coastline,bool(seabed),prepareDepthContour(f),{},std::move(topology)};
-        if (seabed) {
-            p.contour={seabed->shallowLimit,seabed->deepLimit,true,seabed->positionQuality>=2 && seabed->positionQuality<=9};
-            p.sharedContour=seabed->contourDepth;
-        }
+               f.object==DayObject::Coastline,prepareDepthContour(f),std::move(topology)};
         const auto center=.5+ring.front().lon/360.;
         p.minX=p.minY=1.e30;p.maxX=p.maxY=-1.e30;
         for (const auto pos:ring) {
@@ -41,11 +37,7 @@ BaseStrokes::BaseStrokes(const DayChart& chart):compilationScale_(chart.compilat
         if (f.object==DayObject::DepthContour && f.contourDepth && std::isfinite(*f.contourDepth) && !f.lines.empty())
             levels_.push_back(*f.contourDepth);
         for (std::size_t i=0;i<f.lines.size();++i)
-            add(f.lines[i],f,i<f.lineEdges.size()?f.lineEdges[i]:std::vector<LineEdgeEnd>{},nullptr);
-    }
-    for (const auto& edge:chart.seabedEdges) {
-        DayFeature f;f.object=DayObject::DepthContour;f.objectIndex=edge.objectIndex;
-        add(edge.points,f,{},&edge);
+            add(f.lines[i],f,i<f.lineEdges.size()?f.lineEdges[i]:std::vector<LineEdgeEnd>{});
     }
     std::sort(levels_.begin(),levels_.end());
 }
@@ -76,10 +68,11 @@ void BaseStrokes::append(ChartBaseMesh& mesh,const ChartBase& base,const ChartBa
     const double xMargin=(v.width*.5+4*density)/v.worldPixels,yMargin=(v.height*.5+4*density)/v.worldPixels;
     for (const auto& p:parts_) {
         if (p.maxY<v.centerY-yMargin || p.minY>v.centerY+yMargin) continue;
-        const auto contour=p.isSeabed ? DepthContourStyle{true,p.contour.lowAccuracy}:depthContourStyle(p.contour,settings.safetyContour,chosen);
-        if (p.isSeabed && !showSeabedSafetyEdge(p.contour.lower,p.contour.upper,p.sharedContour,settings.safetyContour,chosen)) continue;
+        const auto contour=p.isCoast ? DepthContourStyle{}:depthContourStyle(p.contour,settings.safetyContour,chosen);
+        if (!contour.visible) continue;
         const bool safety=!p.isCoast && contour.safety;
-        if ((!safety && p.scamin>0 && v.scaleDenominator>p.scamin) || (!p.isCoast && !safety && settings.displayCategory<2)) continue;
+        if (!p.isCoast && (contour.aboveScaleMinimum(v.scaleDenominator,p.scamin) ||
+                           (!safety && settings.displayCategory<2))) continue;
         const bool dashCoast=p.coast==6 || p.coast==7 || p.coast==8 || p.coast==10;
         const bool inaccurate=p.isCoast && !dashCoast && p.quality>=2 && p.quality<=9;
         for (double turn=std::ceil(v.centerX-xMargin-p.maxX);turn<=std::floor(v.centerX+xMargin-p.minX);++turn) {
@@ -99,7 +92,7 @@ void BaseStrokes::append(ChartBaseMesh& mesh,const ChartBase& base,const ChartBa
                     stroke(ink,v,at(idx.first),at(idx.second),cartographicLineWidth(width,density),palette[std::size_t(color)],dash?3*density:0,.66,1,
                            p.meters.empty() || turn!=std::round(v.centerX-(p.minX+p.maxX)*.5)?nullptr:&p.meters[idx.first],
                            p.meters.empty()?nullptr:&p.meters[idx.second]);
-                emitInk(mesh,base,v,ink,p.object,p.isCoast?7:contour.priority(),p.isSeabed?3:2);
+                emitInk(mesh,base,v,ink,p.object,p.isCoast?7:contour.priority(),2);
             };
             if (p.isCoast) {
                 if (!dashCoast && p.radar==1) draw(ChartColor::CHMGF,3,false);

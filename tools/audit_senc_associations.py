@@ -50,6 +50,19 @@ def contains(bounds, lon, lat):
     return west <= lon <= east and south <= lat <= north
 
 
+def source_reference(bounds, origin):
+    """Set*Geometry 先投影源框两角，GetAssociatedObjects 从墨卡托米反算一次。"""
+    west, east, south, north = bounds
+    x1, y1 = project((west, south), origin)
+    x2, y2 = project((east, north), origin)
+    radius = 6378137.0 * .9996
+    s = math.sin(math.radians(origin[1]))
+    y0 = .5 * math.log((1 + s) / (1 - s)) * radius
+    lon = origin[0] + (x1 + x2) * .5 / (math.radians(1) * radius)
+    lat = math.degrees(2 * math.atan(math.exp((y0 + (y1 + y2) * .5) / radius)) - math.pi / 2)
+    return lon, lat
+
+
 def objects(senc):
     """使用原始 SENC 记录次序与源图幅相同的墨卡托原点，不读取 SDK 表示。"""
     data = senc.read_bytes()
@@ -70,12 +83,11 @@ def objects(senc):
         elif kind in (80, 81, 82) and code in (86, 153, 159):
             if kind == 80:
                 lat, lon = struct.unpack("<2d", record)
+                west = east = lon
+                south = north = lat
             else:
                 south, north, west, east = struct.unpack_from("<4d", record)
-                if kind == 81:
-                    west, south, east, north = map(float32, (west, south, east, north))
-                lon = (east + west) / 2
-                lat = math.degrees(math.atan(math.sinh(sum(math.asinh(math.tan(math.radians(v))) for v in (south, north))/2)))
+            lon, lat = source_reference((west, east, south, north), origin)
             hazards.append((code, fid, lon, lat))
     return origin, waters, hazards
 

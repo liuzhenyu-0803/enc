@@ -127,7 +127,7 @@ private slots:
         QVERIFY(chart.objects.at(area).attribute("DRVAL2") == "18.2");
         QVERIFY(chart.objects.at(depth).attribute("SORIND") == "US,US,graph,DD-42806");
         QVERIFY(std::any_of(chart.features.begin(), chart.features.end(), [=](const auto& part) {
-            return part.objectIndex == contour && part.positionQuality == 4 && part.contourDepth == 1.8;
+            return part.objectIndex == contour && part.positionQuality == 0 && part.contourDepth == 1.8;
         }));
     }
 

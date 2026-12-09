@@ -56,7 +56,8 @@ private slots:
         auto style = hazardStyle(prepareHazard(obstruction), {10, 10});
         QCOMPARE(style.glyph, HazardGlyph::FLTHAZ02);
         QCOMPARE(style.priority, 4);
-        QVERIFY(style.displayBase && !style.fill && !style.ignoreScaleMinimum);
+        QVERIFY(style.displayBase && !style.fill && style.ignoreScaleMinimum);
+        QVERIFY(!style.aboveScaleMinimum(200001,200000));
         QCOMPARE(style.boundaryWidth, 1);
         QCOMPARE(style.boundaryColor, ChartColor::CSTLN);
         QCOMPARE(style.boundaryStyle, StrokePattern::Dashes);
@@ -67,6 +68,12 @@ private slots:
         QCOMPARE(style.glyph, HazardGlyph::None);
         QCOMPARE(style.priority, 4);
         QCOMPARE(style.boundaryColor, ChartColor::CSTLN);
+        QVERIFY(style.ignoreScaleMinimum);
+        obstruction.geometry = HazardGeometry::Point;
+        obstruction.category = 10;
+        // 同时满足 WATLEV7 的点先命中 CATOBS10 的 Other 直接行，线/面对应行属于基本类别。
+        style = hazardStyle(prepareHazard(obstruction), {10, 10});
+        QVERIFY(!style.displayBase && style.aboveScaleMinimum(200001,200000));
     }
 
     // EXPSOU=1 保留未知深度，原版不把关联面的浅限当作该岩礁的测深。
@@ -91,7 +98,8 @@ private slots:
         rock.waterLevel = 2;
         style = hazardStyle(prepareHazard(rock), {10, 10});
         QCOMPARE(style.glyph, HazardGlyph::LNDARE01);
-        QCOMPARE(style.priority, 8);
+        QCOMPARE(style.priority, 4);
+        QVERIFY(style.displayBase && style.aboveScaleMinimum(200001,200000));
         QVERIFY(!style.ignoreScaleMinimum && !style.showDepth);
     }
 
@@ -155,8 +163,8 @@ private slots:
         QVERIFY(style.fill == ChartColor::DEPVS && style.foulPattern && !style.showDepth);
     }
 
-    // 同一个出水方块的优先级随安全等深线在 8 与 4 之间切换，合成岸线的优先级为 7。
-    void priorityOverCoast()
+    // Qt 栅格按优先级叠画，OpenCPN GL 最后画点，两个后端均不随危险分类交换桶。
+    void priorityWithCoast()
     {
         DayChart chart;
         chart.objects = {{"OBSTRN", "", 89, {}}, {"COALNE", "", 1, {}}};
@@ -181,9 +189,11 @@ private slots:
             const DepthDisplaySettings settings{contour, 10.};
             const auto hits = portrayal.hitTest({50., 50.5}, camera, mask, viewport, settings, 0, 96);
             QCOMPARE(hits.size(), std::size_t(2));
-            const bool raised = contour == 10.;
-            QCOMPARE(hits[0].feature.recordId, raised ? 89 : 1);
-            QCOMPARE(hits[1].feature.recordId, raised ? 1 : 89);
+            QCOMPARE(hits[0].feature.recordId, 1);
+            QCOMPARE(hits[1].feature.recordId, 89);
+            const auto glHits = portrayal.hitTest({50.,50.5}, camera, mask, viewport, settings, 0, 96, 1., true);
+            QCOMPARE(glHits.size(), std::size_t(2));
+            QCOMPARE(glHits.front().feature.recordId, 89);
 
             QImage image(100, 100, QImage::Format_ARGB32_Premultiplied);
             image.setDotsPerMeterX(qRound(96. / 0.0254));
@@ -192,7 +202,7 @@ private slots:
             painter.setWorldTransform(camera);
             QCOMPARE(portrayal.paint(painter, mask, viewport, settings), std::size_t(2));
             painter.end();
-            QCOMPARE(image.pixelColor(50, 50), raised ? hazardBitmap(HazardGlyph::LNDARE01,ColorScheme::Day)->image.pixelColor(3,3) : chartColor(ColorScheme::Day, ChartColor::CSTLN));
+            QCOMPARE(image.pixelColor(50, 50), chartColor(ColorScheme::Day, ChartColor::CSTLN));
         }
     }
 
@@ -268,6 +278,34 @@ private slots:
         QCOMPARE(hits.front().feature.recordId,341);
     }
 
+    // Qt 以真实上游 TX(OBJNAM,...,26) 绘制碍航物名称，切换文字组只改变对应标注。
+    void namedRockGroup()
+    {
+        DayChart chart;
+        chart.objects={{"UWTROC","Horn Rock",34,{{"OBJNAM","Horn Rock"}}}};
+        Obstruction rock;
+        rock.kind=HazardKind::Rock;
+        rock.objectIndex=0;
+        rock.position={.5,-.5};
+        chart.obstructions.push_back(rock);
+        const DayPortrayal scene(chart,0);
+        QPainterPath coverage;
+        const QRectF view(0,0,1,1);
+        coverage.addRect(view);
+        const auto frame=[&](int group) {
+            QImage image(200,200,QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter painter(&image);
+            painter.scale(200,200);
+            DepthDisplaySettings settings;
+            settings.textGroups={group};
+            scene.paint(painter,coverage,view,settings,0,ColorScheme::Day,{},true);
+            painter.end();
+            return image;
+        };
+        QVERIFY(frame(26)!=frame(21));
+    }
+
     // 纯水平或垂直的浮障线仅一端伸入视口，线中标位位于屏外。
     void crossingLine()
     {
@@ -328,6 +366,8 @@ private slots:
             const auto actual=obstructionCommands(rules,style,settings.safetyDepth,v[0]!="OBSTRN04");
             QVERIFY2(actual==v[12],(line+" actual: "+actual).constData());
             QVERIFY2(style.displayBase==bool(v[13].toInt()),line.constData());
+            QCOMPARE(style.priority,4);
+            QCOMPARE(style.ignoreScaleMinimum,v[0]!="OBSTRN04" && bool(v[13].toInt()));
             ++rows;
         }
         QCOMPARE(rows,296);

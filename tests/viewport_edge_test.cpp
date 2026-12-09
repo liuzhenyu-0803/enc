@@ -58,6 +58,7 @@ enc::DayChart scene(Example example, double ppd, bool visible)
         // 屏外 50 像素处保留同一浮标；有无名称这两帧的差异只可能来自文字。
         chart.objects.push_back({"BOYLAT", visible ? "Baltimore Eastern Approach Channel" : "",
                                  featureId, {{"CATLAM", "1"}, {"COLOUR", "4"}}});
+        if (visible) chart.objects.back().attributes.emplace_back("OBJNAM",chart.objects.back().name);
         chart.navPoints.push_back({position(370, 140, ppd), 1, 0});
     }
     return chart;

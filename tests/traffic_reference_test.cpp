@@ -329,15 +329,15 @@ private slots:
             QCOMPARE(*value, QString(expected));
             QCOMPARE(priority, expectedPriority);
         };
-        check("8,1","", "RESARE02","LC(ENTRES51);SY(ENTRES61)",6);
-        check("8,10","", "RESARE02","LC(ENTRES51);SY(ENTRES71)",6);
-        check("2","", "RESARE02","LC(ACHRES51);SY(ACHRES51)",6);
-        check("24","", "RESARE02","LC(FSHRES51);SY(FSHRES61)",6);
-        check("17,10","", "RESARE02","LC(CTYARE51);SY(CTYARE71)",6);
+        check("8,1","", "RESARE02","LC(RESARE51);SY(ENTRES61)",3);
+        check("8,10","", "RESARE02","LC(RESARE51);SY(ENTRES71)",3);
+        check("2","", "RESARE02","LC(RESARE51);SY(RESTRN51)",3);
+        check("24","", "RESARE02","LC(CTYARE51);SY(RSRDEF51)",3);
+        check("17,10","", "RESARE02","LC(CTYARE51);SY(INFARE51)",3);
         check("","4", "RESARE02","LC(CTYARE51);SY(INFARE51)",3);
         check("","", "RESARE02","LC(CTYARE51);SY(RSRDEF51)",3);
         check("8","9", "RESTRN01","SY(ENTRES51)",3);
-        check("24","", "RESTRN01","SY(FSHRES51)",3);
+        check("24","", "RESTRN01","SY(RSRDEF51)",3);
         check("","9", "RESTRN01","",3);
 
         f.attributes = {{"CATREA","4"},{"OBJNAM","Sample reserve"}};

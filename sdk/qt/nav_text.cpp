@@ -1,5 +1,6 @@
 // 按 S-57 枚举值解析灯质，缩写用于日间图标注及宿主的对象详情。
 #include <enc/qt/nav_text.h>
+#include <enc/light_procedure.h>
 #include "nav_parts.h"
 
 #include <QRegularExpression>
@@ -20,7 +21,7 @@ QString number(const FeatureInfo& f, const char* key, const QString& unit)
 }
 
 // 为组合灯质把各组号放到对应特征之后；普通单闪、空括号省略。
-QString characteristic(const FeatureInfo& f, bool chartStyle)
+QString characteristic(const FeatureInfo& f)
 {
     static const char* const abbreviations[] = {
         "",         "F",     "Fl",     "LFl",    "Q",      "VQ",       "UQ",       "Iso",
@@ -31,13 +32,7 @@ QString characteristic(const FeatureInfo& f, bool chartStyle)
     if (code <= 0 || code >= int(sizeof(abbreviations) / sizeof(abbreviations[0])))
         return {};
     QString abbreviation = QString::fromLatin1(abbreviations[code]);
-    QString join = QStringLiteral("+");
-    if (chartStyle) {
-        if (code == 13 || code == 15 || code == 16) join.clear();
-        if (code >= 17 && code <= 19) abbreviation.remove(' ');
-        if (code == 20) abbreviation = QStringLiteral("Al");
-        if (code == 29) { abbreviation = QStringLiteral("AlF+Fl"); join = QStringLiteral(" "); }
-    }
+    const QString join = QStringLiteral("+");
     auto terms = abbreviation.split('+');
     const auto groups = nav::attribute(f, "SIGGRP");
     static const QRegularExpression grouped(QStringLiteral("\\(([^()]*)\\)"));
@@ -56,7 +51,7 @@ QString characteristic(const FeatureInfo& f, bool chartStyle)
 }
 
 // 编排 §10.6.3 灯质，并按使用位置决定是否追加从海上观测的扇区范围。
-static QString composeLightText(const FeatureInfo& f, bool details)
+static QString composeLightText(const FeatureInfo& f)
 {
     if (f.objectClass != "LIGHTS")
         return {};
@@ -73,10 +68,9 @@ static QString composeLightText(const FeatureInfo& f, bool details)
     if (categories.contains("1")) parts << "Dir";
     if (categories.contains("5")) parts << "Aero";
     if (categories.contains("7")) parts << "Fog Det Lt";
-    parts << characteristic(f,!details) << colours;
+    parts << characteristic(f) << colours;
     const auto period = number(f,"SIGPER","s"), height = number(f,"HEIGHT","m"), range = number(f,"VALNMR","M");
-    if (details) parts << period << height << range;
-    else parts << period + height + range;
+    parts << period << height << range;
     const auto statuses = nav::attribute(f,"STATUS").split(',');
     static constexpr std::pair<const char*,const char*> labels[] = {
         {"2","occas"},{"7","temp"},{"8","priv"},{"11","exting"},{"17","U"}};
@@ -84,25 +78,19 @@ static QString composeLightText(const FeatureInfo& f, bool details)
         if (statuses.contains(entry.first)) parts << entry.second;
     const auto from = number(f, "SECTR1", QStringLiteral("°"));
     const auto to = number(f, "SECTR2", QStringLiteral("°"));
-    if (details && !from.isEmpty() && !to.isEmpty())
+    if (!from.isEmpty() && !to.isEmpty())
         parts << from + QStringLiteral("–") + to;
-    if (!details && (categories.contains("1") || categories.contains("16")) && from.isEmpty() && to.isEmpty()) {
-        bool ok = false;
-        const double orientation = nav::attribute(f,"ORIENT").toDouble(&ok);
-        if (ok && std::isfinite(orientation) && orientation >= 0 && orientation <= 360)
-            parts << QStringLiteral("%1 deg").arg(qRound(orientation),3,10,QLatin1Char('0'));
-    }
     parts.removeAll(QString());
     return parts.join(' ');
 }
 
 QString lightDescription(const FeatureInfo& object)
 {
-    return composeLightText(object,true);
+    return composeLightText(object);
 }
 
 QString nav::lightChartText(const FeatureInfo& object)
 {
-    return composeLightText(object,false);
+    return QString::fromStdString(lightChartDescription(object));
 }
 }

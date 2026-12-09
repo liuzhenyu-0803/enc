@@ -33,7 +33,7 @@ AA5OTHER 另由独立画面采集进程生成一份 SENC。两份文件 SHA-256 
 | AA5DBASE | 10，10.000001 | 110 | 110 |
 | AA5DBASE | 10.000001，10.000001 | 无 | 无 |
 
-上述位置是特意放在真实水域边界附近的查询点。AA5DBASE 的 DEPARE FID 110 只有一组三角图元。两档缓存中，源南界为 10°，该组从双精度墨卡托米反算的南界为 10.000000000000002°。在 (10°, 10°) 跳过这组图元；向西北内移 0.000001° 后选中该水域。实现对简化后环的全范围做同样的经纬度反算，并在相对于图幅的单精度米中判定包含。对多组三角图元，SDK 依据整个简化多边形判定；不同三角组内部边界和浮点退化三角形尚未逐一对照。[原版图元范围](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/mygeom.cpp#L1356) · [原版双精度反算](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52plib.cpp#L11725)
+上述位置是特意放在真实水域边界附近的查询点。AA5DBASE 的 DEPARE FID 110 只有一组三角图元。两档缓存中，源南界为 10°，该组从双精度墨卡托米反算的南界为 10.000000000000002°。在 (10°, 10°) 跳过这组图元；向西北内移 0.000001° 后选中该水域。SDK 按原版 FSPT 引用方向与端节点拼环，用同版 SGI GLU 建网，每组先以双精度反算的地理范围筛选，再对单精度米坐标执行上游 G_PtInPolygon。[原版图元范围](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/mygeom.cpp#L1356) · [原版双精度反算](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52plib.cpp#L11725)
 
 ## 复跑
 
@@ -54,3 +54,22 @@ ctest --test-dir build/task15 -C Release --output-on-failure -R '^wreck_reader$'
 python -B tools/capture_opencpn_association_lod.py --install D:/OpenCPN --cell build/task08final/iho-s64/Base/ENC_ROOT/AA5DBASE.000 --output build/senc-lod-base
 python -B tools/audit_senc_associations.py build/senc-lod-base/AA5DBASE-lod2.S57 --point 10 10 --point 9.999999 10.000001
 ```
+
+## 多组三角图元与简化
+
+独立 Windows OpenCPN 在 US5BALBA 更新 3 写出的两份 SENC 都有 115 个水深区或疏浚区。逐个比较图元类型、组次序、经纬度范围（量化到十亿分之一度）及浮点顶点的原始比特。
+
+| 建库简化 | 三角图元组 | 存储顶点 |
+| --- | ---: | ---: |
+| LOD 0 | 1,608 | 11,188 |
+| LOD 2 | 1,423 | 9,926 |
+
+7 个位置在两档分别检验单个图元及整面结果，涉及 FID 364 的图元共边、水域外缘和 FID 379 的共线退化三角形。沿现代 GDAL 面环直接建网会改变部分环起点和简化保留点。读取生产图幅时，SDK 从原空间边和两端连接节点恢复固定版组环次序，并保留被掩蔽的面边。[原版来源与移植](../../third_party/opencpn/glu/README.md) · [从独立缓存复算摘要](../../tools/audit_senc_mesh.py) · [生产建网及命中回归](../../tests/senc_area_mesh_test.cpp)
+
+## 日期线与缺失空间边
+
+复查本机 34 份 OpenCPN SENC，其中有 7,880 个 DEPARE 或 DRGARE 面，68 个面的原始范围到达 ±180°。这些面的原始经度跨度均小于或等于 180°，都有三角图元。另把 US5BALBA 基础文件与三个更新中的空间坐标整体向东平移 256.4°。原版为这个测试单元写出了 115 个水域，参考经度为 179.41250610351562°。原版建库以 +179° 初始化最西经度、以 −179° 初始化最东经度，所以整幅位于最后一度时，参考点不同于覆盖区两端的直接平均值。[上游图幅范围](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/gui/src/o_senc.cpp#L3357)
+
+危险物用整条源记录的原始范围，两角分别投影到图幅的墨卡托米坐标后取中点，再反算经纬度。水域先用原始范围粗筛，随后用源面建立的三角网判定。保留连续经度的几何查询仍能选中日期线另一侧的实际相交部件。单个原始面同时带有正负大经度且跨度超过 180° 的分支有受控几何回归，以上 34 份原版缓存中未出现此类水域。[上游要素参考点](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/gui/src/s57obj.cpp#L315) · [上游组网前的范围计算](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/mygeom.cpp#L223) · [两侧水域及跨线源面测试](../../tests/wreck_reader_test.cpp)
+
+原版组环时跳过缺失的空间边，仅追加取到的端点。其余边仍能成环时可继续建网，没有图元时该水域不能成为危险物的显示水域。回归同时覆盖「几何查询相交、显示没有水域」以及「一条边缺失、剩余边形成有效外环」。项目目录要求单元具有 CATCOV=1 的真实覆盖区。直接读图遇到覆盖图层中没有 CATCOV=1 的情况时，使用原版的空间记录范围回退计算投影原点。若连空间范围也无从计算，则保留几何查询，显示关联为空。[上游 FSPT 组环](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s57-charts/src/s57reader.cpp#L1558) · [上游面记录写入](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/gui/src/o_senc.cpp#L2236) · [上游范围回退](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/gui/src/o_senc.cpp#L3493)

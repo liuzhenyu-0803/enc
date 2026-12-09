@@ -13,9 +13,8 @@ public:
 private:
     struct Part {
         int object,scamin,coast,radar,quality;
-        bool isCoast,isSeabed;
+        bool isCoast;
         DepthContourRules contour;
-        std::optional<double> sharedContour;
         std::vector<LineEdgeEnd> topology;
         std::vector<ScreenPoint> world,meters;
         std::vector<std::pair<std::size_t,std::size_t>> segments;

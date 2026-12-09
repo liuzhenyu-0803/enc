@@ -81,12 +81,20 @@ private slots:
         bool edgeFound = false;
         for (const auto& feature : chart.features) {
             if (feature.object != enc::DayObject::DepthContour || feature.contourDepth != 1.8 ||
-                feature.positionQuality != 4 || feature.scaleMinimum != 21999)
+                feature.positionQuality != 0 || feature.scaleMinimum != 21999 ||
+                chart.objects.at(feature.objectIndex).recordId!=480)
                 continue;
-            for (const auto& line : feature.lines) {
-                if (line.size() == 23 && matches(line.front(), -76.5879700, 39.1864515) &&
-                    matches(line.back(), -76.5909351, 39.1832023))
-                    edgeFound = matches(line[21], -76.5906125, 39.1832762);
+            for (std::size_t i=0;i<feature.lines.size();++i) {
+                const auto& line=feature.lines[i];
+                std::size_t first=0;
+                for (const auto& edge:feature.lineEdges[i]) {
+                    if (edge.recordId==409 && edge.end==first+22) {
+                        edgeFound=matches(line[first],-76.5879700,39.1864515) &&
+                            matches(line[edge.end-1],-76.5906125,39.1832762) &&
+                            matches(line[edge.end],-76.5909351,39.1832023);
+                    }
+                    first=edge.end;
+                }
             }
         }
         QVERIFY(edgeFound);

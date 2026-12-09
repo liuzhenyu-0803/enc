@@ -146,7 +146,7 @@ bool DayPortrayal::visibleHazard(const Item& item, int copy, const QTransform& p
     const auto& hazard = hazards_[item.symbolIndex];
     const auto style = hazardStyle(hazard.rules, settings);
     if (!style.showBoundary && hazard.rules.geometry == HazardGeometry::Line) return false;
-    if (item.scaleMinimum > 0 && displayScale > item.scaleMinimum && !style.ignoreScaleMinimum)
+    if (style.aboveScaleMinimum(displayScale,item.scaleMinimum))
         return false;
     const QPointF shift(copy * geo::period, 0);
     if (hazard.rules.geometry != HazardGeometry::Point) {

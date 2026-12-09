@@ -1,5 +1,6 @@
 // 以有效覆盖分配图幅归属，在工作队列编译图层，GL 线程只使用已发布的帧。
 #include <enc/gl/chart_quilt_layer.h>
+#include <enc/gl/light_marks.h>
 #include "chart_geometry.h"
 #include "frame_profile.h"
 #include "chart_quilt_cache.h"
@@ -69,6 +70,8 @@ struct ChartQuiltLayer::Impl {
     Catalog catalog;
     std::shared_ptr<const char> identity=std::make_shared<const char>(0);
     std::vector<Coverage> footprints;
+    std::shared_ptr<LightSequence> lightSequence=std::make_shared<LightSequence>();
+    std::vector<std::weak_ptr<LightRulesCache>> lightCaches;
     quilt::Cache cache;
     // 同一单元只有被哪些高优先图遮盖发生改变时才需要另一份已编译几何。
     using Key=std::pair<std::size_t,std::vector<std::size_t>>;
@@ -89,6 +92,7 @@ struct ChartQuiltLayer::Impl {
     Impl(Catalog data,std::size_t budget,SencBuildSettings build):catalog(std::move(data)),cache(budget,build) {
         if (!OGRGeometryFactory::haveGEOS()) throw std::runtime_error("Chart quilting requires GDAL with GEOS");
         for (const auto& cell:catalog.cells) footprints.emplace_back(cell);
+        lightCaches.resize(catalog.cells.size());
     }
     // 联合成功采用的有效覆盖。每个单元先扣自身孔洞，再将相邻世界副本对齐到同一经度域。
     std::shared_ptr<const Cell> quiltCoverage(std::vector<std::size_t> ids) {
@@ -202,12 +206,17 @@ std::shared_ptr<const ChartQuiltFrame> ChartQuiltLayer::prepare(const ChartBaseV
             const auto chart=s.cache.load(index,cell,false,cancel);
             if (cancel && cancel()) return {};
             if (!chart->error.empty()) { frame->errors_.push_back(cell.id+": "+chart->error); continue; }
-            if (!mask.clipped) layer=std::make_shared<ChartLayer>(cell,*chart);
+            auto lights=s.lightCaches[index].lock();
+            if (!lights) {
+                lights=std::make_shared<LightRulesCache>(s.lightSequence);
+                s.lightCaches[index]=lights;
+            }
+            if (!mask.clipped) layer=std::make_shared<ChartLayer>(cell,*chart,lights);
             else {
                 auto assignedCell=cell;
                 assignedCell.coverage=chartPolygons(owned);
                 assignedCell.exclusions.clear();
-                layer=std::make_shared<ChartLayer>(assignedCell,*chart);
+                layer=std::make_shared<ChartLayer>(assignedCell,*chart,lights);
             }
             weak=layer;
             ++s.cache.stats.preparedLayers;

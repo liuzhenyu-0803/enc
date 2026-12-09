@@ -37,7 +37,7 @@ struct Frame {
     double publishMs = 0, prepareMs = 0, drawMs = 0;
     int labelHits = 0;
     ItemTime labelBuilds;
-    std::array<ItemTime, 14> styles{};
+    std::array<ItemTime, 12> styles{};
     std::map<std::string, ItemTime> objects;
 };
 

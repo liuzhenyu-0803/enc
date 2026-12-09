@@ -174,27 +174,14 @@ void GeometryMarks::append(ChartBaseMesh& mesh,const ChartBase& base,const Chart
         if (!rule || rule->category>display.displayCategory || !display.showsMetadata(obj.objectClass, rule->category) ||
             (rule->category>0 && src.scaleMinimum>0 && v.scaleDenominator>src.scaleMinimum)) continue;
         int priority=rule->priority;
-        auto instructions=commands(*rule,obj,src,display,priority,src.positionQuality);
-        const auto ordinaryCount=instructions.size();
-        // 同一要素的空间边可有不同 QUAPOS。只对受影响的边替换线型，面色和中心符号仍只画一次。
-        const auto inaccurate=[](int q){return q>=2 && q<=9;};
-        if (std::any_of(src.visibleEdgeQualities.begin(),src.visibleEdgeQualities.end(),inaccurate) &&
-            (rule->instruction.find("CS(SLCONS03)")!=std::string::npos ||
-             rule->instruction.find("CS(QUAPOS01)")!=std::string::npos)) {
-            int lowPriority=priority;
-            for (auto& op:commands(*rule,obj,src,display,lowPriority,4))
-                if (op.op=="LS" || op.op=="LC") instructions.push_back(std::move(op));
-        }
-        for (std::size_t step=0;step<instructions.size();++step) {
-            const auto& cmd=instructions[step];
+        const auto instructions=commands(*rule,obj,src,display,priority,src.positionQuality);
+        for (const auto& cmd:instructions) {
             const auto includeEdge=[&](std::size_t edge) {
                 if ((obj.objectClass=="M_COVR" || obj.objectClass=="M_CSCL") && edge<src.visibleEdgeIds.size()) {
                     const auto found=coverage.find(src.visibleEdgeIds[edge]);
                     if (found!=coverage.end() && senc::coverageBlocked(found->second,display)) return false;
                 }
-                if (ordinaryCount==instructions.size()) return true;
-                const bool low=edge<src.visibleEdgeQualities.size() && inaccurate(src.visibleEdgeQualities[edge]);
-                return low==(step>=ordinaryCount);
+                return true;
             };
             const auto& args=cmd.args;
             if (args.empty()) continue;
@@ -207,9 +194,8 @@ void GeometryMarks::append(ChartBaseMesh& mesh,const ChartBase& base,const Chart
                     tile=styles.tile(args[0],density,symbols.atlas());
                     if (!tile) continue;
                 }
-                const float alpha=args.size()>1 && args[1].size()==1 && args[1][0]>='0' && args[1][0]<='4'
-                    ? float(1.-(args[1][0]-'0')*.25) : 1.f;
-                appendChartArea(mesh,base,v,src.areas,src.objectIndex,priority,shader(*c),alpha,tile,origin_,(feature.y1+feature.y2)*.5);
+                // RenderToGLAC_GLSL 固定颜色 alpha 为 1；TRFCF,3 仍以实色覆盖面内部。
+                appendChartArea(mesh,base,v,src.areas,src.objectIndex,priority,shader(*c),1.f,tile,origin_,(feature.y1+feature.y2)*.5);
                 continue;
             }
             const auto* complex=cmd.op=="LC" ? styles.instructionLine(args[0]) : nullptr;

@@ -4,6 +4,7 @@
 #include <memory>
 
 namespace enc::gl {
+struct LightRulesCache;
 
 // 字体由平台宿主提供。返回的字形包含原始定位点、物理避让尺寸和直通道纹理。
 using ChartTextRasterizer=std::function<std::shared_ptr<const WreckLabelImage>(const ChartTextRequest&,ColorScheme,double)>;
@@ -12,6 +13,8 @@ using ChartTextRasterizer=std::function<std::shared_ptr<const WreckLabelImage>(c
 class ChartLayer {
 public:
     ChartLayer(const Cell&, const DayChart&);
+    // 拼图宿主按单元复用灯的首次可见状态与原指令缓存。
+    ChartLayer(const Cell&, const DayChart&, std::shared_ptr<LightRulesCache>);
     ~ChartLayer();
     // 准备线程可读取此原子快照。计入编译几何和已提交帧的 CPU 副本，共用符号资源由宿主计费。
     std::size_t estimatedCpuBytes() const;

@@ -2,7 +2,7 @@
 #include "point_instructions.h"
 #include <enc/area_procedure.h>
 #include "../src/portrayal_number.h"
-#include "../src/symins.h"
+#include "../src/s52_source.h"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -43,7 +43,6 @@ std::string attribute(const FeatureInfo& feature,const std::string& key)
     const auto split=key.find('=');
     const auto name=key.substr(0,split);
     std::string value(feature.attribute(name));
-    if (value.empty() && name=="OBJNAM") value=feature.name.empty() ? std::string(feature.attribute("NOBJNM")) : feature.name;
     if (value.empty() && split!=key.npos) value=key.substr(split+1);
     if (name!="NATSUR") return value;
     static const std::map<int,std::string> names{{1,"mud"},{2,"clay"},{3,"silt"},{4,"sand"},{5,"stone"},{6,"gravel"},
@@ -145,25 +144,12 @@ std::optional<std::string> pointCondition(std::string_view procedure,const Featu
                                          int quality,bool floating)
 {
     if (procedure=="QUAPOS01") {
-        const bool inaccurate=quality>=2 && quality<=9;
-        if (primitive==2) return inaccurate?"LC(LOWACC21)":"LS(SOLD,1,CSTLN)";
-        if (!inaccurate) return "";
-        if (quality==4) return "SY(QUAPOS01)";
-        if (quality==5) return "SY(QUAPOS02)";
-        return quality==7 || quality==8?"SY(QUAPOS03)":"SY(LOWACC01)";
+        int priority=0;
+        return chartAreaProcedure(procedure,f,{},priority,primitive,quality);
     }
-    if (procedure=="DATCVR01") return dataCoverageLine;
-    if (procedure=="TOPMAR01") {
-        constexpr std::array<int,34> floats{0,2,4,10,12,13,14,65,17,16,8,7,14,5,6,0,0,0,10,13,14,13,14,14,2,4,10,17,18,2,17,14,10,0};
-        constexpr std::array<int,34> fixed{0,22,24,30,32,33,34,85,86,36,28,27,14,25,26,88,87,0,30,33,34,33,34,34,22,24,30,86,89,22,86,14,30,0};
-        const auto raw=f.attribute("TOPSHP");
-        if (raw.empty()) return "SY(QUESMRK1)";
-        const auto index=number<int>(raw).value_or(0);
-        const int id=index>0 && index<int(fixed.size()) ? (floating?floats:fixed)[index] : 0;
-        if (!id) return floating?"SY(TMARDEF2)":"SY(TMARDEF1)";
-        return std::string("SY(TOPMAR")+(id<10?"0":"")+std::to_string(id)+")";
-    }
-    if (procedure=="SYMINS01") return std::string(encodedSymbolInstructions(f));
+    if (procedure=="DATCVR01") return s52::coverage();
+    if (procedure=="TOPMAR01") return s52::topmark(f,floating);
+    if (procedure=="SYMINS01") return s52::symbolInstructions(f);
     return {};
 }
 }

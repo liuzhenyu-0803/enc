@@ -1,8 +1,9 @@
 // 按真实 SENC 标位与制图表行组织点图示、实测水深及要素文字。相机变化时只查询可见纬带。
 #include "frame_profile.h"
 #include "point_instructions.h"
+#include "../src/s52_source.h"
 #include "../src/senc_coordinates.h"
-#include "../src/portrayal_number.h"
+#include "../src/lookup_symbol_angle.h"
 #include <enc/area_procedure.h>
 #include <algorithm>
 #include <cmath>
@@ -63,8 +64,8 @@ void soundingDigit(PointMark& mark,const SoundingFont& font,std::string_view nam
     const auto& rect=font.digits.at(digit);
     if (rect.width<=0 || rect.height<=0) return;
     const auto color=symbols.areas().color(name[5]=='G'?"SNDG1":"SNDG2").value();
-    const int px=int((slot<4 ? rect.width*slot : slot==4 ? -rect.width : 0)*font.dipFactor);
-    const int py=int((slot<5 ? rect.height/2 : rect.height/5)*font.dipFactor);
+    const auto box=font.digitBox(slot,digit);
+    const int px=-box.left,py=-box.top;
     // 原版先组合屏幕正交矩阵和每个数字的浮点平移，再乘字形四角。保持同一量化次序，
     // 否则线性过滤在恰好跨过 1/256 纹素的位置会改变边缘灰度。
     const auto offset=[&](double screen,double extent,float anchor,int pivot,int corner,int sign) {
@@ -82,12 +83,7 @@ void soundingDigit(PointMark& mark,const SoundingFont& font,std::string_view nam
     const auto tl=v(0,0),tr=v(rect.width,0),bl=v(0,rect.height),br=v(rect.width,rect.height);
     mark.soundingVertices.insert(mark.soundingVertices.end(),{tl,tr,bl,bl,tr,br});
 }
-// RenderSY 先读可选的整数字面角，再让源要素的 ORIENT 覆盖它；缺参的 SY 也遵循此规则。
-double orientation(const FeatureInfo& info,const PointCommand& cmd)
-{
-    if (const auto angle=portrayalNumber(info.attribute("ORIENT"))) return *angle;
-    return cmd.args.size()>1 ? std::trunc(portrayalNumber(cmd.args[1]).value_or(0.)) : 0.;
-}
+
 }
 
 // 把完整单元的符号、文字定位点及测深拆点一次性加入纬度索引。
@@ -123,6 +119,15 @@ PointMarks::PointMarks(const DayChart& chart) : objects_(chart.objects)
             entries_.push_back({xy[0],xy[1],nav.objectIndex,nav.scaleMinimum,0,1,
                                floating.count({nav.position.lon,nav.position.lat})!=0});
     }
+    for (const auto& h:chart.obstructions) {
+        if (!valid(h.objectIndex) || objects_[h.objectIndex].attribute("OBJNAM").empty()) continue;
+        const auto xy=anchor(h.sourceExtent ? senc::hazardCenter(*h.sourceExtent,h.geometry) : h.position);
+        const auto rules=prepareHazard(h);
+        const int primitive=rules.geometry==HazardGeometry::Point ? 1 : rules.geometry==HazardGeometry::Area ? 3 : 2;
+        entries_.push_back({xy[0],xy[1],h.objectIndex,h.scaleMinimum,h.positionQuality,primitive});
+        entries_.back().nameIndex=int(namedHazards_.size());
+        namedHazards_.push_back(rules);
+    }
     const auto has=[](const std::vector<int>& values,int n){return std::find(values.begin(),values.end(),n)!=values.end();};
     for (const auto& s:chart.soundings) {
         if (!valid(s.objectIndex)) continue;
@@ -130,7 +135,7 @@ PointMarks::PointMarks(const DayChart& chart) : objects_(chart.objects)
             has(s.status,18) || has(s.quality,3) || has(s.quality,4) || has(s.quality,5) || has(s.quality,8) || has(s.quality,9);
         for (const auto& p:s.points) {
             const auto xy=anchor(p.position);
-            if (std::isfinite(xy[0]) && std::isfinite(xy[1]) && std::abs(p.depth)<100000)
+            if (std::isfinite(xy[0]) && std::isfinite(xy[1]) && std::isfinite(p.depth))
                 entries_.push_back({xy[0],xy[1],s.objectIndex,s.scaleMinimum,s.positionQuality,1,false,swept,unreliable,p.depth});
         }
     }
@@ -183,7 +188,13 @@ std::vector<PointMark> PointMarks::layout(const ChartBaseView& view,const DepthD
             (display.simplifiedPoints?LookupTable::Simplified:LookupTable::Paper);
         const auto* rule=symbols.rules().find(info,table);
         if (!rule) continue;
-        const int category=rule->category;
+        int category=rule->category;
+        if (it->nameIndex>=0) {
+            if (rule->instruction.find("CS(OBSTRN04)")==std::string::npos || display.textGroups.empty()) continue;
+            const auto style=hazardStyle(namedHazards_[it->nameIndex],display);
+            if (style.displayBase) category=0;
+            if (style.aboveScaleMinimum(view.scaleDenominator,it->scamin)) continue;
+        }
         if (!display.showsMetadata(info.objectClass,category) || category>display.displayCategory || (category && it->scamin>0 && view.scaleDenominator>it->scamin) ||
             (it->depth && !display.showSoundings)) continue;
         for (double copy=std::ceil(-rx-nx);copy<=std::floor(rx-nx);++copy) {
@@ -202,13 +213,15 @@ std::vector<PointMark> PointMarks::layout(const ChartBaseView& view,const DepthD
             };
             const auto& groups=it->primitive==1?display.navigationTextGroups(info.objectClass):display.textGroups;
             const auto execute=[&](const PointCommand& cmd) {
-                if (cmd.op=="SY" && !cmd.args.empty()) append(cmd.args[0],orientation(info,cmd));
+                if (cmd.op=="SY" && !cmd.args.empty()) append(cmd.args[0],lookupSymbolAngle(info,cmd.args.size()>1 ? std::string_view(cmd.args[1]) : std::string_view{}));
                 if ((cmd.op=="TX" || cmd.op=="TE") && !groups.empty()) {
                     auto label=pointText(cmd,info);
                     if (label && (groups.count(-1) || groups.count(label->group))) mark.labels.push_back(std::move(*label));
                 }
             };
-            if (it->depth) {
+            if (it->nameIndex>=0) {
+                for (const auto& cmd:commands(s52::obstructionName())) execute(cmd);
+            } else if (it->depth) {
                 mark.soundingPosition=std::array<double,2>{it->x,it->y};
                 for (const auto& n:soundingSymbolNames(*it->depth,display.safetyDepth,it->swept,it->unreliable)) {
                     if (n.size()==8 && n[6]>='0' && n[6]<='5' && n[7]>='0' && n[7]<='9') {

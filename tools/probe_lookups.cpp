@@ -35,7 +35,7 @@ int main(int argc, char** argv)
         const auto attributes = probe.value("attributes").toObject();
         for (auto it = attributes.begin(); it != attributes.end(); ++it)
             feature.attributes.emplace_back(it.key().toStdString(), it.value().toString().toStdString());
-        const auto* match = engine.find(feature,table.value(),false);
+        const auto* match = engine.find(feature,table.value());
         results.append(match ? match->rcid : -1);
     }
     const auto json = QJsonDocument(results).toJson(QJsonDocument::Compact);

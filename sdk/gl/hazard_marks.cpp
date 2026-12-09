@@ -221,7 +221,7 @@ std::vector<HazardMark> HazardMarks::layout(const ChartBaseView& view,const Dept
         if (std::abs(nearest)>halfX) continue;
         const auto style=hazardStyle(it->rules,settings);
         if ((settings.displayCategory<2 && !style.displayBase) ||
-            (!style.ignoreScaleMinimum && it->scamin>0 && view.scaleDenominator>it->scamin)) continue;
+            style.aboveScaleMinimum(view.scaleDenominator,it->scamin)) continue;
         const double localY=it->y-view.centerY;
         for (double copy=std::ceil(-halfX-nearest);copy<=std::floor(halfX-nearest);++copy) {
             const double localX=nearest+copy;

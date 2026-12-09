@@ -19,7 +19,7 @@ struct LineEdgeEnd {
     int recordId = 0, startNode = 0, endNode = 0; // 源边编号与沿要素方向的两个连接节点。
 };
 
-// 线几何按空间边的定位质量分组。缺失的水深字段与实际零米分别保存。
+// 线样式读取要素自身的定位质量，原始边保留拓扑引用。缺失的水深字段与实际零米分别保存。
 struct DayFeature {
     DayObject object = DayObject::DepthArea;
     std::vector<Polygon> areas;
@@ -32,6 +32,7 @@ struct DayFeature {
     int scaleMinimum = 0;               // SCAMIN，0 表示未设置。
     int objectIndex = -1;               // 对应 DayChart::objects 的源记录。
     std::vector<std::vector<LineEdgeEnd>> lineEdges; // 与 lines 对应，保留原始空间边之间的连接节点。
+    bool depthAreaLine=false; // 来源于 DEPARE 的线即使缺少两端水深也保留类别。
 };
 
 // 一个 SG3D 实测坐标，深度以米为单位，干出高度保留负号。

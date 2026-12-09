@@ -29,7 +29,7 @@ struct HazardRules {
 // 同一份动态选择同时控制绘制、比例尺过滤和点选排序。
 struct HazardStyle {
     HazardGlyph glyph = HazardGlyph::None;
-    int priority = 4, boundaryWidth = 2; // 边宽以简单线的线宽单位表示。
+    int priority = 4, boundaryWidth = 2; // 危险物所有查找行均在 Point Symbol 桶；边宽为简单线单位。
     bool showDepth = false, lowAccuracy = false, displayBase = false;
     bool ignoreScaleMinimum = false, useEdgeQuality = true;
     bool foulPattern = false, symbolizedBoundary = false;
@@ -39,6 +39,10 @@ struct HazardStyle {
     bool showWreckLabel = false, showSafeClearance = false; // WRECKS02 的 Wk（文字组 21）和 WRECKS07。
     HazardGlyph qualityGlyph = HazardGlyph::LOWACC01; // lowAccuracy 为真时所用的位置质量图示。
     bool showBoundary = true; // 线条件过程可返回空指令串，绘制和点选同时跳过其空间边。
+    // 基本类别的直接表行豁免 SCAMIN，条件过程提升的危险物仍使用原记录限制。
+    bool aboveScaleMinimum(double denominator, int sourceScamin) const {
+        return !ignoreScaleMinimum && denominator > (sourceScamin > 0 ? sourceScamin : 100000002);
+    }
     // 简单边线沿用显示库的 0.32 mm 宽度单位，虚线的节距独立于笔宽。
     double boundaryWidthMm() const { return boundaryWidth * 0.32; }
     std::optional<std::array<double, 2>> dashPatternMm() const;

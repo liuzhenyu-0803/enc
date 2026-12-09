@@ -53,6 +53,39 @@ Palette palette(enc::ColorScheme scheme,const enc::gl::AreaGraphics& resources) 
 class NativeAreaGraphicsTest final:public QObject {
     Q_OBJECT
 private slots:
+    // TSEZNE 的两个原始表行均为 AC(TRFCF,3)。OpenCPN 以 RGB/256 和 alpha=1 提交整片三角形。
+    void trafficSeparationZoneFill() {
+        using namespace enc;
+        using namespace enc::gl;
+        const Polygon extent{{{-1,-.1},{1,-.1},{1,.1},{-1,.1},{-1,-.1}},{}};
+        Cell cell; cell.coverage={extent};
+        DayChart chart;
+        chart.objects.push_back({"TSEZNE"});
+        ChartGeometry g; g.objectIndex=0; g.primitive=3; g.areas={extent};
+        chart.lookupFeatures.push_back(g);
+        const ChartBase base(cell,chart);
+        const GeometryMarks marks(chart);
+        for (const auto scheme : {ColorScheme::Day,ColorScheme::Dusk,ColorScheme::Night}) {
+            const auto symbols=HazardSymbols::load(ENC_S52_TEST_DATA_DIR,scheme);
+            const auto rgb=scheme==ColorScheme::Day ? QColor(210,165,232) :
+                           scheme==ColorScheme::Dusk ? QColor(58,20,57) : QColor(52,18,52);
+            for (bool symbolized : {false,true}) {
+                DepthDisplaySettings settings; settings.symbolizedBoundaries=symbolized;
+                ChartBaseMesh mesh;
+                marks.append(mesh,base,{.5,.5,72000,660,100,12000},settings,96,symbols,{},false);
+                QCOMPARE(mesh.ranges.size(),std::size_t(1));
+                QVERIFY(mesh.ranges.front().fill && !mesh.ranges.front().texture);
+                QVERIFY(!mesh.vertices.empty());
+                for (const auto& v : mesh.vertices) {
+                    QCOMPARE(qRound(v.r*255),rgb.red());
+                    QCOMPARE(qRound(v.g*255),rgb.green());
+                    QCOMPARE(qRound(v.b*255),rgb.blue());
+                    QCOMPARE(v.a,1.f);
+                }
+            }
+        }
+    }
+
     // 两张面表都应按元对象开关给出 HODATA01，编图尺度属性本身不会生成填充。
     void dataCoverageEdges() {
         using namespace enc;
@@ -81,7 +114,7 @@ private slots:
         }
     }
 
-    // 同一岸工的左右两段具有不同 QUAPOS。低质量线型只改变该段，普通段仍是一条实线。
+    // SENC 只将单点的空间质量写为对象属性；两条岸工边即使精度不同也沿用相同对象线型。
     void mixedEdgeQuality() {
         using namespace enc;
         using namespace enc::gl;
@@ -107,8 +140,8 @@ private slots:
         };
         const auto ordinary=strokes(0,0),mixed=strokes(0,4),inverted=strokes(4,0);
         QCOMPARE(ordinary[0],2); QCOMPARE(ordinary[1],2);
-        QCOMPARE(mixed[0],2); QVERIFY(mixed[1]>ordinary[1]);
-        QVERIFY(inverted[0]>ordinary[0]); QCOMPARE(inverted[1],2);
+        QVERIFY(mixed==ordinary);
+        QVERIFY(inverted==ordinary);
     }
 
     void linesAndTiles() {

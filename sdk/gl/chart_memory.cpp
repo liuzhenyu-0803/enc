@@ -20,8 +20,8 @@ std::size_t BaseStrokes::estimatedCpuBytes() const {
 }
 std::size_t StrokeCoverage::estimatedCpuBytes() const { return memory::storage(edges_); }
 std::size_t LightMarks::estimatedCpuBytes() const {
-    auto bytes=memory::storage(lights_);
-    for (const auto& l:lights_) bytes+=memory::record(l.info)+l.description.capacity();
+    auto bytes=memory::storage(lights_)+slotByObject_.size()*(sizeof(std::pair<const int,std::size_t>)+sizeof(void*)*2);
+    for (const auto& l:lights_) bytes+=memory::record(l.info);
     return bytes;
 }
 std::size_t HazardMarks::estimatedCpuBytes() const { return memory::storage(points_); }
@@ -30,5 +30,5 @@ std::size_t HazardEdges::estimatedCpuBytes() const {
     for (const auto& b:boundaries_) bytes+=memory::storage(b.parts)+memory::polygons(b.areas);
     return bytes;
 }
-std::size_t PointMarks::estimatedCpuBytes() const { return memory::storage(entries_)+memory::records(objects_); }
+std::size_t PointMarks::estimatedCpuBytes() const { return memory::storage(entries_)+memory::storage(namedHazards_)+memory::records(objects_); }
 }

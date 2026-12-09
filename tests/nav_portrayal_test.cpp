@@ -133,7 +133,7 @@ private slots:
         QCOMPARE(recordIds(query({55, 81})), QVector<int>({2, 1}));
     }
 
-    // 安全线高于昼标，灯光和浮标高于昼标；等深线失去强调后降回普通线层。
+    // 原表 DPRI 为浮标 8、昼标 7、等深线 5。安全等深线仅改变类别和线型。
     void safetyAndDaymarkPriority()
     {
         enc::DayChart chart;
@@ -157,7 +157,7 @@ private slots:
         const auto query = [&] {
             return recordIds(portrayal.hitTest({100, 90}, projection, coverage(), world, settings, 0, 96));
         };
-        QCOMPARE(query(), QVector<int>({8, 20, 7}));
+        QCOMPARE(query(), QVector<int>({8, 7, 20}));
         settings.safetyContour = 30;
         QCOMPARE(query(), QVector<int>({8, 7, 20}));
     }
@@ -183,7 +183,7 @@ private slots:
             chart.objects[object].attributes = {{"LITCHR", "2"}, {"SIGGRP", "(2)"}, {"COLOUR", "3"},
                                                 {"SIGPER", "12"}, {"HEIGHT", "18"}, {"VALNMR", "5"}};
         else
-            chart.objects[object].attributes = {{"CATLAM", "1"}, {"COLOUR", "4"}};
+            chart.objects[object].attributes = {{"CATLAM", "1"}, {"COLOUR", "4"}, {"OBJNAM",chart.objects[object].name}};
         const auto symbol = enc::qt::compileNavSymbol(chart.objects[object]);
         QVERIFY(!symbol.label.isEmpty());
         for (double dpi : {96., 144.}) {
@@ -200,6 +200,16 @@ private slots:
             frame.fill(Qt::transparent);
             QPainter painter(&frame);
             painter.setTransform(projection);
+            if (atLeft) {
+                // SetPointGeometry 初框尚未碰到灯位。先平移到灯位实际绘制，再返回只露出文字的窗口。
+                QCOMPARE(portrayal.paint(painter,mask,world),std::size_t{0});
+                const auto near=world.translated(x/100.-world.width()*.5,0);
+                QTransform centered=projection;
+                centered.translate(-near.x(),0);
+                painter.setTransform(centered);
+                QVERIFY(portrayal.paint(painter,coverage(near),near)>0);
+                painter.setTransform(projection);
+            }
             QCOMPARE(portrayal.paint(painter, mask, world), std::size_t{1});
             painter.end();
             QPoint ink(-1, -1);

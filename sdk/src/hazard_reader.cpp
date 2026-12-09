@@ -3,7 +3,7 @@
 #include "day_fields.h"
 #include "feature_reader.h"
 #include "senc_coordinates.h"
-#include "../../third_party/opencpn/geoprim/LOD_reduce.h"
+#include "senc_area_mesh.h"
 
 #include <algorithm>
 #include <cmath>
@@ -59,76 +59,6 @@ CPLRectObj bounds(const OGRGeometry& geometry)
     OGREnvelope box;
     geometry.getEnvelope(&box);
     return {box.MinX, box.MinY, box.MaxX, box.MaxY};
-}
-
-// 固定桌面版的面包含测试在球面墨卡托平面运行。其 SENC 面顶点和最终查询米坐标都是 float。
-// 输入经度已经展开到相同世界副本，避免跨日期线的面被投影成一整圈。
-OGRPoint projected(GeoPoint point, GeoPoint origin, double originNorth)
-{
-    return {float((point.lon-origin.lon)*senc::radians*senc::radius),
-            float(senc::northing(point.lat)-originNorth)};
-}
-
-// 水域几何只投影一次，交集查询继续使用完整的原始地理几何。
-std::unique_ptr<OGRPolygon> projectedWater(const OGRPolygon& area,GeoPoint origin,double originNorth,
-                                           double tolerance,OGREnvelope& geographicBounds)
-{
-    auto result=std::unique_ptr<OGRPolygon>(area.clone());
-    auto* outer=result->getExteriorRing();
-    OGREnvelope envelope;
-    outer->getEnvelope(&envelope);
-    const double midX=envelope.MinX+(envelope.MaxX-envelope.MinX)*.5;
-    const double midY=senc::northing(envelope.MinY+(envelope.MaxY-envelope.MinY)*.5);
-    if (outer->getNumPoints()>21 && tolerance>.01) {
-        // BuildTessGLU 统一外环走向、去掉闭合点，从第 2 个不同顶点起保留首末各两点。
-        // 先在要素局部墨卡托双精度米中使用上游原函数，再转换为图幅的 float 米。
-        const bool reverse=!outer->isClockwise();
-        std::vector<int> indices;
-        std::vector<double> coords;
-        double lastX=(outer->getX(0)-midX)*senc::radians*senc::radius;
-        double lastY=senc::northing(outer->getY(0))-midY;
-        for (int i=0;i<outer->getNumPoints();++i) {
-            const int j=reverse?outer->getNumPoints()-1-i:i;
-            const double x=(outer->getX(j)-midX)*senc::radians*senc::radius;
-            const double y=senc::northing(outer->getY(j))-midY;
-            if (std::abs(x-lastX)>1.e-7 || std::abs(y-lastY)>1.e-7) {
-                indices.push_back(j);
-                coords.insert(coords.end(),{y,x,0.}); // TESS_HORZ 交换两个轴。
-            }
-            lastX=x; lastY=y;
-        }
-        if (indices.size()>20) {
-            std::vector<bool> keep(indices.size(),false);
-            keep.front()=true; keep.back()=true;
-            DouglasPeuckerDI(coords.data(),1,int(indices.size())-2,tolerance,keep);
-            OGRLinearRing reduced;
-            for (std::size_t i=0;i<indices.size();++i)
-                if (keep[i]) reduced.addPoint(outer->getX(indices[i]),outer->getY(indices[i]));
-            reduced.closeRings();
-            *outer=std::move(reduced);
-        }
-    }
-    // 原版先在要素局部坐标中剖分，再移到单元原点。TriPrim 范围按双精度米反算，
-    // 顶点最后才存为 float。保留这两级精度，才能区分原始整度顶点和邻近的水内点。
-    const double offsetX=(midX-origin.lon)*senc::radians*senc::radius;
-    const double offsetY=midY-originNorth;
-    OGREnvelope meters;
-    for (auto* ring:*result) {
-        for (int i=0;i<ring->getNumPoints();++i) {
-            const double x=(ring->getX(i)-midX)*senc::radians*senc::radius+offsetX;
-            const double y=(senc::northing(ring->getY(i))-midY)+offsetY;
-            meters.Merge(x,y);
-            ring->setPoint(i,float(x),float(y));
-        }
-    }
-    const auto latitude=[&](double y) {
-        return (2.*std::atan(std::exp((originNorth+y)/senc::radius))-90.*senc::radians)/senc::radians;
-    };
-    geographicBounds.MinX=origin.lon+meters.MinX/(senc::radians*senc::radius);
-    geographicBounds.MaxX=origin.lon+meters.MaxX/(senc::radians*senc::radius);
-    geographicBounds.MinY=latitude(meters.MinY);
-    geographicBounds.MaxY=latitude(meters.MaxY);
-    return result;
 }
 
 // 对集合逐个处理，以保留多面内的独立锚点、内环与邻接水域。
@@ -224,11 +154,13 @@ void HazardReader::append(const OGRFeature& feature, HazardKind kind)
     record.status = attributeCodes(feature, "STATUS");
 
     const auto first = parts_.size();
+    const auto raw=bounds(*geometry);
     eachPart(*geometry, [&](const OGRGeometry& source) {
         if (source.IsEmpty())
             throw std::runtime_error("水下障碍包含空的几何部件");
         const auto index = kind == HazardKind::Wreck ? chart_.wrecks.size() : chart_.obstructions.size();
         Part part{std::unique_ptr<OGRGeometry>(source.clone()), {}, index, kind};
+        part.sourceBounds={raw.minx,raw.miny,raw.maxx,raw.maxy};
         if (kind == HazardKind::Wreck)
             chart_.wrecks.emplace_back();
         else
@@ -265,23 +197,6 @@ void HazardReader::append(const OGRFeature& feature, HazardKind kind)
             item.sourceExtent=HazardExtent{part.bounds.minx,part.bounds.miny,part.bounds.maxx,part.bounds.maxy};
         parts_.push_back(std::move(part));
     });
-    // 一条源记录可以由多个不相连的线或面组成。原版只按整条记录的范围取一次参考点。
-    // 各部件以前一个世界副本为准合并范围；不能从面内代表点或掩蔽后的可见边反推中心。
-    auto box=parts_.at(first).bounds;
-    for (auto i=first+1;i<parts_.size();++i) {
-        const auto& b=parts_[i].bounds;
-        const double shift=360.*std::round(((box.minx+box.maxx)-(b.minx+b.maxx))/720.);
-        box.minx=std::min(box.minx,b.minx+shift); box.maxx=std::max(box.maxx,b.maxx+shift);
-        box.miny=std::min(box.miny,b.miny); box.maxy=std::max(box.maxy,b.maxy);
-    }
-    const auto& firstItem=hazard(parts_[first]);
-    const auto center=primitive==1 ? firstItem.position :
-        senc::hazardCenter({box.minx,box.miny,box.maxx,box.maxy},firstItem.geometry);
-    for (auto i=first;i<parts_.size();++i) {
-        auto& part=parts_[i];
-        const double mid=(part.bounds.minx+part.bounds.maxx)*.5;
-        part.reference={mid+std::remainder(center.lon-mid,360.),center.lat};
-    }
     if (primitive != 1) {
         for (int i = 0; i < n; ++i) {
             if (masks[i] == 1)
@@ -294,7 +209,7 @@ void HazardReader::append(const OGRFeature& feature, HazardKind kind)
 }
 
 // 单元内三类障碍共用一次索引，将精确几何运算限制在附近的候选部件。
-void HazardReader::index()
+void HazardReader::index(GDALDataset* source)
 {
     if (parts_.empty())
         return;
@@ -302,8 +217,24 @@ void HazardReader::index()
         throw std::runtime_error("水下障碍与水域的精确判定需要 GDAL 启用 GEOS");
     CPLRectObj extent{-540.0, -90.0, 540.0, 90.0};
     tree_.reset(CPLQuadTreeCreate(&extent, nullptr));
+    cellOrigin_=senc::cellOrigin(chart_);
+    if (!cellOrigin_ && source) {
+        // CreateCOVRTables 在缺 CATCOV=1 时使用 S57Reader::GetExtent 的底层空间记录范围。
+        OGREnvelope all;
+        for (const auto name:{"IsolatedNode","ConnectedNode","Edge","Face"}) {
+            auto* layer=source->GetLayerByName(name);
+            OGREnvelope box;
+            if (layer && layer->GetExtent(&box,TRUE)==OGRERR_NONE) all.Merge(box);
+        }
+        if (all.IsInit())
+            cellOrigin_=GeoPoint{(float(all.MinX)+float(all.MaxX))*.5,(float(all.MinY)+float(all.MaxY))*.5};
+    } else if (!source && !cellOrigin_) {
+        cellOrigin_=GeoPoint{}; // 内存几何测试可显式采用本地原点。
+    }
     for (auto& part : parts_) {
         const auto& b=part.bounds;
+        part.reference=cellOrigin_ ? senc::associationReference(part.sourceBounds,hazard(part).geometry,*cellOrigin_)
+                                   : GeoPoint{b.minx,b.miny};
         const auto p=part.reference;
         // 中心可能落在凹面外或多线之间。索引同时包含参考点和用于交集查询的源几何。
         CPLRectObj search{std::min(b.minx,p.lon),std::min(b.miny,p.lat),
@@ -312,96 +243,100 @@ void HazardReader::index()
     }
 }
 
-// 水域可能带内环，临近日期变更线时另查相邻世界；点落在共同边界时关联两侧。
-void HazardReader::associate(const OGRFeature& feature)
+// 先以源范围筛出有危险物的水域，只暂存这些面的空间边引用等待读取连接节点。
+bool HazardReader::nearby(const OGRFeature& feature) const
 {
-    if (!tree_)
-        return;
-    const auto* source = feature.GetGeometryRef();
-    if (!source || source->IsEmpty())
-        return;
-    const HazardWater water{feature.GetDefnRef()->GetName(), feature.GetFieldAsInteger("RCID"),
-                           depthField(feature, "DRVAL1"),
-                           depthField(feature, "DRVAL2")};
-    // 固定版五表中这两个对象的所有面行都是 Group 1。SENC 在全单元 FID 顺序读入后尾插；
-    // 这里分图层遍历，靠 FID 恢复顺序，不让 DEPARE/DRGARE 的先后或水深大小影响选取。
-    const bool associable=water.objectClass=="DEPARE" || water.objectClass=="DRGARE";
-    const std::int64_t order=feature.GetFID()>=0 ? feature.GetFID() : water.recordId;
-    if (!cellOrigin_) cellOrigin_=senc::cellOrigin(chart_).value_or(GeoPoint{});
-    eachPart(*source, [&](const OGRGeometry& original) {
-        if (original.IsEmpty())
-            return;
-        if (wkbFlatten(original.getGeometryType()) != wkbPolygon)
+    const auto* area=feature.GetGeometryRef();
+    if (!tree_ || !area || area->IsEmpty()) return false;
+    auto box=bounds(*area);
+    if (box.maxx-box.minx>180.) { box.minx=-180.; box.maxx=180.; }
+    for (double shift : {0.,-360.,360.}) {
+        const CPLRectObj search{box.minx+shift,box.miny,box.maxx+shift,box.maxy};
+        int count=0;
+        CPLFree(CPLQuadTreeSearch(tree_.get(),&search,&count));
+        if (count) return true;
+    }
+    return false;
+}
+
+// 完整 S-57 几何用于查询；显示直接以 FSPT 组环后建网，环的起点决定外环简化和扇带分组。
+void HazardReader::associate(const OGRFeature& feature,const std::function<Ring(int)>& edgePoints)
+{
+    if (!nearby(feature)) return;
+    const auto& source=*feature.GetGeometryRef();
+    const HazardWater water{feature.GetDefnRef()->GetName(),feature.GetFieldAsInteger("RCID"),
+                            depthField(feature,"DRVAL1"),depthField(feature,"DRVAL2")};
+    const auto order=feature.GetFID()>=0 ? feature.GetFID() : water.recordId;
+    // 几何相交查询使用连续经度，可从相邻世界副本选中一片水域。
+    const auto candidates=[&](const OGRPolygon& polygon,const auto& visit) {
+        if (polygon.IsEmpty()) return;
+        std::unique_ptr<OGRPolygon> continuous;
+        const OGRPolygon* area=&polygon;
+        auto box=bounds(polygon);
+        if (box.maxx-box.minx>180.) {
+            continuous.reset(polygon.clone());
+            unwrapPolygon(*continuous,polygon.getExteriorRing()->getX(0));
+            area=continuous.get();
+            box=bounds(*area);
+        }
+        for (double shift : {0.,-360.,360.}) {
+            const CPLRectObj search{box.minx+shift,box.miny,box.maxx+shift,box.maxy};
+            int count=0;
+            std::unique_ptr<void*,decltype(&CPLFree)> hits(CPLQuadTreeSearch(tree_.get(),&search,&count),CPLFree);
+            if (!count) continue;
+            std::unique_ptr<OGRPolygon> shifted;
+            if (shift) {
+                shifted.reset(area->clone());
+                unwrapPolygon(*shifted,area->getExteriorRing()->getX(0)+shift);
+            }
+            visit(shifted ? *shifted : *area,search,hits.get(),count);
+        }
+    };
+    const bool associable=cellOrigin_ && (water.objectClass=="DEPARE" || water.objectClass=="DRGARE");
+    // PolyTessGeo 先取源 OGR 面的原始经纬度包围盒，再按要素中心投影。
+    // GetAssociatedObjects 首先检查这个原始范围，即使 ±180 表示同一条经线也不重写边界。
+    const auto matchDisplay=[&](const OGRPolygon& area) {
+        if (area.IsEmpty()) return;
+        auto box=bounds(area);
+        int count=0;
+        std::unique_ptr<void*,decltype(&CPLFree)> hits(CPLQuadTreeSearch(tree_.get(),&box,&count),CPLFree);
+        std::optional<senc::AreaMesh> mesh;
+        for (int i=0;i<count;++i) {
+            auto& part=*static_cast<Part*>(hits.get()[i]);
+            const auto p=part.reference;
+            if ((part.waterOrder && order>=*part.waterOrder) || p.lon<box.minx || p.lon>box.maxx ||
+                p.lat<box.miny || p.lat>box.maxy) continue;
+            if (!mesh) mesh=senc::buildAreaMesh(area,*cellOrigin_,tolerance_);
+            if (mesh->contains(p)) {
+                auto& waters=*hazard(part).portrayalWaters;
+                waters.assign(1,water);
+                waters.front().underlying=true;
+                part.waterOrder=order;
+            }
+        }
+    };
+    if (associable && edgePoints) {
+        const auto assembled=senc::assembleArea(feature,edgePoints);
+        if (assembled) matchDisplay(*assembled);
+    }
+    eachPart(source,[&](const OGRGeometry& original) {
+        if (wkbFlatten(original.getGeometryType())!=wkbPolygon)
             throw std::runtime_error("水域的面记录缺少多边形几何");
-        auto box = bounds(original);
-        const OGRGeometry* geometry = &original;
-        std::unique_ptr<OGRGeometry> continuous;
-        if (box.maxx - box.minx > 180.0) {
-            continuous.reset(original.clone());
-            const auto* line = original.toPolygon()->getExteriorRing();
-            unwrapPolygon(*continuous->toPolygon(), line->getX(0));
-            geometry = continuous.get();
-            box = bounds(*geometry);
-        }
-        for (const double shift : {0.0, -360.0, 360.0}) {
-            const CPLRectObj search{box.minx + shift, box.miny, box.maxx + shift, box.maxy};
-            int count = 0;
-            std::unique_ptr<void*, decltype(&CPLFree)> hits(
-                CPLQuadTreeSearch(tree_.get(), &search, &count), CPLFree);
-            if (!count)
-                continue;
-            const OGRGeometry* area = geometry;
-            std::unique_ptr<OGRGeometry> shifted;
-            if (shift != 0) {
-                shifted.reset(geometry->clone());
-                const auto* line = geometry->toPolygon()->getExteriorRing();
-                unwrapPolygon(*shifted->toPolygon(), line->getX(0) + shift);
-                area = shifted.get();
+        if (associable && !edgePoints) matchDisplay(*original.toPolygon());
+        candidates(*original.toPolygon(),[&](const OGRPolygon& area,const CPLRectObj&,void** hits,int count) {
+            std::unique_ptr<std::remove_pointer_t<OGRPreparedGeometryH>,decltype(&OGRDestroyPreparedGeometry)> prepared(
+                OGRCreatePreparedGeometry(OGRGeometry::ToHandle(const_cast<OGRPolygon*>(&area))),OGRDestroyPreparedGeometry);
+            if (!prepared) throw readError("无法计算水下障碍附近的水域");
+            for (int i=0;i<count;++i) {
+                auto& part=*static_cast<Part*>(hits[i]);
+                if (!OGRPreparedGeometryIntersects(prepared.get(),OGRGeometry::ToHandle(part.geometry.get()))) continue;
+                auto& item=hazard(part);
+                const bool underlying=item.geometry==HazardGeometry::Point || !area.Touches(part.geometry.get());
+                if (item.waters.empty() || item.waters.back().objectClass!=water.objectClass ||
+                    item.waters.back().recordId!=water.recordId) item.waters.push_back(water);
+                item.waters.back().underlying |= underlying;
             }
-            auto prepared = OGRCreatePreparedGeometry(OGRGeometry::ToHandle(const_cast<OGRGeometry*>(area)));
-            std::unique_ptr<std::remove_pointer_t<OGRPreparedGeometryH>, decltype(&OGRDestroyPreparedGeometry)>
-                preparedOwner(prepared, OGRDestroyPreparedGeometry);
-            if (!prepared)
-                throw readError("无法计算水下障碍附近的水域");
-            auto origin=*cellOrigin_;
-            origin.lon+=360.*std::round(((search.minx+search.maxx)*.5-origin.lon)/360.);
-            const double originNorth=senc::northing(origin.lat);
-            std::unique_ptr<OGRPolygon> projectedArea;
-            OGREnvelope geographicBounds;
-            decltype(preparedOwner) projectedPrepared(nullptr,OGRDestroyPreparedGeometry);
-            for (int i = 0; i < count; ++i) {
-                auto& part = *static_cast<Part*>(hits.get()[i]);
-                auto& item = hazard(part);
-                const auto& p=part.reference;
-                if (associable && (!part.waterOrder || order<*part.waterOrder) &&
-                    p.lon>=search.minx && p.lon<=search.maxx && p.lat>=search.miny && p.lat<=search.maxy) {
-                    if (!projectedArea) {
-                        projectedArea=projectedWater(*area->toPolygon(),origin,originNorth,tolerance_,geographicBounds);
-                        projectedPrepared.reset(OGRCreatePreparedGeometry(OGRGeometry::ToHandle(projectedArea.get())));
-                        if (!projectedPrepared) throw readError("无法计算危险物参考点对应的水域");
-                    }
-                    // IsPointInObjArea 的经纬度参数也是 float；在它之前的 BBObj 仍使用原始精度。
-                    const GeoPoint query{float(p.lon),float(p.lat)};
-                    auto point=projected(query,origin,originNorth);
-                    if (query.lon>=geographicBounds.MinX && query.lon<=geographicBounds.MaxX &&
-                        query.lat>=geographicBounds.MinY && query.lat<=geographicBounds.MaxY &&
-                        OGRPreparedGeometryIntersects(projectedPrepared.get(),OGRGeometry::ToHandle(&point))) {
-                        item.portrayalWaters->assign(1,water);
-                        item.portrayalWaters->front().underlying=true;
-                        part.waterOrder=order;
-                    }
-                }
-                if (!OGRPreparedGeometryIntersects(prepared, OGRGeometry::ToHandle(part.geometry.get())))
-                    continue;
-                const bool underlying = item.geometry == HazardGeometry::Point || !area->Touches(part.geometry.get());
-                // 多面水域的多个部件与同一障碍接触时只保留一条源记录。
-                auto& waters = item.waters;
-                if (waters.empty() || waters.back().objectClass != water.objectClass ||
-                    waters.back().recordId != water.recordId)
-                    waters.push_back(water);
-                waters.back().underlying |= underlying;
-            }
-        }
+        });
     });
 }
 

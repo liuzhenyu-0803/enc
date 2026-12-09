@@ -4,6 +4,7 @@
 #include "../sdk/gl/geometry_marks.h"
 #include "../sdk/gl/hazard_edges.h"
 #include "../sdk/gl/point_instructions.h"
+#include <enc/area_procedure.h>
 #include <enc/gl/light_marks.h>
 #include <QCoreApplication>
 #include <QFile>
@@ -36,6 +37,7 @@ DayChart fixture(const QJsonObject& probe,LookupTable table)
                         (table==LookupTable::Plain || table==LookupTable::Symbolized) ? 3 : 1;
     ChartGeometry g;
     g.objectIndex=0; g.primitive=primitive;
+    g.positionQuality=probe.value("spatialQuality").toInt();
     if (primitive==2) g.lines={line};
     if (primitive==3) g.areas={area};
     const auto value=[&](const char* key)->std::optional<double> {
@@ -69,6 +71,8 @@ DayChart fixture(const QJsonObject& probe,LookupTable table)
                  primitive==3 ? DayObject::DepthArea : DayObject::DepthContour;
         f.depthMin=value("DRVAL1"); f.depthMax=value("DRVAL2"); f.contourDepth=value("VALDCO");
         f.coastCategory=int(value("CATCOA").value_or(0));
+        f.radarConspicuous=int(value("CONRAD").value_or(0));
+        f.positionQuality=int(value("QUAPOS").value_or(0));
         if (primitive==2) f.lineEdges={{{line.size()-1,false,1,2,3}}};
         chart.features.push_back(f);
         if (name=="LNDARE" && !info.name.empty()) chart.lookupFeatures.push_back(g);
@@ -106,6 +110,18 @@ QJsonObject run(const QJsonObject& probe,const Cell& cell,const HazardSymbols& s
     display.showMeta=true; display.showQuality=true;
     const auto* rule=symbols.rules().find(chart.objects.front(),table,false);
     QJsonObject result{{"rcid",rule?rule->rcid:-1}};
+    if (rule && probe.contains("sourceCondition")) {
+        const auto cs=rule->instruction.find("CS(");
+        if (cs!=std::string::npos) {
+            const auto name=std::string_view(rule->instruction).substr(cs+3,8);
+            const int primitive=table==LookupTable::Lines ? 2 :
+                (table==LookupTable::Plain || table==LookupTable::Symbolized) ? 3 : 1;
+            int priority=rule->priority;
+            if (const auto value=chartAreaProcedure(name,chart.objects.front(),display,priority,primitive,
+                                                    probe.value("spatialQuality").toInt()))
+                result["areaCondition"]=QString::fromStdString(*value);
+        }
+    }
     if (probe.contains("floating")) {
         result["callsTopmark"]=rule && rule->instruction.find("CS(TOPMAR01)")!=std::string::npos;
         result["procedure"]=QString::fromStdString(pointCondition("TOPMAR01",chart.objects.front(),1,0,

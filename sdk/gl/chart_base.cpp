@@ -139,11 +139,6 @@ struct ChartBase::Impl {
         DepthAreaRules depth{};
         DepthContourRules contour{};
         int scaleMinimum = 0, coastCategory = 0, radar = 0, quality = 0;
-        struct Edge {
-            double shallow, deep;
-            std::optional<double> contour;
-        };
-        std::optional<Edge> edge;
     };
     Geometry coverage;
     OGRPreparedGeometryUniquePtr prepared;
@@ -197,11 +192,11 @@ ChartBase::ChartBase(const Cell& cell, const DayChart& chart) : impl_(std::make_
     if (!target.rectangular)
         target.prepared.reset(OGRCreatePreparedGeometry(OGRGeometry::ToHandle(target.coverage.get())));
     reference = (target.bounds.MinX + target.bounds.MaxX) / 2.;
-    const auto add = [&](const DayFeature& feature, Geometry shape, const SeabedEdge* edge) {
+    const auto add = [&](const DayFeature& feature, Geometry shape) {
         if (shape->IsEmpty())
             return;
         Impl::Item item;
-        item.objectIndex = edge ? edge->objectIndex : feature.objectIndex;
+        item.objectIndex = feature.objectIndex;
         if (item.objectIndex >= 0 && std::size_t(item.objectIndex) < chart.objects.size())
             target.features.try_emplace(item.objectIndex,chart.objects[item.objectIndex]);
         else
@@ -230,12 +225,10 @@ ChartBase::ChartBase(const Cell& cell, const DayChart& chart) : impl_(std::make_
         item.coastCategory = feature.coastCategory;
         item.radar = feature.radarConspicuous;
         item.quality = feature.positionQuality;
-        if (edge)
-            item.edge = Impl::Item::Edge{edge->shallowLimit, edge->deepLimit, edge->contourDepth};
         target.items.push_back(std::move(item));
     };
     // 整世界覆盖可能把同一条跨日期线的边拆在零和一两侧。两段都要进入空间索引。
-    const auto addCopies = [&](const DayFeature& feature, const SeabedEdge* edge, const auto& make) {
+    const auto addCopies = [&](const DayFeature& feature, const auto& make) {
         Geometry shape = make(reference);
         if (shape->IsEmpty())
             return;
@@ -246,14 +239,14 @@ ChartBase::ChartBase(const Cell& cell, const DayChart& chart) : impl_(std::make_
             const auto last = static_cast<int>(std::floor(target.bounds.MaxX - box.MinX));
             for (int copy = first; copy <= last; ++copy)
                 if (copy)
-                    add(feature, make(reference + copy), edge);
+                    add(feature, make(reference + copy));
         }
-        add(feature, std::move(shape), edge);
+        add(feature, std::move(shape));
     };
-    const auto addLine = [&](const DayFeature& feature, const Ring& points, const SeabedEdge* edge) {
+    const auto addLine = [&](const DayFeature& feature, const Ring& points) {
         if (points.size() < 2)
             return;
-        addCopies(feature, edge, [&](double center) {
+        addCopies(feature, [&](double center) {
             auto shape = std::make_unique<OGRLineString>();
             project(points, *shape, center, false);
             return shape;
@@ -264,15 +257,9 @@ ChartBase::ChartBase(const Cell& cell, const DayChart& chart) : impl_(std::make_
             std::any_of(feature.lines.begin(), feature.lines.end(), [](const Ring& r) { return r.size() >= 2; }))
             target.levels.push_back(*feature.contourDepth);
         for (const auto& area : feature.areas)
-            addCopies(feature, nullptr, [&](double center) { return polygon(area, center); });
+            addCopies(feature, [&](double center) { return polygon(area, center); });
         for (const auto& line : feature.lines)
-            addLine(feature, line, nullptr);
-    }
-    for (const auto& edge : chart.seabedEdges) {
-        DayFeature feature;
-        feature.object = DayObject::DepthContour;
-        feature.positionQuality = edge.positionQuality;
-        addLine(feature, edge.points, &edge);
+            addLine(feature, line);
     }
     std::sort(target.levels.begin(), target.levels.end());
     target.levels.erase(std::unique(target.levels.begin(), target.levels.end()), target.levels.end());
@@ -519,16 +506,14 @@ void ChartBase::Impl::appendView(const ChartBaseView& view, const DepthDisplaySe
         if (!includeLines && (!item.polygonInCoverage || item.object==DayObject::DepthContour || item.object==DayObject::Coastline)) continue;
         const bool tooSmall = item.scaleMinimum > 0 && item.scaleMinimum < view.scaleDenominator;
         if (item.object == DayObject::DepthContour) {
-            const auto line = item.edge ? DepthContourStyle{true, item.contour.lowAccuracy}
-                                        : depthContourStyle(item.contour, settings.safetyContour, selected);
-            if (item.edge && !showSeabedSafetyEdge(item.edge->shallow, item.edge->deep, item.edge->contour,
-                                                   settings.safetyContour, selected))
-                continue;
-            if (!line.safety && (tooSmall || settings.displayCategory < 2))
+            const auto line = depthContourStyle(item.contour, settings.safetyContour, selected);
+            if (!line.visible) continue;
+            if (line.aboveScaleMinimum(view.scaleDenominator,item.scaleMinimum) ||
+                (!line.safety && settings.displayCategory<2))
                 continue;
             queue(item, line.priority(), line.color(), line.width(), line.lowAccuracy);
         } else if (!tooSmall) {
-            if (item.object == DayObject::DepthArea && !item.depth.unsurveyed)
+            if (item.object == DayObject::DepthArea)
                 queue(item, 1, depthAreaStyle(item.depth.lower, item.depth.upper, settings.safetyContour).color);
             else if (item.object == DayObject::LandArea)
                 queue(item, 1, ChartColor::LANDA);

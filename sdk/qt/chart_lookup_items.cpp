@@ -8,6 +8,7 @@
 #include "seabed_rules.h"
 #include "traffic_rules.h"
 #include "lookup_conditions.h"
+#include "../src/s52_source.h"
 #include <enc/day_chart.h>
 #include <QPaintEngine>
 #include <QPainter>
@@ -39,18 +40,8 @@ QString resolve(const LookupRule& rule, const FeatureInfo& feature, int primitiv
             return *result;
         if (auto result = lookupCondition(procedure, feature, floating, primitive))
             return *result;
-        const bool inaccurate = quality >= 2 && quality <= 9;
-        if (procedure == "QUAPOS01") {
-            if (primitive == 2)
-                return inaccurate ? "LC(LOWACC21)" : "LS(SOLD,1,CSTLN)";
-            if (!inaccurate) return {};
-            if (quality == 4) return "SY(QUAPOS01)";
-            if (quality == 5) return "SY(QUAPOS02)";
-            if (quality == 7 || quality == 8) return "SY(QUAPOS03)";
-            return "SY(LOWACC01)";
-        }
-        if (procedure == "SLCONS03") {
-            const auto cmd=chartAreaProcedure("SLCONS03",feature,settings,priority,primitive,quality);
+        if (procedure=="SLCONS03" || procedure=="QUAPOS01") {
+            const auto cmd=chartAreaProcedure(procedure.toStdString(),feature,settings,priority,primitive,quality);
             return QString::fromStdString(*cmd);
         }
         return {};
@@ -72,7 +63,7 @@ void DayPortrayal::addLookups(const DayChart& chart, double longitude, OverlayPr
         const auto& cmd = navSymbols_[item.symbolIndex].lightDescriptionCommand;
         if (!cmd.isEmpty()) lightText.insert(item.objectIndex, cmd);
     }
-    const auto append = [&](const ChartGeometry& src, bool floating) {
+    const auto append = [&](const ChartGeometry& src, bool floating, int namedHazard=-1) {
         if (src.objectIndex < 0 || std::size_t(src.objectIndex) >= objects_.size()) return;
         const auto& object = objects_[src.objectIndex];
         CompiledLookup data;
@@ -82,6 +73,10 @@ void DayPortrayal::addLookups(const DayChart& chart, double longitude, OverlayPr
         // 原版 GetDoublePointPixSingle 以图幅原点的单精度米坐标定位点符号和注记。
         data.anchor = src.primitive == 1 && sencLines_ ? sencLines_->projectPoint(src.anchor)
                                                        : geo::projectAnchor(src.anchor, longitude, projection);
+        if (namedHazard>=0) {
+            data.nameHazardIndex=namedHazard;
+            data.anchor=hazards_[namedHazard].anchor;
+        }
         const auto compile = [&](bool alternate) {
             LookupMode mode;
             auto table = LookupTable::Lines;
@@ -96,6 +91,9 @@ void DayPortrayal::addLookups(const DayChart& chart, double longitude, OverlayPr
             settings.simplifiedPoints = !alternate || src.primitive != 1;
             mode.commands = object.objectClass == "LIGHTS" ? lightText.value(src.objectIndex) :
                 resolve(*mode.rule, object, src.primitive, data.quality, settings, mode.priority, floating);
+            if (namedHazard>=0)
+                mode.commands=mode.rule->instruction.contains("CS(OBSTRN04)") ?
+                    QString::fromStdString(s52::obstructionName()) : QString{};
             if (src.primitive == 3 && object.objectClass == "LNDARE")
                 mode.commands.remove("AC(LANDA)"); // 陆地底色已由原生面指令绘制。
             mode.depthDependent = object.objectClass == "DRGARE" && mode.rule->instruction.contains("CS(DEPARE");
@@ -114,15 +112,6 @@ void DayPortrayal::addLookups(const DayChart& chart, double longitude, OverlayPr
             mode.margin96 = engine.margin96(mode.commands, object);
             mode.textMargin96 = engine.margin96(mode.text, object);
             lookupReach96_ = std::max({lookupReach96_, mode.margin96, mode.textMargin96});
-            if (!src.visibleEdgeQualities.empty() && mode.rule->instruction.contains("CS(")) {
-                QStringList lines;
-                int linePriority = mode.priority;
-                const auto inaccurate = resolve(*mode.rule, object, src.primitive, 4, settings, linePriority);
-                for (const auto& part : inaccurate.split(';',Qt::SkipEmptyParts))
-                    if (part.startsWith("LS(") || part.startsWith("LC(")) lines.append(part);
-                mode.lowAccuracyLines = lines.join(';');
-                mode.hasDetails |= !mode.lowAccuracyLines.isEmpty();
-            }
             return mode;
         };
         data.normal = compile(false);
@@ -144,17 +133,12 @@ void DayPortrayal::addLookups(const DayChart& chart, double longitude, OverlayPr
             item.path.addPath(geo::alignTo(geo::projectLine(line, projection), x));
         const auto hasDash = [](const QString& text) { return text.contains("LS(DASH,") || text.contains("LS(DOTT,"); };
         data.hasDashEdges = src.visibleEdgeReversed.size() == src.visibleEdges.size() && !src.visibleEdges.empty() &&
-            (hasDash(data.normal.commands) || hasDash(data.alternate.commands) ||
-             hasDash(data.normal.lowAccuracyLines) || hasDash(data.alternate.lowAccuracyLines));
+            (hasDash(data.normal.commands) || hasDash(data.alternate.commands));
         const bool hasSimple=sencLines_ && src.visibleEdges.size()==src.visibleEdgeReversed.size() &&
-            (data.normal.commands.contains("LS(") || data.alternate.commands.contains("LS(") ||
-             data.normal.lowAccuracyLines.contains("LS(") || data.alternate.lowAccuracyLines.contains("LS("));
+            (data.normal.commands.contains("LS(") || data.alternate.commands.contains("LS("));
         for (std::size_t i = 0; (data.separateBoundary || data.hasDashEdges || hasSimple) && i < src.visibleEdges.size(); ++i) {
-            const auto quality = i < src.visibleEdgeQualities.size() ? src.visibleEdgeQualities[i] : 0;
-            const bool separate = data.separateBoundary && quality >= 2 && quality <= 9 &&
-                (!data.normal.lowAccuracyLines.isEmpty() || !data.alternate.lowAccuracyLines.isEmpty());
             if(hasSimple && src.visibleEdges[i].size()>=2)
-                (separate?data.lowAccuracySencEdges:data.sencEdges).push_back(sencLines_->addEdge(
+                data.sencEdges.push_back(sencLines_->addEdge(
                     src.visibleEdges[i],src.visibleEdgeReversed[i],i<src.visibleEdgeIds.size()?src.visibleEdgeIds[i]:0));
             if (data.separateBoundary) {
                 auto path=geo::alignTo(geo::projectLine(src.visibleEdges[i],projection),x);
@@ -165,10 +149,10 @@ void DayPortrayal::addLookups(const DayChart& chart, double longitude, OverlayPr
                         if (hit!=coverage[symbolized].end()) blockers[symbolized]=hit->second;
                     }
                     data.coverageEdges.push_back({std::move(path),blockers});
-                } else (separate ? data.lowAccuracyEdges : data.edges).addPath(path);
+                } else data.edges.addPath(path);
             }
             if (data.hasDashEdges)
-                geo::appendDashEdge(separate ? data.lowAccuracyDashEdges : data.dashEdges, src.visibleEdges[i],
+                geo::appendDashEdge(data.dashEdges, src.visibleEdges[i],
                                     src.visibleEdgeReversed[i], projection, x);
         }
         item.bounds = item.path.isEmpty() ? QRectF(data.anchor, QSizeF(0,0)) : item.path.boundingRect();
@@ -193,6 +177,19 @@ void DayPortrayal::addLookups(const DayChart& chart, double longitude, OverlayPr
             items_.push_back(std::move(item));
         }
     };
+    // 名称只属于真正执行 OBSTRN04 的查找行，文本组 26 与正常文字共用避让和点选。
+    const auto existing=items_.size();
+    for (std::size_t i=0;i<existing;++i) {
+        const auto& item=items_[i];
+        if (item.style!=Style::Hazard || objects_[item.objectIndex].attribute("OBJNAM").empty()) continue;
+        const auto& rules=hazards_[item.symbolIndex].rules;
+        if (rules.kind==HazardKind::Wreck) continue;
+        ChartGeometry src;
+        src.objectIndex=item.objectIndex;
+        src.scaleMinimum=item.scaleMinimum;
+        src.primitive=rules.geometry==HazardGeometry::Point ? 1 : rules.geometry==HazardGeometry::Area ? 3 : 2;
+        append(src,false,item.symbolIndex);
+    }
     for (const auto& src : chart.lookupFeatures)
         append(src, false);
     // 两种点表均使用原始查找条件，同位浮标决定传统顶标的偏移和形状。
@@ -225,6 +222,17 @@ const DayPortrayal::LookupMode& DayPortrayal::lookupMode(const Item& item, const
     const auto& data = lookups_[item.symbolIndex];
     const bool alternate = data.primitive == 1 ? !settings.simplifiedPoints : settings.symbolizedBoundaries;
     return alternate ? data.alternate : data.normal;
+}
+
+// 组 23 中的灯质只有在原 LIGHTS06 产生可见 TX 时进入文字布局。
+const QString& DayPortrayal::currentText(const Item& item,const LookupMode& mode) const
+{
+    if (!lights_ || objects_[item.objectIndex].objectClass!="LIGHTS") return mode.text;
+    static const QString none;
+    static const QString nextRow=QStringLiteral("TX(LITDSN01,3,2,3,'15110',2,1,CHBLK,23)");
+    const auto* light=lights_->ruleForObject(item.objectIndex);
+    if (!light || light->row<0 || light->text.empty()) return none;
+    return light->row ? nextRow : mode.text;
 }
 
 QString DayPortrayal::lookupCommands(const Item& item, const LookupMode& mode, const DepthDisplaySettings& settings) const
@@ -303,7 +311,7 @@ DayPortrayal::TextLayout DayPortrayal::placeLabels(const std::vector<Candidate>&
         if (item.textOnly) {
             const auto anchor = projection.map(item.bounds.topLeft()+shift);
             QStringList visible;
-            for (const auto& op : lookupMode(item,settings).text.split(';',Qt::SkipEmptyParts)) {
+            for (const auto& op : currentText(item,lookupMode(item,settings)).split(';',Qt::SkipEmptyParts)) {
                 const auto rect = lookupEngine().textBounds(op,objects_[item.objectIndex],anchor,dpi,ratio,groups);
                 if (accept(rect)) visible.append(op);
             }
@@ -335,7 +343,7 @@ void DayPortrayal::drawLookup(QPainter& painter, const Item& item, const QTransf
     const auto& mode = lookupMode(item, settings);
     const QSet<int> groups(settings.textGroups.begin(), settings.textGroups.end());
     if (item.textOnly) {
-        lookupEngine().draw(painter,mode.text,objects_[item.objectIndex],{},transform.map(item.bounds.topLeft()),
+        lookupEngine().draw(painter,currentText(item,mode),objects_[item.objectIndex],{},transform.map(item.bounds.topLeft()),
                             screen,dpi,scheme,groups);
         return;
     }
@@ -360,14 +368,5 @@ void DayPortrayal::drawLookup(QPainter& painter, const Item& item, const QTransf
                         data.separateBoundary ? &edges : nullptr,settings.displayPixelsPerMm,
                         data.patternAnchor ? std::optional<QPointF>(transform.map(*data.patternAnchor)) : std::nullopt,
                         glDash ? &dashEdges : nullptr, pass,glSimple?&simple:nullptr,glSimple && placement ? &*placement : nullptr);
-    if (pass != PaintPass::AreaFill && !data.lowAccuracyEdges.isEmpty()) {
-        const auto low = transform.map(data.lowAccuracyEdges);
-        const auto lowDash = glDash ? transform.map(data.lowAccuracyDashEdges) : QPainterPath();
-        const bool hasLow=painter.paintEngine()->type()==QPaintEngine::OpenGL2 && !data.lowAccuracySencEdges.empty();
-        const auto lowSimple=hasLow?transform.map(sencLines_->path(data.lowAccuracySencEdges,ppmm,settings.symbolizedBoundaries)):QPainterPath();
-        lookupEngine().draw(painter, mode.lowAccuracyLines, objects_[item.objectIndex],
-                            low, anchor, screen, dpi, scheme, groups, &low,settings.displayPixelsPerMm, {},
-                            glDash ? &lowDash : nullptr,PaintPass::All,hasLow?&lowSimple:nullptr,hasLow && placement ? &*placement : nullptr);
-    }
 }
 }

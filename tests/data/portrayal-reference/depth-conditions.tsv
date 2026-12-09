@@ -1,0 +1,98 @@
+object	geometry	safetyContour	selected	DRVAL1	DRVAL2	VALDCO	QUAPOS	instructions	displayBase	oracle
+DEPARE	area	10						AC(DEPIT)	0	observed-x86
+DEPARE	area	10			11			AC(DEPIT)	0	defined
+DEPARE	area	10		-2	-1			AC(DEPIT)	0	defined
+DEPARE	area	10		-1	0			AC(DEPIT)	0	defined
+DEPARE	area	10		0	0			AC(DEPVS)	0	defined
+DEPARE	area	10		0	1			AC(DEPVS)	0	defined
+DEPARE	area	10		1.9999	2.1			AC(DEPVS)	0	defined
+DEPARE	area	10		2	2			AC(DEPMS)	0	defined
+DEPARE	area	10		2	3			AC(DEPMS)	0	defined
+DEPARE	area	10		9.9999	11			AC(DEPMS)	0	defined
+DEPARE	area	10		10	9			AC(DEPMD)	0	defined
+DEPARE	area	10		10	10.1			AC(DEPMD)	0	defined
+DEPARE	area	10		29.9999	31			AC(DEPMD)	0	defined
+DEPARE	area	10		30	31			AC(DEPDW)	0	defined
+DEPARE	area	10		30	30			AC(DEPDW)	0	defined
+DEPARE	area	10		50				AC(DEPDW)	0	observed-x86
+DEPARE	area	10		10				AC(DEPMD)	0	observed-x86
+DEPARE	area	2		10	20			AC(DEPMD)	0	defined
+DEPARE	area	10		10	20			AC(DEPMD)	0	defined
+DEPARE	area	30		10	20			AC(DEPMS)	0	defined
+DEPARE	area	60		10	20			AC(DEPMS)	0	defined
+DRGARE	area	10						AC(DEPMD);AP(DRGARE01);LS(DASH,1,CHGRF)	0	observed-x86
+DRGARE	area	10			11			AC(DEPMD);AP(DRGARE01);LS(DASH,1,CHGRF)	0	defined
+DRGARE	area	10		-2	-1			AC(DEPIT);AP(DRGARE01);LS(DASH,1,CHGRF)	0	defined
+DRGARE	area	10		-1	0			AC(DEPIT);AP(DRGARE01);LS(DASH,1,CHGRF)	0	defined
+DRGARE	area	10		0	0			AC(DEPVS);AP(DRGARE01);LS(DASH,1,CHGRF)	0	defined
+DRGARE	area	10		0	1			AC(DEPVS);AP(DRGARE01);LS(DASH,1,CHGRF)	0	defined
+DRGARE	area	10		1.9999	2.1			AC(DEPVS);AP(DRGARE01);LS(DASH,1,CHGRF)	0	defined
+DRGARE	area	10		2	2			AC(DEPMS);AP(DRGARE01);LS(DASH,1,CHGRF)	0	defined
+DRGARE	area	10		2	3			AC(DEPMS);AP(DRGARE01);LS(DASH,1,CHGRF)	0	defined
+DRGARE	area	10		9.9999	11			AC(DEPMS);AP(DRGARE01);LS(DASH,1,CHGRF)	0	defined
+DRGARE	area	10		10	9			AC(DEPMD);AP(DRGARE01);LS(DASH,1,CHGRF)	0	defined
+DRGARE	area	10		10	10.1			AC(DEPMD);AP(DRGARE01);LS(DASH,1,CHGRF)	0	defined
+DRGARE	area	10		29.9999	31			AC(DEPMD);AP(DRGARE01);LS(DASH,1,CHGRF)	0	defined
+DRGARE	area	10		30	31			AC(DEPDW);AP(DRGARE01);LS(DASH,1,CHGRF)	0	defined
+DRGARE	area	10		30	30			AC(DEPDW);AP(DRGARE01);LS(DASH,1,CHGRF)	0	defined
+DRGARE	area	10		50				AC(DEPDW);AP(DRGARE01);LS(DASH,1,CHGRF)	0	observed-x86
+DRGARE	area	10		10				AC(DEPMD);AP(DRGARE01);LS(DASH,1,CHGRF)	0	observed-x86
+DRGARE	area	2		10	20			AC(DEPMD);AP(DRGARE01);LS(DASH,1,CHGRF)	0	defined
+DRGARE	area	10		10	20			AC(DEPMD);AP(DRGARE01);LS(DASH,1,CHGRF)	0	defined
+DRGARE	area	30		10	20			AC(DEPMS);AP(DRGARE01);LS(DASH,1,CHGRF)	0	defined
+DRGARE	area	60		10	20			AC(DEPMS);AP(DRGARE01);LS(DASH,1,CHGRF)	0	defined
+DEPCNT	line	10	20					LS(SOLD,1,DEPCN)	0	defined
+DEPCNT	line	10	20			0		LS(SOLD,1,DEPCN)	0	defined
+DEPCNT	line	10	20			5		LS(SOLD,1,DEPCN)	0	defined
+DEPCNT	line	10	20			10		LS(SOLD,2,DEPSC)	1	defined
+DEPCNT	line	10	20			19.99989		LS(SOLD,1,DEPCN)	0	defined
+DEPCNT	line	10	20			19.99995		LS(SOLD,2,DEPSC)	1	defined
+DEPCNT	line	10	20			20		LS(SOLD,2,DEPSC)	1	defined
+DEPCNT	line	10	20			20.00005		LS(SOLD,2,DEPSC)	1	defined
+DEPCNT	line	10	20			20.00011		LS(SOLD,1,DEPCN)	0	defined
+DEPCNT	line	10	20			30		LS(SOLD,1,DEPCN)	0	defined
+DEPCNT	line	10	20			5	0	LS(SOLD,1,DEPCN)	0	defined
+DEPCNT	line	10	20			10	0	LS(SOLD,2,DEPSC)	1	defined
+DEPCNT	line	10	20			20	0	LS(SOLD,2,DEPSC)	1	defined
+DEPCNT	line	10	20			5	1		0	defined
+DEPCNT	line	10	20			10	1		1	defined
+DEPCNT	line	10	20			20	1		1	defined
+DEPCNT	line	10	20			5	2	LS(DASH,1,DEPCN)	0	defined
+DEPCNT	line	10	20			10	2	LS(DASH,2,DEPSC)	1	defined
+DEPCNT	line	10	20			20	2	LS(DASH,2,DEPSC)	1	defined
+DEPCNT	line	10	20			5	4	LS(DASH,1,DEPCN)	0	defined
+DEPCNT	line	10	20			10	4	LS(DASH,2,DEPSC)	1	defined
+DEPCNT	line	10	20			20	4	LS(DASH,2,DEPSC)	1	defined
+DEPCNT	line	10	20			5	9	LS(DASH,1,DEPCN)	0	defined
+DEPCNT	line	10	20			10	9	LS(DASH,2,DEPSC)	1	defined
+DEPCNT	line	10	20			20	9	LS(DASH,2,DEPSC)	1	defined
+DEPCNT	line	10	20			5	10		0	defined
+DEPCNT	line	10	20			10	10		1	defined
+DEPCNT	line	10	20			20	10		1	defined
+DEPCNT	line	0						LS(SOLD,2,DEPSC)	1	defined
+DEPCNT	line	3				3		LS(SOLD,2,DEPSC)	1	defined
+DEPCNT	line	10				20		LS(SOLD,1,DEPCN)	0	defined
+DEPCNT	line	30				40		LS(SOLD,1,DEPCN)	0	defined
+DEPCNT	line	30	30			30		LS(SOLD,2,DEPSC)	1	defined
+DEPARE	line	10	20					LS(SOLD,1,DEPCN)	0	defined
+DEPARE	line	10	20				4	LS(DASH,1,DEPCN)	0	defined
+DEPARE	line	10	20		9			LS(SOLD,1,DEPCN)	0	defined
+DEPARE	line	10	20		9		4	LS(DASH,1,DEPCN)	0	defined
+DEPARE	line	10	20		10			LS(SOLD,2,DEPSC)	1	defined
+DEPARE	line	10	20		10		4	LS(DASH,2,DEPSC)	1	defined
+DEPARE	line	10	20	5				LS(SOLD,1,DEPCN)	0	defined
+DEPARE	line	10	20	5			4	LS(DASH,1,DEPCN)	0	defined
+DEPARE	line	10	20	10				LS(SOLD,2,DEPSC)	1	defined
+DEPARE	line	10	20	10			4	LS(DASH,2,DEPSC)	1	defined
+DEPARE	line	10	20	5	9.9999			LS(SOLD,1,DEPCN)	0	defined
+DEPARE	line	10	20	5	9.9999		4	LS(DASH,1,DEPCN)	0	defined
+DEPARE	line	10	20	5	10			LS(SOLD,2,DEPSC)	1	defined
+DEPARE	line	10	20	5	10		4	LS(DASH,2,DEPSC)	1	defined
+DEPARE	line	10	20	10	10			LS(SOLD,2,DEPSC)	1	defined
+DEPARE	line	10	20	10	10		4	LS(DASH,2,DEPSC)	1	defined
+DEPARE	line	10	20	10.0001	12			LS(SOLD,1,DEPCN)	0	defined
+DEPARE	line	10	20	10.0001	12		4	LS(DASH,1,DEPCN)	0	defined
+DEPARE	line	10	20	19.99995	21			LS(SOLD,2,DEPSC)	1	defined
+DEPARE	line	10	20	19.99995	21		4	LS(DASH,2,DEPSC)	1	defined
+DEPARE	line	10	20	20.00011	21			LS(SOLD,1,DEPCN)	0	defined
+DEPARE	line	10	20	20.00011	21		4	LS(DASH,1,DEPCN)	0	defined

@@ -12,6 +12,7 @@ namespace enc::qt {
 namespace fs = std::filesystem;
 // LRU 队首最近使用；路径查找表避免平移时逐个检查所有缓存单元。
 struct ChartCache::Storage {
+    std::shared_ptr<LightSequence> lights=std::make_shared<LightSequence>();
     // 仅保留身份与版本，不复制目录内的覆盖几何。
     struct Version {
         fs::path path;
@@ -187,7 +188,8 @@ ChartLoad ChartCache::fetch(const Cell& cell, double referenceLongitude,
             return {};
         if (!decoded.error.empty())
             return {{}, std::move(decoded.error), 0};
-        portrayal = std::make_shared<DayPortrayal>(decoded, referenceLongitude, projection_);
+        portrayal = std::make_shared<DayPortrayal>(decoded, referenceLongitude, projection_,
+                                                 std::make_shared<gl::LightRulesCache>(data.lights));
     } // 原始解码几何在发布或编译下一个单元前释放。
     if (cancelled && cancelled())
         return {};

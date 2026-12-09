@@ -1,6 +1,7 @@
 // 汇总水下危险物属性；有标深的普通点状沉船按 OpenCPN WRECKS02 选择符号。
 #include <enc/hazard_portrayal.h>
 #include "obstruction_portrayal.h"
+#include "s52_source.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -39,27 +40,59 @@ double defaultDangerDepth(const UnderwaterHazard& hazard)
     }
 }
 
-// 以沉船类别和水面状态选择无实测值且未显示孤立危险标记的点符号。
-HazardGlyph unknownDepthGlyph(const HazardRules& rules)
+// 上游以分号或记录分隔符终止绘制指令。SY 的资源名称按八个字节索引。
+template<typename Visitor>
+void eachCommand(std::string_view commands,Visitor visit)
 {
-    if (!rules.category || !rules.waterLevel) return HazardGlyph::None;
-    if (rules.waterLevel == 3 && rules.category == 1)
-        return HazardGlyph::WRECKS04;
-    if (rules.category == 4 || rules.category == 5 || rules.waterLevel == 1
-        || rules.waterLevel == 2 || rules.waterLevel == 4 || rules.waterLevel == 5)
-        return HazardGlyph::WRECKS01;
-    return HazardGlyph::WRECKS05;
+    while (!commands.empty()) {
+        const auto end=commands.find_first_of(";\x1f");
+        const auto cmd=commands.substr(0,end);
+        if (!cmd.empty()) visit(cmd);
+        if (end==commands.npos) break;
+        commands.remove_prefix(end+1);
+    }
 }
 
-// CSQUAPNT01 在低精度标签中区分概位、疑位、报告位置及其它质量；缺图时交给通用资源回退。
-HazardGlyph positionQualityGlyph(int quality)
+// 把原指令翻译成既有 SDK 的绘制和点选数据。所有条件判断都在原版函数内执行。
+HazardStyle decodeStyle(const s52::Commands& result,const HazardRules& rules)
 {
-    switch (quality) {
-    case 4: return HazardGlyph::QUAPOS01;
-    case 5: return HazardGlyph::QUAPOS02;
-    case 7: case 8: return HazardGlyph::QUAPOS03;
-    default: return HazardGlyph::LOWACC03;
-    }
+    HazardStyle style;
+    style.displayBase=result.displayBase;
+    style.useEdgeQuality=false;
+    style.showBoundary=rules.geometry==HazardGeometry::Point;
+    if (rules.kind!=HazardKind::Wreck) style.boundaryColor=ChartColor::CHBLK;
+    eachCommand(result.text,[&](std::string_view cmd) {
+        if (cmd.size()<4 || cmd.back()!=')') return;
+        const auto arg=cmd.substr(3,cmd.size()-4);
+        if (cmd.substr(0,3)=="SY(") {
+            const auto name=arg.substr(0,8);
+            if (name.substr(0,5)=="SOUND") { style.showDepth=true; return; }
+            for (int i=1;i<=static_cast<int>(HazardGlyph::LOWACC03);++i) {
+                const auto glyph=static_cast<HazardGlyph>(i);
+                if (name!=hazardSymbolName(glyph)) continue;
+                if (name.substr(0,6)=="QUAPOS" || name.substr(0,6)=="LOWACC") {
+                    style.lowAccuracy=true;
+                    style.qualityGlyph=glyph;
+                } else if (glyph==HazardGlyph::WRECKS07) style.showSafeClearance=true;
+                else style.glyph=glyph;
+                break;
+            }
+        } else if (cmd.substr(0,3)=="LS(") {
+            style.showBoundary=true;
+            style.boundaryStyle=arg.substr(0,4)=="SOLD" ? StrokePattern::Solid :
+                                arg.substr(0,4)=="DASH" ? StrokePattern::Dashes : StrokePattern::Dots;
+            style.boundaryWidth=arg[5]-'0';
+            style.boundaryColor=arg.substr(7)=="CHBLK" ? ChartColor::CHBLK : ChartColor::CSTLN;
+        } else if (cmd=="LC(LOWACC41)" || cmd=="LC(LOWACC31)") {
+            style.showBoundary=true;
+            style.useEdgeQuality=true;
+            style.boundaryColor=cmd=="LC(LOWACC31)" ? ChartColor::CHGRD : ChartColor::CHBLK;
+        } else if (cmd.substr(0,3)=="AC(") {
+            style.fill=arg=="DEPIT" ? ChartColor::DEPIT : arg=="CHBRN" ? ChartColor::CHBRN : ChartColor::DEPVS;
+        } else if (cmd=="AP(FOULAR01)") style.foulPattern=true;
+        else if (cmd.substr(0,7)=="TX('Wk'") style.showWreckLabel=true;
+    });
+    return style;
 }
 }
 
@@ -76,8 +109,7 @@ std::optional<std::array<double, 2>> HazardStyle::dashPatternMm() const
 
 ChartColor HazardStyle::lowAccuracyEdgeColor(HazardGeometry geometry) const
 {
-    return geometry == HazardGeometry::Line && !ignoreScaleMinimum && glyph != HazardGlyph::ISODGR01 && glyph != HazardGlyph::ISODGR51
-        ? ChartColor::CHGRD : ChartColor::CHBLK;
+    return geometry == HazardGeometry::Line ? boundaryColor : ChartColor::CHBLK;
 }
 
 // DE(P/RG)ARE 的浅限控制安全水域判断；相邻水域和实际覆盖的海底分别汇总。
@@ -114,8 +146,11 @@ HazardStyle hazardStyle(const HazardRules& rules, const DepthDisplaySettings& se
 {
     HazardStyle result;
     if (rules.kind != HazardKind::Wreck) {
-        if (auto direct = obstructionLookup(rules, settings.symbolizedBoundaries))
+        if (auto direct = obstructionLookup(rules, settings.symbolizedBoundaries)) {
+            // 直接指令的类别就是 LUP->DISC；程序中的 m_DisplayCat 提升只影响类别过滤。
+            direct->ignoreScaleMinimum=direct->displayBase;
             return *direct;
+        }
     } else if (rules.category == 3) {
         // 分散残骸在简化点/普通边界查找表里有更具体的直接指令。
         result.glyph = rules.geometry == HazardGeometry::Area ? HazardGlyph::None : HazardGlyph::FOULGND1;
@@ -126,53 +161,7 @@ HazardStyle hazardStyle(const HazardRules& rules, const DepthDisplaySettings& se
         result.useEdgeQuality = false;
         return result;
     }
-    const bool exposed = rules.waterLevel == 1 || rules.waterLevel == 2;
-    // QUASOU 含 7 时跳过孤立危险判断；已知水深的普通点另画净空标志。
-    const bool skipIsolation = rules.kind == HazardKind::Wreck && rules.safeClearance;
-    // WRECKS02 尚未得到推定深度时，_UDWHAZ03 只对 EXPSOU=1 免除默认危险。
-    const bool isolated = std::isinf(rules.dangerDepth) ? rules.exposition != 1 :
-        rules.dangerDepth <= settings.safetyContour && rules.deepestWaterMinimum &&
-        *rules.deepestWaterMinimum >= settings.safetyContour;
-    result.displayBase = !skipIsolation && isolated;
-    result.ignoreScaleMinimum = result.displayBase && !exposed;
-    result.priority = result.displayBase ? 8 : 4;
-    result.lowAccuracy = rules.lowAccuracy;
-    if (rules.lowAccuracy) result.qualityGlyph = positionQualityGlyph(rules.positionQuality);
-    if (result.ignoreScaleMinimum)
-        result.glyph = HazardGlyph::ISODGR51;
-
-    if (rules.kind != HazardKind::Wreck) {
-        selectObstruction(rules, result);
-        return result;
-    }
-    result.showDepth = rules.depth.has_value() && !result.ignoreScaleMinimum;
-    if (rules.geometry == HazardGeometry::Point) {
-        if (result.ignoreScaleMinimum)
-            return result;
-        if (rules.depth) {
-            result.glyph = *rules.depth < settings.safetyContour ? HazardGlyph::DANGER51 : HazardGlyph::DANGER52;
-            result.showWreckLabel = true;
-            result.showSafeClearance = skipIsolation;
-        } else {
-            result.glyph = unknownDepthGlyph(rules);
-        }
-        return result;
-    }
-
-    // 面状 WRECKS02 在 VALSOU 不超过 20 米时把标深接在孤立危险和位置质量指令之后。
-    result.showDepth=rules.depth && *rules.depth<=20.;
-    if (!rules.depth)
-        result.fill = exposed ? ChartColor::CHBRN :
-            (rules.waterLevel == 4 ? ChartColor::DEPIT : ChartColor::DEPVS);
-    if (result.ignoreScaleMinimum || rules.depth) {
-        result.boundaryColor = ChartColor::CHBLK;
-        result.boundaryStyle = result.ignoreScaleMinimum || result.showDepth ? StrokePattern::Dots : StrokePattern::Dashes;
-    } else if (exposed) {
-        result.boundaryStyle = StrokePattern::Solid;
-    } else if (rules.waterLevel == 4) {
-        result.boundaryStyle = StrokePattern::Dashes;
-    }
-    return result;
+    return decodeStyle(s52::hazardCommands(rules,settings),rules);
 }
 
 // 按枚举顺序返回固定版条件过程产生的 SY 参数。
@@ -195,44 +184,9 @@ std::vector<std::string> soundingSymbolNames(double depth, double safetyDepth, b
     std::vector<std::string> result;
     if (!std::isfinite(depth) || !std::isfinite(safetyDepth)) return result;
 
-    // SNDFRM02 以米值偏移 0.01 消除源数据舍入误差，随后选择深浅色、确定码位。
-    if (depth > 40000.) depth = 99999.;
-    if (depth < -1000.) depth = 0.;
-    depth += depth > 0. ? 0.01 : -0.01;
-    const auto prefix = depth <= safetyDepth ? "SOUNDS" : "SOUNDG";
-    const auto append = [&](const std::string& suffix) {
-        // 上游 StringToRules 取 SY 参数的前八个字符查图，极端负水深会产生额外一位。
-        result.push_back(prefix + suffix.substr(0,2));
-    };
-    if (swept) append("B1");
-    if (unreliable) append("C2");
-
-    const double magnitude = std::abs(depth);
-    const int whole = int(magnitude);
-    const int tenth = int((magnitude - whole) * 10.);
-    const auto digit = [&](int slot, int value) {
-        append(std::to_string(slot) + std::to_string(value));
-    };
-    if (magnitude < 10. || (magnitude < 31. && magnitude != whole)) {
-        if (whole >= 10) digit(2, whole / 10);
-        digit(1, whole % 10);
-        if (tenth > 0) digit(5, tenth);
-        if (depth < 0.) append("A1");
-    } else if (magnitude < 100.) {
-        digit(depth < 0. ? 2 : 1, whole / 10);
-        digit(depth < 0. ? 1 : 0, whole % 10);
-        if (depth < 0.) append("A1");
-    } else if (depth < 1000.) {
-        digit(2, whole / 100);
-        digit(1, whole / 10 % 10);
-        digit(0, whole % 10);
-    } else {
-        if (whole >= 10000) digit(3, whole / 10000);
-        digit(2, whole / 1000 % 10);
-        digit(1, whole / 100 % 10);
-        digit(0, whole / 10 % 10);
-        digit(4, whole % 10);
-    }
+    eachCommand(s52::soundings(depth,safetyDepth,swept,unreliable),[&](std::string_view cmd) {
+        if (cmd.substr(0,3)=="SY(" && cmd.size()>=12) result.emplace_back(cmd.substr(3,8));
+    });
     return result;
 }
 

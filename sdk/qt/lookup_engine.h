@@ -33,9 +33,9 @@ public:
     ~LookupEngine();
     bool ready() const;
     QString error() const;
-    // 先取指定表和对象类，再按编码属性优先次序匹配；可禁用未知类通配回退。
+    // 先取指定表和对象类，再按属性匹配；诊断时可显式读取未知类图例。
     const enc::LookupRules* sourceRules() const;
-    const LookupRule* find(const FeatureInfo& feature, LookupTable table, bool fallback = true) const;
+    const LookupRule* find(const FeatureInfo& feature, LookupTable table, bool fallback = false) const;
     // 供带专用定位逻辑的灯光复用同一份毫米制矢量笔迹。
     const lookup::Graphic* symbolGraphic(const QString& name) const;
     // 从指定配色图集裁取原始 RGBA 像素，供使用同一资源的宿主图层上传。

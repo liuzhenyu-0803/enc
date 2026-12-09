@@ -264,21 +264,22 @@ private slots:
         QVERIFY(fill > 1200 && fill < 49*49); // 面底色与交错点纹同时出现。
         settings.safetyContour = 60;
         map.setDepthDisplaySettings(settings);
-        QVERIFY(ink(snapshot(map),p,20,qRgb(152,197,242)) > 800);
+        // 固定配置的深水分界仍是 30 米。DEPARE01 最后检查深水档，50 米疏浚区仍为 DEPDW。
+        QVERIFY(ink(snapshot(map),p,20,qRgb(212,234,238)) > 800);
 
         constexpr enc::GeoPoint boundary{(9.8961696+9.9255199)/2., (10.0798458+10.0795967)/2.};
         map.setView(boundary, 10000);
         settings.safetyContour = 10;
         settings.displayCategory = 0;
         map.setDepthDisplaySettings(settings);
-        QVERIFY(hit(map,boundary,"DRGARE",57));
-        const auto bp = pixel(map,boundary);
-        const int safetyInk = ink(snapshot(map),bp,12,qRgb(82,90,92),35);
-        QVERIFY(safetyInk > 10);
-        settings.safetyContour = 60;
+        // #72 仅为相邻面的空间边，DisplayBase 不凭邻接关系添加安全线或命中项。
+        QVERIFY(!hit(map,boundary,"DRGARE",57));
+        const auto bp=pixel(map,boundary);
+        const auto before=snapshot(map).copy(bp.x()-12,bp.y()-12,25,25);
+        settings.safetyContour=60;
         map.setDepthDisplaySettings(settings);
         QVERIFY(!hit(map,boundary,"DRGARE",57));
-        QVERIFY(ink(snapshot(map),bp,12,qRgb(82,90,92),35) < safetyInk);
+        QCOMPARE(snapshot(map).copy(bp.x()-12,bp.y()-12,25,25),before);
 
         constexpr enc::GeoPoint unsurveyed{9.99,10.160};
         settings.displayCategory = 1;

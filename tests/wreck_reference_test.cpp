@@ -170,8 +170,10 @@ void checkScaleLimit(const enc::DayChart& chart)
     QVERIFY(!picked(ordinary, 200001));
     const auto after = draw(ordinary, 200001);
     QVERIFY(before.copy(QRect(50,52,28,24)) != after.copy(QRect(50,52,28,24)));
-    QVERIFY(picked(isolated, 200001));
-    QVERIFY(countInk(draw(isolated, 200001), center, 12, dangerInk, 12) >= 5);
+    QVERIFY(picked(isolated, 200000));
+    QVERIFY(countInk(draw(isolated, 200000), center, 12, dangerInk, 12) >= 5);
+    QVERIFY(!picked(isolated, 200001));
+    QCOMPARE(countInk(draw(isolated, 200001), center, 12, dangerInk, 12), 0);
 }
 
 // 加载清单、版本链及实际可绘制几何；测试针对单一参考单元，防止误用同名数据。
@@ -349,7 +351,7 @@ private slots:
         checkScaleLimit(chart);
         QVERIFY(!QTest::currentTestFailed());
 
-        // 真图该点只有水深面，另置一条优先级 7 的试验岸线以观测 4 与 8 的视觉叠放顺序。
+        // 栅格视图中的 7 级试验岸线在 4 级危险点上方，两组安全设置都使用该顺序。
         enc::DayFeature cross;
         cross.object = enc::DayObject::Coastline;
         cross.lines = {{{submerged.lon - 0.015, submerged.lat}, {submerged.lon + 0.015, submerged.lat}}};
@@ -358,7 +360,7 @@ private slots:
         chart.features.push_back(std::move(cross));
         map.setDayChart(0, &chart);
         const auto raised = map.featuresAt(at);
-        QVERIFY(order(raised, "WRECKS", 113) >= 0 && order(raised, "WRECKS", 113) < order(raised, "COALNE", 0));
+        QVERIFY(order(raised, "COALNE", 0) >= 0 && order(raised, "COALNE", 0) < order(raised, "WRECKS", 113));
         map.setDepthDisplaySettings({5, 10, false});
         const auto ordinary = map.featuresAt(at);
         QVERIFY(order(ordinary, "COALNE", 0) >= 0 && order(ordinary, "COALNE", 0) < order(ordinary, "WRECKS", 113));

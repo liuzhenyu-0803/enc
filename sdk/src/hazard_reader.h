@@ -21,9 +21,10 @@ public:
     // 读取更新后的点、线、面、空间引用与原始属性。
     void append(const OGRFeature& feature, HazardKind kind);
     // 在遍历水域之前固定索引条目的地址。
-    void index();
+    void index(GDALDataset* source=nullptr);
     // 仅对包围盒相交的候选做精确水域判定。
-    void associate(const OGRFeature& feature);
+    bool nearby(const OGRFeature& feature) const;
+    void associate(const OGRFeature& feature,const std::function<Ring(int)>& edgePoints={});
     // 还原线和面边界上的定位质量及方向，已掩蔽的边不登记引用。
     void appendEdge(int id, const Ring& points, int quality, int firstNode, int lastNode);
     // 指向相同类别和编号节点的多个要素共享 QUAPOS，处理后移除待查节点。
@@ -47,7 +48,8 @@ private:
         std::size_t index;
         HazardKind kind;
         int anchorEdgeOrder = -1; // 部分掩蔽的线以源次序第一条可见边定位中心标记。
-        GeoPoint reference{}; // 整条源记录的 SENC 参考点，位于本部件的连续经度副本。
+        HazardExtent sourceBounds{}; // 所有部件共用原始经纬度范围，未折回日期线。
+        GeoPoint reference{}; // 原版以图幅原点投影源外包框、取中点、反投影所得。
         std::optional<std::int64_t> waterOrder; // 已命中的最早 SENC 序号，跨水域图层比较。
     };
     std::vector<Part> parts_;

@@ -125,7 +125,12 @@ private slots:
         wreck.waters = {{"DEPARE", 1, 15., 20., true}};
         const auto isolated = hazardStyle(prepareHazard(wreck), {10, 10, true});
         QCOMPARE(isolated.glyph, HazardGlyph::ISODGR51);
-        QVERIFY(isolated.ignoreScaleMinimum && !isolated.showWreckLabel && !isolated.showSafeClearance);
+        QVERIFY(isolated.displayBase && !isolated.ignoreScaleMinimum && !isolated.showWreckLabel && !isolated.showSafeClearance);
+        QCOMPARE(isolated.priority, 4);
+        QVERIFY(!isolated.aboveScaleMinimum(200000,200000));
+        QVERIFY(isolated.aboveScaleMinimum(200001,200000));
+        QVERIFY(!isolated.aboveScaleMinimum(100000002,0));
+        QVERIFY(isolated.aboveScaleMinimum(100000003,0));
         wreck.quality = {6, 7};
         const auto clearance = hazardStyle(prepareHazard(wreck), {10, 10, true});
         QCOMPARE(clearance.glyph, HazardGlyph::DANGER51);
@@ -175,7 +180,7 @@ private slots:
         QVERIFY(!rules.depth && rules.dangerDepth == 20.);
         const auto hazard = hazardStyle(rules, {20, 5, false});
         QCOMPARE(hazard.glyph, HazardGlyph::ISODGR51);
-        QVERIFY(hazard.ignoreScaleMinimum && !hazard.showDepth);
+        QVERIFY(hazard.displayBase && !hazard.ignoreScaleMinimum && !hazard.showDepth);
         const auto normal = hazardStyle(rules, {10, 5, false});
         QCOMPARE(normal.glyph, HazardGlyph::WRECKS04);
         QVERIFY(!normal.showDepth);
@@ -219,6 +224,8 @@ private slots:
             const auto actual = wreckCommands(rules,style,settings.safetyDepth).join(';').toLatin1();
             QVERIFY2(actual == v[10], (line + " actual: " + actual).constData());
             QVERIFY2(style.displayBase == bool(v[11].toInt()), line.constData());
+            QCOMPARE(style.priority,4);
+            QVERIFY(!style.ignoreScaleMinimum);
             ++rows;
         }
         QCOMPARE(rows, 174);

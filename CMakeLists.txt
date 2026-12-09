@@ -25,26 +25,27 @@ add_library(enc_gl STATIC sdk/gl/overlay_renderer.cpp sdk/gl/map_camera.cpp sdk/
     sdk/gl/hazard_marks.cpp sdk/gl/hazard_symbols.cpp sdk/gl/point_symbol_geometry.cpp sdk/gl/point_marks.cpp sdk/gl/point_instructions.cpp sdk/gl/hazard_edges.cpp sdk/gl/geometry_marks.cpp sdk/gl/stroke_coverage.cpp sdk/gl/chart_strokes.cpp sdk/gl/senc_stroke_path.cpp sdk/gl/base_strokes.cpp sdk/gl/area_fill.cpp)
 set_target_properties(enc_gl PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_sources(enc_gl PRIVATE sdk/gl/chart_memory.cpp sdk/gl/area_graphics.cpp sdk/gl/area_graphics_hpgl.cpp sdk/gl/area_graphics_raster.cpp
-    sdk/gl/light_marks.cpp sdk/gl/light_flare.cpp sdk/gl/light_arcs.cpp sdk/gl/light_text.cpp)
+    sdk/gl/light_marks.cpp sdk/gl/light_flare.cpp sdk/gl/light_arcs.cpp)
 target_include_directories(enc_gl PUBLIC sdk/include)
 if(WIN32)
     # Windows SDK 只带旧版 GL 声明。使用独立的 Khronos 头，函数由宿主解析。
     target_include_directories(enc_gl PRIVATE third_party/khronos)
 endif()
 
-# 与参考 OpenCPN 使用同一个填充三角剖分核心，按环处理凹多边形与孔洞。
+# 视口面填充使用 libtess2，危险物水域判定另编入 OpenCPN 建 SENC 的 SGI GLU。
 set(tess_source third_party/libtess2/Source)
 add_library(enc_tess2 STATIC ${tess_source}/bucketalloc.c ${tess_source}/dict.c ${tess_source}/geom.c
     ${tess_source}/mesh.c ${tess_source}/priorityq.c ${tess_source}/sweep.c ${tess_source}/tess.c)
 target_include_directories(enc_tess2 PUBLIC third_party/libtess2/Include)
+add_subdirectory(third_party/opencpn/glu)
 add_library(enc_sdk STATIC sdk/src/catalog.cpp sdk/src/catalog_index.cpp sdk/src/day_chart.cpp sdk/src/feature_info.cpp
-    sdk/src/update_chain.cpp sdk/src/update_records.cpp sdk/src/hazard_reader.cpp
-    sdk/src/depth_portrayal.cpp sdk/src/hazard_portrayal.cpp sdk/src/obstruction_portrayal.cpp
+    sdk/src/update_chain.cpp sdk/src/update_records.cpp sdk/src/hazard_reader.cpp sdk/src/senc_area_mesh.cpp
+    sdk/src/s52_source.cpp sdk/src/light_procedure.cpp sdk/src/depth_portrayal.cpp sdk/src/hazard_portrayal.cpp sdk/src/obstruction_portrayal.cpp
     sdk/src/lookup_reader.cpp sdk/src/lookup_rules.cpp sdk/src/area_procedure.cpp sdk/src/seabed_edges.cpp
     third_party/opencpn/geoprim/LOD_reduce.cpp third_party/opencpn/geoprim/vector_ops.cpp)
 set_target_properties(enc_sdk enc_tess2 PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(enc_sdk PUBLIC sdk/include)
-target_link_libraries(enc_sdk PRIVATE GDAL::GDAL)
+target_link_libraries(enc_sdk PRIVATE GDAL::GDAL enc_senc_glu)
 target_link_libraries(enc_gl PRIVATE enc_sdk GDAL::GDAL enc_tess2)
 if(NOT ENC_BUILD_PC)
     return()
@@ -187,6 +188,14 @@ if(BUILD_TESTING)
     target_compile_definitions(lookup_atlas_test PRIVATE ENC_S52_TEST_DATA_DIR="${ENC_S52_DATA_DIR}")
     target_compile_definitions(wreck_reference_test PRIVATE ENC_S52_TEST_DATA_DIR="${ENC_S52_DATA_DIR}")
     target_link_libraries(wreck_reader_test PRIVATE GDAL::GDAL)
+    add_executable(area_condition_reference_test tests/area_condition_reference_test.cpp)
+    target_link_libraries(area_condition_reference_test PRIVATE enc_sdk)
+    add_test(NAME area_condition_reference COMMAND area_condition_reference_test)
+    list(APPEND enc_test_suites area_condition_reference)
+    add_executable(senc_area_mesh_test tests/senc_area_mesh_test.cpp)
+    target_link_libraries(senc_area_mesh_test PRIVATE enc_sdk GDAL::GDAL)
+    add_test(NAME senc_area_mesh COMMAND senc_area_mesh_test "${CMAKE_CURRENT_BINARY_DIR}/fixtures/ENC_ROOT/US5BALBA/US5BALBA.000")
+    list(APPEND enc_test_suites senc_area_mesh)
     foreach(suite IN ITEMS s52_reference reference_scene wreck_reader wreck_reference obstruction_reader obstruction_reference traffic_reference seabed_reference display_reference nav_symbols)
         target_compile_definitions(${suite}_test PRIVATE ENC_S64_DEFAULT_DIR="${CMAKE_CURRENT_BINARY_DIR}/iho-s64")
     endforeach()
@@ -256,12 +265,10 @@ if(BUILD_TESTING)
                 $<TARGET_FILE:render_chart_frame> "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/portrayal-reference/us5balba-352-${variant}-opencpn-gl.json"
                 "${update_archive}" "${CMAKE_CURRENT_BINARY_DIR}/fixtures/ENC_ROOT/US5BALBA" "${enc_reference_basemap}" --native)
             list(APPEND enc_pixel_tests ${case_name})
-            if(NOT variant STREQUAL "soundings")
-                add_test(NAME opencpn_harbor_${variant}_qt COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_reference_frame.py"
-                    $<TARGET_FILE:render_chart_frame> "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/portrayal-reference/us5balba-352-${variant}-opencpn-gl.json"
-                    "${update_archive}" "${CMAKE_CURRENT_BINARY_DIR}/fixtures/ENC_ROOT/US5BALBA" "${enc_reference_basemap}")
-                list(APPEND enc_pixel_tests opencpn_harbor_${variant}_qt)
-            endif()
+            add_test(NAME opencpn_harbor_${variant}_qt COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_reference_frame.py"
+                $<TARGET_FILE:render_chart_frame> "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/portrayal-reference/us5balba-352-${variant}-opencpn-gl.json"
+                "${update_archive}" "${CMAKE_CURRENT_BINARY_DIR}/fixtures/ENC_ROOT/US5BALBA" "${enc_reference_basemap}")
+            list(APPEND enc_pixel_tests opencpn_harbor_${variant}_qt)
         endforeach()
         add_test(NAME opencpn_s64_lights_native COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_reference_frame.py"
             $<TARGET_FILE:render_chart_frame> "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/portrayal-reference/aa5stndr-lights-opencpn-gl.json"

@@ -1,6 +1,7 @@
 // 对照真实灯质、三套色表和已知标位，检查符号以及共享的点击轮廓。
 #include "../sdk/qt/nav_symbols.h"
 #include "../sdk/qt/nav_flare.h"
+#include "../sdk/qt/lookup_engine.h"
 #include "../sdk/qt/day_portrayal.h"
 #include "../sdk/qt/nav_parts.h"
 #include <enc/day_chart.h>
@@ -93,7 +94,12 @@ private slots:
         const QRectF view=camera.inverted().mapRect(QRectF(point,QSize(2,2)));
         QPainterPath mask;
         mask.addRect(view);
-        const auto hits=portrayal.hitTest(point+QPointF(.5,.5),camera,mask,view,settings,0,96,1,true);
+        const auto probe=point+QPointF(.5,.5);
+        // 冷启动时原版只用灯位附近一分的范围检查首次可见；远处纹理不能触发图外的灯。
+        QVERIFY(portrayal.hitTest(probe,camera,mask,view,settings,0,96,1,true).empty());
+        const auto full=camera.inverted().mapRect(QRectF(-1,-1,day.image.width()+2,day.image.height()+2));
+        QCOMPARE(portrayal.hitTest(probe,camera,mask,full,settings,0,96,1,true).size(),std::size_t(1));
+        const auto hits=portrayal.hitTest(probe,camera,mask,view,settings,0,96,1,true);
         QCOMPARE(hits.size(),std::size_t(1));
         QCOMPARE(hits.front().feature.recordId,23);
         QVERIFY(portrayal.hitTest(point+QPointF(.5,.5),camera,{},view,settings,0,96,1,true).empty());
@@ -103,8 +109,9 @@ private slots:
         const auto edgeHits = portrayal.hitTest(wrappedCorner,camera,cornerClip,cornerView,settings,1,96,1,true);
         QCOMPARE(edgeHits.size(),std::size_t(1));
         QCOMPARE(edgeHits.front().feature.recordId,23);
-        const auto coLocated = compileNavSymbol({"LIGHTS","",29,{{"COLOUR","1"}}},0,true);
-        QVERIFY(coLocated.flareAt45 && !lightFlareTexture(coLocated,density,enc::ColorScheme::Day).active);
+        const auto coLocated = compileNavSymbol({"LIGHTS","",29,{{"COLOUR","1"}}},1);
+        QCOMPARE(coLocated.flareBearing,135.);
+        QVERIFY(lightFlareTexture(coLocated,density,enc::ColorScheme::Day).active);
     }
 #endif
     // 美国港区红锥和绿罐均按 BOYSHP、CATLAM 和 COLOUR 的组合选取。
@@ -188,11 +195,11 @@ private slots:
     {
         enc::FeatureInfo f{"LIGHTS", "", 1, {{"SECTR1", "350"}, {"SECTR2", "20"}, {"COLOUR", "4"}}};
         const auto sector = enc::qt::compileNavSymbol(f);
-        QVERIFY(enc::qt::hitNavSymbol(sector, {0, 76}, 96, 0.6));
-        QVERIFY(!enc::qt::hitNavSymbol(sector, {0, -76}, 96, 0.6));
+        QVERIFY(enc::qt::hitNavSymbol(sector, {0, 38}, 96, 0.6));
+        QVERIFY(!enc::qt::hitNavSymbol(sector, {0, -38}, 96, 0.6));
         f.attributes = {{"SECTR1", "268.7"}, {"SECTR2", "269.4"}, {"COLOUR", "1,4"}, {"LITCHR", "28"}};
         const auto narrow = enc::qt::compileNavSymbol(f);
-        QCOMPARE(narrow.label, QStringLiteral("Al WG"));
+        QCOMPARE(narrow.label, QStringLiteral("Alt"));
         QCOMPARE(enc::qt::lightDescription(f),QStringLiteral("Al WG 268.7°–269.4°"));
         QVERIFY(enc::qt::hitNavSymbol(narrow, {0, -38}, 96, 0.6));
         f = {"TOPMAR", "", 578, {{"TOPSHP", "3"}, {"COLOUR", "3"}}};
@@ -235,8 +242,8 @@ private slots:
                 } else if (object.recordId == 27) {
                     QVERIFY(std::abs(point.position.lon - 10.1509944) < 1e-7);
                     QVERIFY(std::abs(point.position.lat - 10.1443706) < 1e-7);
-                    QVERIFY(containsInk(mapImage,QRect(127,132,12,12),QColor(244,218,72)));
-                    QCOMPARE(enc::qt::nav::lightChartText(object),QString("Fl(2) W 5s"));
+                    QVERIFY(containsInk(mapImage,QRect(102,107,12,12),QColor(244,218,72)));
+                    QCOMPARE(enc::qt::nav::lightChartText(object),QString("Fl2 5s"));
                     QVERIFY(std::any_of(light.parts.begin(),light.parts.end(),[](const auto& p) {
                         return p.textGroup == 23;
                     }));
@@ -247,44 +254,51 @@ private slots:
         }
     }
 
-    // 同位灯只移动指定颜色；同时验证相交、仅切触和跨真北的扇区。
+    // 固定源表的特殊 SY 必须和直接走通用图集指令的落点、透明像素及配色一致。
+    void specialLightSymbols()
+    {
+        for (const auto& row : {std::pair<int,QString>{9,"LIGHTS81"},{8,"LIGHTS82"},{1,"QUESMRK1"}}) {
+            enc::FeatureInfo feature{"LIGHTS","",1,{{"CATLIT",std::to_string(row.first)}}};
+            const auto symbol=enc::qt::compileNavSymbol(feature);
+            QCOMPARE(symbol.lightSymbolCommand,"SY("+row.second+")");
+            for (const auto scheme : {enc::ColorScheme::Day,enc::ColorScheme::Dusk,enc::ColorScheme::Night}) {
+                for (const double dpi : {96.,144.,192.}) {
+                    QImage expected(220,180,QImage::Format_ARGB32_Premultiplied);
+                    expected.fill(Qt::transparent);
+                    QPainter painter(&expected);
+                    enc::qt::lookupEngine().draw(painter,"SY("+row.second+")",feature,{},{80,85},expected.rect(),dpi,scheme,{});
+                    painter.end();
+                    QCOMPARE(render(symbol,scheme,dpi),expected);
+                }
+            }
+        }
+    }
+
+    // 固定版同位短程灯都以 135° 作图，扇区半径只看射程，遮蔽弧用棕色细笔。
     void combinedLights()
     {
         enc::FeatureInfo f{"LIGHTS","",1,{{"COLOUR","11"}}};
-        const auto yellow = enc::qt::compileNavSymbol(f,0,true);
-        const auto yellowImage = render(yellow);
-        QVERIFY(halfInk(yellowImage.pixelColor(90,75),QColor(244,218,72)));
+        const auto orange=enc::qt::compileNavSymbol(f,1);
+        QCOMPARE(orange.flareName,QString("LITDEF11"));
+        QCOMPARE(orange.flareBearing,135.);
         f.attributes = {{"COLOUR","5,6"}};
-        QVERIFY(halfInk(render(enc::qt::compileNavSymbol(f,0,true)).pixelColor(90,75),QColor(244,218,72)));
-        f.attributes = {{"COLOUR","3"}};
-        const auto redImage = render(enc::qt::compileNavSymbol(f,1,true));
-        QVERIFY(halfInk(redImage.pixelColor(90,95),QColor(241,84,105)));
-        f.attributes = {{"COLOUR","1,6"}};
-        QVERIFY(halfInk(render(enc::qt::compileNavSymbol(f)).pixelColor(90,95),QColor(197,69,195)));
+        QCOMPARE(enc::qt::compileNavSymbol(f).flareName,QString("LITDEF11"));
+        f.attributes = {{"COLOUR","9"}};
+        QCOMPARE(enc::qt::compileNavSymbol(f).flareName,QString("LIGHTS13"));
         f.attributes = {{"SECTR1","350"},{"SECTR2","20"},{"COLOUR","3"}};
-        auto other = f;
-        other.attributes = {{"SECTR1","310"},{"SECTR2","30"}};
-        QVERIFY(enc::qt::nav::extendSectorArc(f,other));
-        QVERIFY(!enc::qt::nav::extendSectorArc(other,f));
-        other.attributes = {{"SECTR1","20"},{"SECTR2","80"}};
-        QVERIFY(!enc::qt::nav::extendSectorArc(f,other));
-        const auto extended = enc::qt::compileNavSymbol(f,0,true,true);
-        QVERIFY(enc::qt::hitNavSymbol(extended,{0,94.5},96,.3));
-        QVERIFY(!enc::qt::hitNavSymbol(extended,{0,75.6},96,.3));
+        const auto overlapping=enc::qt::compileNavSymbol(f,1);
+        QVERIFY(enc::qt::hitNavSymbol(overlapping,{0,38},96,.3));
+        QVERIFY(!enc::qt::hitNavSymbol(overlapping,{0,75.6},96,.3));
         f.attributes.emplace_back("LITVIS","7");
         const auto obscured = enc::qt::compileNavSymbol(f);
-        int dark = 0, blank = 0;
-        for (int angle = 173; angle < 198; ++angle) {
-            const double r = 20. * 96. / 25.4, a = angle * std::acos(-1.) / 180.;
-            const bool on = enc::qt::hitNavSymbol(obscured,{r*std::sin(a),-r*std::cos(a)},96,0);
-            on ? ++dark : ++blank;
-        }
-        QVERIFY(dark >= 4 && blank >= 2);
+        QVERIFY(std::any_of(obscured.parts.begin(),obscured.parts.end(),[](const auto& part) {
+            return part.color==enc::ChartColor::CHBRN && !part.shape.isEmpty();
+        }));
         f.attributes = {{"CATLIT","1"},{"ORIENT","7"},{"LITCHR","2"},{"COLOUR","4"},
                         {"SIGPER","2.34"},{"HEIGHT","7"},{"VALNMR","12"},{"STATUS","7,8"}};
-        QCOMPARE(enc::qt::nav::lightChartText(f),QString("Dir Fl G 2.3s7m12M temp priv 007 deg"));
+        QCOMPARE(enc::qt::nav::lightChartText(f),QString("Fl G 2.3s 7m 12Nm"));
         f.attributes = {{"LITCHR","19"},{"SIGGRP","(2)"},{"COLOUR","4"}};
-        QCOMPARE(enc::qt::nav::lightChartText(f),QString("AlFl(2) G"));
+        QCOMPARE(enc::qt::nav::lightChartText(f),QString("Al Fl(2) G"));
     }
 };
 

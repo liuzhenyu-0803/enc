@@ -37,7 +37,9 @@ private:
         bool floating=false,swept=false,unreliable=false;
         std::optional<double> depth;
         double halfWidth=0,halfHeight=0; // 原始面的归一化范围，用于面积中心位图裁决。
+        int nameIndex=-1; // 有名称的危险物按自身的动态显示类别处理注记。
     };
+    std::vector<HazardRules> namedHazards_;
     std::vector<Entry> entries_;
     std::vector<FeatureInfo> objects_;
     double textReach96_=0;

@@ -14,6 +14,30 @@ inline double northing(double lat)
     return .5*std::log((1+s)/(1-s))*radius;
 }
 
+// 上游 toSM 的换相只在异号且经差超过 180 度时发生。
+inline double easting(double lon,double origin)
+{
+    if (lon*origin<0 && std::abs(lon-origin)>180) lon+=lon<0 ? 360 : -360;
+    return (lon-origin)*radians*radius;
+}
+
+// fromSM 按图幅原点反算经纬度，保留原版浮点运算次序和日期线副本。
+inline double latitude(double y,double originNorth)
+{
+    constexpr double halfPi=3.14159265358979323846/2.;
+    return (2.*std::atan(std::exp((originNorth+y)/radius))-halfPi)/radians;
+}
+
+inline GeoPoint associationReference(HazardExtent box,HazardGeometry geometry,GeoPoint origin)
+{
+    if (geometry==HazardGeometry::Line)
+        box={float(box.west),float(box.south),float(box.east),float(box.north)};
+    const auto y0=northing(origin.lat);
+    const auto x=(easting(box.west,origin.lon)+easting(box.east,origin.lon))*.5;
+    const auto y=((northing(box.south)-y0)+(northing(box.north)-y0))*.5;
+    return {origin.lon+x/(radians*radius),latitude(y,y0)};
+}
+
 // SetLineGeometry 和 SetAreaGeometry 使用源几何两角的墨卡托中点；只有线记录的角点经过 float。
 inline GeoPoint hazardCenter(HazardExtent e,HazardGeometry geometry)
 {
@@ -25,7 +49,8 @@ inline GeoPoint hazardCenter(HazardExtent e,HazardGeometry geometry)
 // o_senc 以 CATCOV=1 的浮点范围计算单元公共参考点。
 inline std::optional<GeoPoint> cellOrigin(const DayChart& chart)
 {
-    float west = 180, east = -180, south = 90, north = -90;
+    // CreateCOVRTables 以 ±179 起算，完全位于日期线最后一度内的单元也保留该哨兵。
+    float west = 179, east = -179, south = 90, north = -90;
     for (const auto& shape : chart.lookupFeatures) {
         if (shape.objectIndex < 0 || size_t(shape.objectIndex) >= chart.objects.size()) continue;
         const auto& info = chart.objects[shape.objectIndex];

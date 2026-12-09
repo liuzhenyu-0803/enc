@@ -19,12 +19,14 @@ std::string_view FeatureInfo::attribute(std::string_view key) const
 namespace s57 {
 namespace {
 
-// 标准 S-57 属性缩写含六个英文字母或数字，如 COLOUR、DRVAL1。
+// S-57 字典的六字符缩写包括 CAT_TS、T_TINT 等潮汐属性以及 $CHARS 等制图属性。
 // 返回给用户的属性不包含 GDAL 暴露的拓扑数组、内部记录号等管理字段。
 bool isChartAttribute(std::string_view key)
 {
-    return key.size() == 6 && std::all_of(key.begin(), key.end(), [](char c) {
-        return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+    if (key.size() != 6) return false;
+    if (key.front() == '$') key.remove_prefix(1);
+    return std::all_of(key.begin(), key.end(), [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
     });
 }
 
