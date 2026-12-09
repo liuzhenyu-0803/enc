@@ -2,6 +2,7 @@
 #pragma once
 #include <enc/color_scheme.h>
 #include <enc/qt/overlay_projection.h>
+#include <QImage>
 #include <QPainterPath>
 #include <QTransform>
 #include <vector>
@@ -36,6 +37,8 @@ public:
                            ColorScheme scheme);
     // 原版画布最后叠加的过比例浮雕，位置为不含工具栏的画布左上角。
     static void overzoom(QPainter& painter, QPoint origin, ColorScheme scheme);
+    // 与软件对照共用同一份原版提示字形，窗口纹理由各宿主提交。
+    static QImage overzoomImage(double screenDpi,ColorScheme scheme);
     // 实际共有的边，仅包含线段，点接触和裁切外框均无输出。
     const QPainterPath& boundary(int index) const;
 private:

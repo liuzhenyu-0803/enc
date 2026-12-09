@@ -420,6 +420,11 @@ std::vector<Vertex> ChartBase::clipMarks(const ChartBaseView& view, const std::v
     return result;
 }
 
+// 当前图幅安全等深线与显式源线共用一份只读数据。
+std::optional<double> ChartBase::effectiveSafetyContour(double safety,double deep) const {
+    return selectSafetyContour(impl_->levels,safety,deep);
+}
+
 std::vector<Vertex> ChartBase::vertices(const ChartBaseView& request, const DepthDisplaySettings& settings,
                                         const ChartPalette& palette) const
 {
@@ -579,9 +584,9 @@ void ChartBase::Impl::appendView(const ChartBaseView& view, const DepthDisplaySe
         }
 }
 
-std::vector<int> ChartBaseMesh::objectsAt(double x, double y, int priority, double worldPixels,bool covered) const
+std::vector<ChartObjectHit> ChartBaseMesh::objectHitsAt(double x, double y, int priority, double worldPixels,bool covered) const
 {
-    std::vector<int> hits;
+    std::vector<ChartObjectHit> hits;
     // 反向检查所有真正覆盖该点的图元；同一物标跨多段或有两层笔画时只返回一次。
     const auto xy=[&](const Vertex& p) { return std::array<double,2>{double(p.x)+p.dx/worldPixels,double(p.y)+p.dy/worldPixels}; };
     const auto side=[](const std::array<double,2>& a,const std::array<double,2>& b,double px,double py) {
@@ -590,7 +595,9 @@ std::vector<int> ChartBaseMesh::objectsAt(double x, double y, int priority, doub
     for (auto it = ranges.rbegin(); it != ranges.rend(); ++it) {
         if (!covered && !it->exterior) continue;
         if (priority >= 0 && priority != it->priority) continue;
-        if (it->objectIndex < 0 || std::find(hits.begin(),hits.end(),it->objectIndex) != hits.end()) continue;
+        if (it->objectIndex < 0 || std::any_of(hits.begin(), hits.end(), [&](const ChartObjectHit& hit) {
+            return hit.objectIndex == it->objectIndex;
+        })) continue;
         for (std::size_t i = it->first; i+2 < it->end; i += 3) {
             const auto& a = vertices[i]; const auto& b = vertices[i+1]; const auto& c = vertices[i+2];
             const auto pa=xy(a),pb=xy(b),pc=xy(c);
@@ -628,11 +635,19 @@ std::vector<int> ChartBaseMesh::objectsAt(double x, double y, int priority, doub
                         (1-fy)*((1-fx)*alpha(col,row)+fx*alpha(col+1,row))+fy*((1-fx)*alpha(col,row+1)+fx*alpha(col+1,row+1));
                     if (ink<.5) continue;
                 }
-                hits.push_back(it->objectIndex);
+                hits.push_back({it->objectIndex, it->soundingDepth});
                 break;
             }
         }
     }
     return hits;
+}
+
+// 只需要记录号的调用方沿用既有接口，命中准则与详细结果共用。
+std::vector<int> ChartBaseMesh::objectsAt(double x, double y, int priority, double worldPixels, bool covered) const
+{
+    std::vector<int> ids;
+    for (const auto& hit : objectHitsAt(x, y, priority, worldPixels, covered)) ids.push_back(hit.objectIndex);
+    return ids;
 }
 } // namespace enc::gl

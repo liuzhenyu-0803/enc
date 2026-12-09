@@ -15,12 +15,7 @@ namespace {
 using route_probe::require;
 using enc::qt::MapView;
 
-// 用同一经纬度定位地理控制点，坐标单位为地图控件的逻辑像素。
-QPointF screenPoint(const MapView& map, double lon, double lat)
-{
-    const auto view = map.viewport();
-    return {(lon-view.bounds.left())*view.pixelsPerDegree, (-lat-view.bounds.top())*view.pixelsPerDegree};
-}
+using route_probe::screenPoint;
 
 // 保留重叠要素的命中顺序、源图和记录号；固定地理控制点还必须命中指定图幅。
 QJsonArray picks(const MapView& map, QPointF point, const QString& expectedCell = {})
@@ -38,19 +33,18 @@ QJsonArray picks(const MapView& map, QPointF point, const QString& expectedCell 
 }
 
 // 读取已发布帧，完整像素逐行散列；保留 PNG 供像素变化时定位原因。
-QJsonObject capture(route_probe::FrameClock& trace, const QDir& output, bool gpu, bool coast)
+QJsonObject capture(route_probe::FrameClock& trace, const QDir& output, bool coast)
 {
     auto& map = trace.map;
     trace.begin();
     map.setView({-76.575,39.224}, coast ? 180000 : 12000);
     trace.wait([&] { return trace.detailAt >= 0; });
     require(map.frameSafetyContours().size() == (coast ? 1U : 3U), "unexpected frame composition");
-    require(map.gpuRenderingEnabled() == gpu, "unexpected backend");
-    auto* canvas = map.findChild<QOpenGLWidget*>("gpuMapCanvas");
-    require(!gpu || canvas, "missing GPU surface");
-    auto frame = (gpu ? canvas->grabFramebuffer() : map.grab().toImage()).convertToFormat(QImage::Format_RGB32);
+    auto* canvas=map.findChild<QOpenGLWidget*>("nativeChartCanvas");
+    require(map.gpuRenderingEnabled() && canvas,"missing native GL surface");
+    const auto frame=canvas->grabFramebuffer().convertToFormat(QImage::Format_RGB32);
     require(!frame.isNull(), "empty frame");
-    const auto name = QString(gpu ? "gpu-" : "raster-") + (coast ? "coast" : "seam");
+    const auto name=QString(coast ? "native-coast" : "native-seam");
     require(frame.save(output.filePath(name + ".png")), "cannot save frame");
     QCryptographicHash hash(QCryptographicHash::Sha256);
     for (int y = 0; y < frame.height(); ++y)
@@ -67,7 +61,7 @@ QJsonObject capture(route_probe::FrameClock& trace, const QDir& output, bool gpu
 }
 } // namespace
 
-// 两个后端使用与性能路线相同的相机、尺寸和 DPI 策略，单独运行以免截图干扰帧计时。
+// 使用与性能路线相同的相机、尺寸和 DPI 策略，单独运行以免截图干扰帧计时。
 int main(int argc, char** argv)
 {
     QApplication::setAttribute(Qt::AA_DisableHighDpiScaling);
@@ -75,7 +69,7 @@ int main(int argc, char** argv)
     QApplication app(argc,argv);
     QCommandLineParser parser;
     parser.addHelpOption();
-    parser.addOption({"gpu","Capture the hardware OpenGL framebuffer"});
+    parser.addOption({"gpu","Capture the native OpenGL framebuffer (the default)"});
     parser.addPositionalArgument("fixtures","Directory with the three Baltimore cells");
     parser.addPositionalArgument("output","Output directory for PNG frames");
     parser.process(app);
@@ -94,15 +88,10 @@ int main(int argc, char** argv)
         map->setFixedSize(800,600);
         window.show();
         QApplication::processEvents();
-        const bool gpu = parser.isSet("gpu");
-        if (gpu) {
-            map->setGpuRenderingEnabled(true);
-            trace.wait([&] { return map->gpuRenderingEnabled(); });
-        }
         trace.begin();
         window.openDirectory(paths[0]);
         trace.wait([&] { return trace.detailAt >= 0; });
-        const QJsonArray images{capture(trace,output,gpu,false),capture(trace,output,gpu,true)};
+        const QJsonArray images{capture(trace,output,false),capture(trace,output,true)};
         const QJsonObject report{{"renderer",map->gpuRenderer()}, {"dpi",map->logicalDpiX()},
                                  {"dpr",map->devicePixelRatioF()}, {"frames",images}};
         std::cout << QJsonDocument(report).toJson(QJsonDocument::Compact).constData() << '\n';

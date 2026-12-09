@@ -244,6 +244,7 @@ std::vector<PointMark> PointMarks::layout(const ChartBaseView& view,const DepthD
             if (it->nameIndex>=0) {
                 for (const auto& cmd:commands(s52::obstructionName())) execute(cmd);
             } else if (it->depth) {
+                mark.soundingDepth=it->depth;
                 mark.soundingPosition=std::array<double,2>{it->x,it->y};
                 for (const auto& n:soundingSymbolNames(*it->depth,display.safetyDepth,it->swept,it->unreliable,display.depthUnit)) {
                     if (n.size()==8 && n[6]>='0' && n[6]<='5' && n[7]>='0' && n[7]<='9') {

@@ -66,8 +66,8 @@ void bindChartPalette(QComboBox& menu, OverlayCanvas& canvas, QLabel& status,
 }
 
 // 初始化相机所在的宿主窗口及底部说明、命中反馈。
-OverlayScene::OverlayScene(enc::qt::OverlayProjection projection, Kind kind, double scale, QWidget* parent)
-    : QDialog(parent), projection_(projection), kind_(kind), initialScale_(scale),
+OverlayScene::OverlayScene(Kind kind, double scale, QWidget* parent)
+    : QDialog(parent), kind_(kind), initialScale_(scale),
       cancelled_(std::make_shared<std::atomic_bool>(false))
 {
     setAttribute(Qt::WA_DeleteOnClose);
@@ -102,57 +102,10 @@ OverlayScene::OverlayScene(enc::qt::OverlayProjection projection, Kind kind, dou
     });
 }
 
-// 单幅窗口在后台读取完成后才创建画布并启用交互。
-OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double scale, enc::qt::OverlayProjection projection,
-                           QThreadPool& workers, QWidget* parent)
-    : OverlayScene(projection, Kind::Single, scale, parent)
-{
-    const bool mercator = projection == enc::qt::OverlayProjection::WebMercator;
-    setWindowTitle(mercator ? tr("Web Mercator · 港图三点对照") : tr("底图叠加 · 沉船 #352"));
-    visible_->setEnabled(false);
-    auto* reset = new QPushButton(mercator ? tr("定位三个控制点") : tr("定位沉船"), this);
-    reset->setEnabled(false);
-    bar_->addWidget(reset);
-    bar_->addStretch();
-    bar_->addWidget(new QLabel(tr("%1  ·  第 %2 版  ·  更新 %3")
-        .arg(QString::fromStdString(cell.id)).arg(cell.edition).arg(cell.update), this));
-    auto* progress = new QLabel(tr("正在读取海图…"), this);
-    progress->setAlignment(Qt::AlignCenter);
-    layout_->insertWidget(1, progress, 1);
-    legend_->setText(mercator
-        ? tr("底图刻度：红色为沉船 #352，绿色为 12 号灯浮标，紫色为 15.2 米安全等深线。关闭海图可看十字标位。")
-        : tr("红色刻度标记底图控制点 %1°W，%2°N。拖动平移，滚轮缩放，点击查看海图要素。")
-              .arg(-anchor.lon, 0, 'f', 7).arg(anchor.lat, 0, 'f', 7));
-    connect(reset, &QPushButton::clicked, this, &OverlayScene::resetView);
-    using Read = std::pair<std::shared_ptr<const enc::qt::ChartOverlay>, std::string>;
-    auto* watcher = new QFutureWatcher<Read>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [=] {
-        watcher->deleteLater();
-        if (cancelled_->load())
-            return;
-        const auto result = watcher->result();
-        if (!result.first) {
-            progress->setText(tr("无法读取海图：%1").arg(QString::fromStdString(result.second)));
-            return;
-        }
-        canvas_ = new OverlayCanvas(result.first, anchor, scale, projection, hit_, this);
-        layout_->insertWidget(1, canvas_, 1);
-        delete progress;
-        visible_->setEnabled(true);
-        reset->setEnabled(true);
-    });
-    watcher->setFuture(QtConcurrent::run(&workers, [cell, projection, build=sencBuildSettings(*this), token = cancelled_]() -> Read {
-        const auto chart = enc::readDayChart(cell, [token] { return token->load(); },build);
-        if (!chart.error.empty() || token->load())
-            return {nullptr, chart.error};
-        return {std::make_shared<enc::qt::ChartOverlay>(cell, chart, projection), {}};
-    }));
-}
-
 // 总览与接缝共享同一目录、宿主相机和后台解码缓存。
 OverlayScene::OverlayScene(std::shared_ptr<const enc::Catalog> catalog, enc::GeoPoint anchor, double scale,
                            QThreadPool& workers, QWidget* parent)
-    : OverlayScene(enc::qt::OverlayProjection::WebMercator, Kind::Quilt, scale, parent)
+    : OverlayScene(Kind::Quilt, scale, parent)
 {
     setWindowTitle(tr("Web Mercator · 多图幅海图叠加"));
     auto* overview = new QPushButton(tr("沿岸总览"), this);
@@ -164,6 +117,7 @@ OverlayScene::OverlayScene(std::shared_ptr<const enc::Catalog> catalog, enc::Geo
     bar_->addStretch();
     auto* status = new QLabel(this);
     status->setObjectName("quiltFrameStatus");
+    status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     status->setTextFormat(Qt::PlainText);
     layout_->insertWidget(1, status);
     canvas_ = new OverlayCanvas(std::move(catalog), anchor, scale, workers, hit_, status, this);
@@ -174,23 +128,20 @@ OverlayScene::OverlayScene(std::shared_ptr<const enc::Catalog> catalog, enc::Geo
     connect(seam, &QPushButton::clicked, this, [this] { canvas_->resetCamera(20000); });
 }
 
-// 同一真实水域和沉船交给原生 GL 与独立的 Qt 参考绘图；相机始终由窗口持有。
+// 单幅场景共享原生绘制和点选；宿主独立提供对照点以及可拖动的底图。
 OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double scale, QThreadPool& workers,
                            QWidget* parent, Kind kind)
-    : OverlayScene(enc::qt::OverlayProjection::WebMercator, kind, scale, parent)
+    : OverlayScene(kind, scale, parent)
 {
     const bool harborBase = kind == Kind::NativeBase;
     const bool hazards = kind == Kind::NativeHazards;
     const bool fullChart=kind==Kind::NativeChart;
     const bool complete=hazards || fullChart;
-    setWindowTitle(fullChart ? tr("原生 OpenGL · 巴尔的摩港完整海图") : hazards ? tr("原生 OpenGL · 安全设置与水下危险物") : harborBase ? tr("原生 OpenGL · 港图水深、陆地与岸线") : tr("原生 OpenGL · 水深区与沉船"));
+    const bool single = kind == Kind::Single || kind == Kind::ThreeControls;
+    const bool controls = kind == Kind::ThreeControls;
+    setWindowTitle(controls ? tr("Web Mercator · 港图三点对照") : single ? tr("底图叠加 · 沉船 #352") : fullChart ? tr("原生 OpenGL · 巴尔的摩港完整海图") : hazards ? tr("原生 OpenGL · 安全设置与水下危险物") : harborBase ? tr("原生 OpenGL · 港图水深、陆地与岸线") : tr("原生 OpenGL · 水深区与沉船"));
     visible_->setEnabled(false);
-    auto* backend = new QComboBox(this);
-    backend->setObjectName("nativeBackend");
-    backend->addItems({tr("原生 OpenGL"), tr("QPainter 对照")});
-    backend->setEnabled(false);
-    bar_->addWidget(backend);
-    auto* reset = new QPushButton(tr("定位沉船"), this);
+    auto* reset = new QPushButton(controls ? tr("定位三个控制点") : tr("定位沉船"), this);
     reset->setObjectName("nativeReset");
     reset->setEnabled(false);
     bar_->addWidget(reset);
@@ -235,24 +186,19 @@ OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double s
     auto* status = new QLabel(tr("正在读取海图…"), this);
     status->setObjectName("nativeFrameStatus");
     status->setTextFormat(Qt::PlainText);
-    // 长驱动名不挤压画布；在两个后端间切换时相机和画布尺寸完全相同。
+    // 驱动名不改变相机画布尺寸。
     status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     layout_->insertWidget(1, status);
-    legend_->setText(fullChart ? tr("点击物标查看海图单元和记录号。拖动平移，滚轮缩放。") : hazards ? tr("水下岩礁 #114 在西，沉船 #113 在东。调整两个安全值或点击海图查看源记录。") : harborBase ? tr("显示单元内的水深区、陆地、岸线与等深线。拖动平移，滚轮缩放。")
+    legend_->setText(controls ? tr("底图刻度：红色为沉船 #352，绿色为 12 号灯浮标，紫色为 15.2 米安全等深线。关闭海图可看十字标位。") :
+                     single ? tr("红色十字标记沉船 #352。拖动平移，滚轮缩放，点击查看海图要素。") : fullChart ? tr("点击物标查看海图单元和记录号。拖动平移，滚轮缩放。") : hazards ? tr("水下岩礁 #114 在西，沉船 #113 在东。调整两个安全值或点击海图查看源记录。") : harborBase ? tr("显示单元内的水深区、陆地、岸线与等深线。拖动平移，滚轮缩放。")
                                : tr("水深区 DEPARE #373、3.1 米沉船 WRECKS #352。关闭海图层可查看底图上的沉船标位。"));
     connect(reset, &QPushButton::clicked, this, &OverlayScene::resetView);
-    connect(backend, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
-        if (canvas_)
-            canvas_->setNativeBackend(index == 0);
-    });
-    // 工作线程发布完整对象后，界面线程才创建上下文并上传 GPU 数据。
+    // 所有单幅场景只准备本次原生绘制用到的资源。
     struct Prepared {
-        std::shared_ptr<const enc::qt::ChartOverlay> reference;
-        std::shared_ptr<const enc::qt::NativeObjects> native;
         std::shared_ptr<const enc::gl::ChartBase> base;
-        QString error;
         std::shared_ptr<enc::gl::ChartLayer> layer;
-        std::shared_ptr<const enc::gl::HazardSymbols> symbols;
+        ChartSymbols symbols;
+        QString error;
     };
     auto* watcher = new QFutureWatcher<Prepared>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [=,&workers] {
@@ -260,13 +206,14 @@ OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double s
         if (cancelled_->load())
             return;
         const auto result = watcher->result();
-        if (!result.native && !result.base && !result.layer) {
+        if (!result.base && !result.layer) {
             status->setProperty("error", result.error);
             status->setText(tr("无法准备海图：%1").arg(result.error));
             status->setToolTip(result.error);
             return;
         }
-        canvas_ = new OverlayCanvas(result.reference, result.native, anchor, scale, hit_, status, this, result.base, result.layer, result.symbols, cell.id);
+        canvas_ = new OverlayCanvas(anchor, scale, controls ? OverlayBasemap::Marks::Chart : OverlayBasemap::Marks::Wreck,
+                                    single, complete, hit_, status, this, result.base, result.layer, result.symbols, cell.id);
         if (complete) canvas_->setSafety(findChild<QDoubleSpinBox*>("hazardContour")->value(),
                                        findChild<QDoubleSpinBox*>("hazardDepth")->value());
         if (fullChart) {
@@ -277,36 +224,26 @@ OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double s
         }
         layout_->insertWidget(1, canvas_, 1);
         visible_->setEnabled(true);
-        backend->setEnabled(true);
         reset->setEnabled(true);
     });
-    watcher->setFuture(QtConcurrent::run(&workers, [cell, harborBase, complete, build=sencBuildSettings(*this), token = cancelled_]() -> Prepared {
+    watcher->setFuture(QtConcurrent::run(&workers, [cell, harborBase, kind, build=sencBuildSettings(*this), token=cancelled_]() -> Prepared {
         try {
             const auto chart = enc::readDayChart(cell, [token] { return token->load(); },build);
             if (token->load() || !chart.error.empty())
-                return {{}, {}, {}, QString::fromStdString(chart.error)};
-            if (complete) {
-                Prepared result;
-                result.reference=std::make_shared<enc::qt::ChartOverlay>(cell,chart,enc::qt::OverlayProjection::WebMercator);
-                result.layer=std::make_shared<enc::gl::ChartLayer>(cell,chart);
+                return {{},{},{},QString::fromStdString(chart.error)};
+            Prepared result;
+            if (harborBase)
+                result.base=std::make_shared<enc::gl::ChartBase>(cell,chart);
+            else {
+                result.layer = kind == Kind::Native
+                    ? std::make_shared<enc::gl::ChartLayer>(cell,enc::qt::selectNativeObjects(chart,373,352))
+                    : std::make_shared<enc::gl::ChartLayer>(cell,chart);
                 result.symbols=std::make_shared<enc::gl::HazardSymbols>(enc::gl::HazardSymbols::load(
                     enc::qt::portrayalDataDirectory(),enc::ColorScheme::Day));
-                return result;
             }
-            if (harborBase) {
-                enc::DayChart reference;
-                reference.features = chart.features;
-                reference.seabedEdges = chart.seabedEdges;
-                reference.objects = chart.objects;
-                return {std::make_shared<enc::qt::ChartOverlay>(cell,reference,enc::qt::OverlayProjection::WebMercator),
-                        {}, std::make_shared<enc::gl::ChartBase>(cell,chart), {}};
-            }
-            const auto selected = enc::qt::selectNativeObjects(chart, 373, 352);
-            const auto settings = OverlayCanvas::referenceSettings();
-            return {std::make_shared<enc::qt::ChartOverlay>(cell, selected, enc::qt::OverlayProjection::WebMercator),
-                    std::make_shared<enc::qt::NativeObjects>(enc::qt::buildNativeObjects(cell, selected, 373, 352, settings)), {}, {}};
+            return result;
         } catch (const std::exception& e) {
-            return {{}, {}, {}, QString::fromUtf8(e.what())};
+            return {{},{},{},QString::fromUtf8(e.what())};
         }
     }));
 }

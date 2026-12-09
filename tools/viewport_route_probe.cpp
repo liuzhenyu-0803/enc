@@ -61,11 +61,8 @@ QJsonObject cacheStats(const QLabel& stats)
 // 在固定相机的三幅接缝上用相同地理坐标验证双方港图和北侧沿岸图的实际拾取归属。
 void checkSeam(const enc::qt::MapView& map)
 {
-    const auto view = map.viewport();
     const auto check = [&](double lon, double lat, const QString& cell) {
-        const double worldX = lon + 360 * std::round((view.bounds.center().x() - lon) / 360);
-        const QPointF pos((worldX-view.bounds.left()) * view.pixelsPerDegree,
-                          (-lat-view.bounds.top()) * view.pixelsPerDegree);
+        const auto pos=route_probe::screenPoint(map,lon,lat);
         require(map.rect().contains(pos.toPoint()), "seam control outside viewport");
         const auto hits = map.featuresAt(pos);
         require(!hits.empty() && std::all_of(hits.begin(), hits.end(), [&](const auto& hit) {
@@ -141,7 +138,7 @@ void reportMemory(QJsonObject& output)
 }
 
 // 每个进程只启动一个正式窗口，冷/热索引对照使用其他条件相同的新进程。
-QJsonObject run(const QString& directory, const QString& index, bool gpu, bool profile)
+QJsonObject run(const QString& directory, const QString& index, bool profile)
 {
     require(QDir().mkpath(index), "cannot create catalog index directory");
     qputenv("ENC_CATALOG_CACHE_DIRECTORY", QDir(index).absolutePath().toUtf8());
@@ -154,17 +151,13 @@ QJsonObject run(const QString& directory, const QString& index, bool gpu, bool p
     map->setFixedSize(800,600);
     window.show();
     QApplication::processEvents();
-    if (gpu) {
-        map->setGpuRenderingEnabled(true);
-        trace.wait([&] { return map->gpuRenderingEnabled(); });
-    }
     const auto start = trace.begin();
     window.openDirectory(directory);
     trace.wait([&] { return trace.detailAt >= 0; });
     require(list->topLevelItemCount() == 3 && ids(trace,*list) == QStringList{coastId},
             "expected Baltimore fixture directory with three charts");
     require(trace.coverageAt >= start, "missing first coverage frame");
-    QJsonObject result{{"backend", gpu ? "gpu" : "raster"}, {"renderer",map->gpuRenderer()},
+    QJsonObject result{{"backend", "native-opengl"}, {"renderer",map->gpuRenderer()},
                        {"width",map->width()}, {"height",map->height()}, {"dpi",map->logicalDpiX()},
                        {"dpr",map->devicePixelRatioF()}, {"coverage_ms",trace.coverageAt-start},
                        {"first_detail_ms",trace.detailAt-start}, {"first_cache",cacheStats(*stats)}};
@@ -194,7 +187,7 @@ QJsonObject run(const QString& directory, const QString& index, bool gpu, bool p
     const auto final = cacheStats(*stats);
     require(final.value("decodes").toInt() == warmDecodes && final.value("hits").toInt() > 0,
             "return route decoded already cached charts");
-    require(map->gpuRenderingEnabled() == gpu, "rendering backend changed during measurement");
+    require(map->gpuRenderingEnabled(), "rendering backend changed during measurement");
     result["final_cache"] = final;
     reportMemory(result);
     return result;
@@ -209,7 +202,7 @@ int main(int argc, char** argv)
     QApplication app(argc,argv);
     QCommandLineParser parser;
     parser.addHelpOption();
-    parser.addOption({"gpu","Measure hardware OpenGL"});
+    parser.addOption({"gpu","Measure the native OpenGL backend (the default)"});
     parser.addOption({"profile","Profile selection, preparation, drawing and GPU completion at each route stop"});
     parser.addOption({"index","Persist or reuse the catalog index","directory"});
     parser.addPositionalArgument("fixtures","Directory containing three Baltimore charts");
@@ -219,7 +212,7 @@ int main(int argc, char** argv)
         QTemporaryDir scratch;
         require(scratch.isValid(), "cannot allocate temporary index directory");
         const auto index = parser.isSet("index") ? parser.value("index") : scratch.path();
-        const auto report = run(parser.positionalArguments().front(),index,parser.isSet("gpu"),parser.isSet("profile"));
+        const auto report = run(parser.positionalArguments().front(),index,parser.isSet("profile"));
         std::cout << QJsonDocument(report).toJson(QJsonDocument::Compact).constData() << '\n';
         return 0;
     } catch (const std::exception& error) {

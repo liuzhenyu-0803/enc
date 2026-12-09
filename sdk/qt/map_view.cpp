@@ -9,10 +9,12 @@
 #include "coverage_portrayal.h"
 #include "boundary_marks.h"
 #include "gpu_map_canvas.h"
+#include "native_map_canvas.h"
 
 #include <QApplication>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QVariant>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -21,6 +23,7 @@
 
 namespace {
 using enc::qt::geo::period;
+constexpr double degree=0.01745329251994329577;
 
 // 根据中心纬度和逻辑像素密度换算水平比例尺，读写相机共用同一项地面距离。
 double scaleAtOnePixelPerDegree(double latitude, int dpi)
@@ -123,7 +126,7 @@ MapView::~MapView() = default;
 // 保留同一个 MapView 和帧数据，只在启用时创建可接收硬件绘图指令的子视口。
 void MapView::setGpuRenderingEnabled(bool enabled)
 {
-    if (enabled == (gpuCanvas_ != nullptr))
+    if (nativeCanvas_ || enabled == (gpuCanvas_ != nullptr))
         return;
     if (!enabled) {
         stopGpuRendering({});
@@ -134,6 +137,68 @@ void MapView::setGpuRenderingEnabled(bool enabled)
     gpuCanvas_->show();
 }
 
+// 启用独立的 GL 海图宿主，鼠标和窗口事件仍由 MapView 处理。
+void MapView::enableNativeRendering()
+{
+    if (nativeCanvas_) return;
+    if (gpuCanvas_) stopGpuRendering({});
+    nativeCanvas_=new NativeMapCanvas(*this);
+    nativeCanvas_->setGeometry(rect());
+    nativeCanvas_->show();
+}
+
+gl::ChartBaseView MapView::nativeView() const
+{
+    const double ratio=devicePixelRatioF();
+    const int w=qRound(width()*ratio),h=qRound(height()*ratio);
+    const double pixels=pixelsPerDegree_*period*ratio;
+    const double scale=nativeScale_>0 ? nativeScale_ : scaleAtOnePixelPerDegree(latitude(),logicalDpiX())/pixelsPerDegree_;
+    // 原版图面使用整数半宽高，奇数附件的地理中心在宿主中心左上半个物理像素。
+    return {.5+center_.x()/period+(w%2)*.5/pixels,
+            .5+center_.y()/period+(h%2)*.5/pixels,pixels,double(w),double(h),scale,
+            111319.49079327358*.9996*logicalDpiX()/(.0254*pixelsPerDegree_)};
+}
+
+void MapView::setNativeViewPixels(GeoPoint center,double pixels,double scale,double pixelsPerMm)
+{
+    if (!nativeCanvas_ || !std::isfinite(center.lon) || !std::isfinite(center.lat) ||
+        !(pixels>0 && scale>0) || !std::isfinite(pixels+scale+pixelsPerMm) || pixelsPerMm<0) return;
+    center_=geo::projectAnchor(center,center.lon,OverlayProjection::WebMercator);
+    pixelsPerDegree_=pixels/(period*devicePixelRatioF());
+    nativeScale_=scale;
+    autoFit_=false;
+    fitIndex_=-1;
+    if (pixelsPerMm>0) depthSettings_.displayPixelsPerMm=pixelsPerMm;
+    scheduleFrame();
+    emit viewportChanged();
+}
+
+// 当前渲染器报告的失败原因可随目录刷新显示。
+QString MapView::nativeRenderError() const
+{
+    return nativeCanvas_ ? nativeCanvas_->property("nativeError").toString() : QString();
+}
+
+void MapView::setNativeFrame(std::shared_ptr<gl::ChartQuiltLayer> layer,std::shared_ptr<const gl::ChartQuiltFrame> frame)
+{
+    if (nativeCanvas_) nativeCanvas_->setFrame(std::move(layer),std::move(frame));
+}
+
+// 先完成图形和文字的提交，再让宿主更新当前帧的选线、计时和属性。
+void MapView::nativeFramePainted(bool hasCoverage)
+{
+    if (hasCoverage && awaitingFirstFrame_) {
+        awaitingFirstFrame_=false;
+        emit coverageFramePainted();
+    }
+    emit chartFramePainted();
+}
+
+double MapView::latitude() const
+{
+    return nativeCanvas_ ? std::atan(std::sinh(-center_.y()*degree))/degree : -center_.y();
+}
+
 bool MapView::gpuRenderingEnabled() const
 {
     return !gpuRenderer().isEmpty();
@@ -141,6 +206,7 @@ bool MapView::gpuRenderingEnabled() const
 
 QString MapView::gpuRenderer() const
 {
+    if (nativeCanvas_) return nativeCanvas_->currentFrame() ? nativeCanvas_->renderer() : QString();
     return gpuCanvas_ ? gpuCanvas_->renderer() : QString();
 }
 
@@ -156,7 +222,9 @@ void MapView::stopGpuRendering(const QString& reason)
 
 void MapView::scheduleFrame()
 {
-    if (gpuCanvas_)
+    if (nativeCanvas_)
+        nativeCanvas_->update();
+    else if (gpuCanvas_)
         gpuCanvas_->update();
     else
         update();
@@ -164,6 +232,7 @@ void MapView::scheduleFrame()
 
 void MapView::setDayChart(int cellIndex, const enc::DayChart* chart)
 {
+    if (nativeCanvas_) return;
     dayChart_.reset();
     coveragePortrayal_.reset();
     dayIndex_ = -1;
@@ -182,7 +251,8 @@ void MapView::setDayChart(int cellIndex, const enc::DayChart* chart)
 
 void MapView::setCatalog(const enc::Catalog* catalog, bool keepManualView)
 {
-    setQuiltCatalog(catalog ? std::make_shared<ChartQuilt>(*catalog) : nullptr, keepManualView);
+    setQuiltCatalog(catalog ? std::make_shared<ChartQuilt>(*catalog,nativeCanvas_ ? OverlayProjection::WebMercator :
+                                                         OverlayProjection::Geographic) : nullptr, keepManualView);
 }
 
 void MapView::setQuiltCatalog(std::shared_ptr<const ChartQuilt> quilt, bool keepManualView)
@@ -202,6 +272,7 @@ void MapView::setQuiltCatalog(std::shared_ptr<const ChartQuilt> quilt, bool keep
 
 void MapView::setQuiltFrame(std::vector<QuiltLayer> layers, int referenceScale)
 {
+    if (nativeCanvas_) return;
     quiltReferenceScale_=referenceScale;
     dayChart_.reset();
     dayIndex_ = -1;
@@ -241,6 +312,7 @@ void MapView::rebuildScaleGuides()
 
 void MapView::clearQuiltFrame()
 {
+    if (nativeCanvas_) nativeCanvas_->clearFrame();
     quiltReferenceScale_=0;
     dayChart_.reset();
     coveragePortrayal_.reset();
@@ -280,6 +352,15 @@ void MapView::setDepthDisplaySettings(const DepthDisplaySettings& settings)
 std::vector<std::pair<int, std::optional<double>>> MapView::frameSafetyContours() const
 {
     std::vector<std::pair<int, std::optional<double>>> result;
+    if (nativeCanvas_) {
+        const auto* frame=nativeCanvas_->currentFrame();
+        if (!frame || !quilt_) return result;
+        const auto levels=frame->effectiveSafetyContours(depthSettings_.safetyContour,depthSettings_.deepContour);
+        for (std::size_t i=0;i<levels.size();++i)
+            for (auto index:quilt_->overviewOrder())
+                if (quilt_->cellId(index)==frame->visibleCells()[i]) {result.emplace_back(index,levels[i]);break;}
+        return result;
+    }
     if (quiltFrame_ && !frameScaleMatches())
         return result;
     if (dayChart_)
@@ -294,12 +375,12 @@ std::vector<std::pair<int, std::optional<double>>> MapView::frameSafetyContours(
 QuiltViewport MapView::viewport() const
 {
     // 等经纬度显示的水平地面长度随纬度缩短。逻辑 DPI 与 Qt 的鼠标和绘图坐标配对。
-    const double scale = scaleAtOnePixelPerDegree(-center_.y(), logicalDpiX()) / pixelsPerDegree_;
+    const double scale = nativeCanvas_ ? nativeView().scaleDenominator : scaleAtOnePixelPerDegree(latitude(), logicalDpiX()) / pixelsPerDegree_;
     const double ppmm =
         (depthSettings_.displayPixelsPerMm > 0 ? depthSettings_.displayPixelsPerMm : physicalDpiX() / 25.4) /
         devicePixelRatioF();
     return {mapTransform().inverted().mapRect(QRectF(rect())), scale, pixelsPerDegree_,
-            lookupEngine().boundaryMarkReach(ppmm)};
+            nativeCanvas_ ? 0 : lookupEngine().boundaryMarkReach(ppmm)};
 }
 
 // 与手动缩放相同，此后改变控件尺寸时保留中心及缩放等级。
@@ -308,7 +389,9 @@ void MapView::setView(const GeoPoint& center, double scaleDenominator)
     if (!std::isfinite(center.lon) || !std::isfinite(center.lat) || std::abs(center.lat) > 90 ||
         !std::isfinite(scaleDenominator) || scaleDenominator <= 0)
         return;
-    center_ = {std::remainder(center.lon, period), -center.lat};
+    nativeScale_=0;
+    center_=nativeCanvas_ ? geo::projectAnchor(center,0,OverlayProjection::WebMercator) :
+                            QPointF(std::remainder(center.lon,period),-center.lat);
     pixelsPerDegree_ = std::clamp(scaleAtOnePixelPerDegree(center.lat, logicalDpiX()) / scaleDenominator,
                                   width() / geo::maxViewportDegrees, geo::maxPixelsPerDegree);
     autoFit_ = false;
@@ -337,7 +420,8 @@ void MapView::focusCell(int index, bool keepManualView)
 void MapView::fitAll()
 {
     fitIndex_ = -1;
-    fitBounds(!quilt_ || quilt_->bounds().isEmpty() ? QRectF(-180, -90, 360, 180) : quilt_->bounds());
+    const auto y=nativeCanvas_ ? 180. : 90.;
+    fitBounds(!quilt_ || quilt_->bounds().isEmpty() ? QRectF(-180,-y,360,2*y) : quilt_->bounds());
 }
 
 void MapView::fitBounds(const QRectF& bounds)
@@ -345,6 +429,7 @@ void MapView::fitBounds(const QRectF& bounds)
     if (bounds.isEmpty())
         return;
     autoFit_ = true;
+    nativeScale_=0;
     center_ = bounds.center();
     pixelsPerDegree_ = std::min(geo::maxPixelsPerDegree, 0.9 * std::min(width() / bounds.width(),
                                                         height() / bounds.height()));
@@ -371,6 +456,20 @@ int MapView::pickCell(const QPointF& screen) const
     const QPointF world = mapTransform().inverted().map(screen);
     if (!quilt_)
         return -1;
+    if (nativeCanvas_) {
+        if (const auto* frame=nativeCanvas_->currentFrame()) {
+            // 奇数尺寸画布要沿用实际附件的半像素原点，接边点选与原生提交共用相机。
+            const auto view=nativeView();
+            const auto physical=screen*devicePixelRatioF();
+            const double x=view.centerX+(physical.x()-view.width*.5)/view.worldPixels;
+            const double y=view.centerY+(physical.y()-view.height*.5)/view.worldPixels;
+            const auto lat=std::atan(std::sinh((.5-y)*period*degree))/degree;
+            const auto cell=frame->cellAt({period*(x-.5),lat});
+            for (auto index:quilt_->overviewOrder())
+                if (quilt_->cellId(index)==cell) return index;
+            return -1;
+        }
+    }
     if (quiltFrame_) {
         if (!frameScaleMatches()) return -1;
         // 拼图中的无数据孔洞可以归属下方沿岸图；命中实际绘制的同一片掩膜。
@@ -406,6 +505,12 @@ std::vector<FeatureHit> MapView::featuresAt(const QPointF& screen) const
 {
     if (!quilt_ || !QRectF(rect()).contains(screen))
         return {};
+    if (nativeCanvas_) {
+        std::vector<FeatureHit> result;
+        for (auto& hit:nativeCanvas_->featuresAt(screen))
+            result.push_back({std::move(hit.feature),hit.soundingDepth,std::move(hit.cellId)});
+        return result;
+    }
     auto transform = mapTransform();
     const auto inverse = transform.inverted();
     const auto world = inverse.map(screen);
@@ -465,6 +570,12 @@ std::vector<FeatureHit> MapView::featuresAt(const QPointF& screen) const
 
 void MapView::paintEvent(QPaintEvent*)
 {
+    if (nativeCanvas_) {
+        // Qt 父控件只填界面底色，真实海图在子 GL 画布中独立提交。
+        QPainter background(this);
+        background.fillRect(rect(),palette().window());
+        return;
+    }
     if (gpuCanvas_)
         return;
     QPainter painter(this);
@@ -588,6 +699,7 @@ bool MapView::paintMap(QPainter& painter, ChartPass pass, bool drewCoverage)
 void MapView::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
+    if (nativeCanvas_) nativeCanvas_->setGeometry(rect());
     if (gpuCanvas_)
         gpuCanvas_->setGeometry(rect());
     if (autoFit_) {
@@ -621,9 +733,11 @@ void MapView::mouseMoveEvent(QMouseEvent* event)
         return;
     dragging_ = true;
     autoFit_ = false;
+    nativeScale_=0;
     center_ = pressCenter_ - delta / pixelsPerDegree_;
     center_.setX(std::remainder(center_.x(), period));
-    center_.setY(std::clamp(center_.y(), -90.0, 90.0));
+    const auto limit=nativeCanvas_ ? 180. : 90.;
+    center_.setY(std::clamp(center_.y(),-limit,limit));
     scheduleFrame();
     emit viewportChanged();
 }
@@ -654,11 +768,13 @@ void MapView::wheelEvent(QWheelEvent* event)
     const QPointF screen = event->position();
     const QPointF anchor = mapTransform().inverted().map(screen);
     autoFit_ = false;
+    nativeScale_=0;
     pixelsPerDegree_ = std::clamp(pixelsPerDegree_ * std::pow(1.35, steps),
                                   width() / geo::maxViewportDegrees, geo::maxPixelsPerDegree);
     center_ = anchor - (screen - QPointF(width() * 0.5, height() * 0.5)) / pixelsPerDegree_;
     center_.setX(std::remainder(center_.x(), period));
-    center_.setY(std::clamp(center_.y(), -90.0, 90.0));
+    const auto limit=nativeCanvas_ ? 180. : 90.;
+    center_.setY(std::clamp(center_.y(),-limit,limit));
     scheduleFrame();
     emit viewportChanged();
     event->accept();

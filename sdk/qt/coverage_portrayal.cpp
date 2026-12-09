@@ -178,10 +178,8 @@ void CoveragePortrayal::noData(QPainter& painter, const QRectF& screen, double d
 }
 
 // 上游画布用系统对话框粗体生成浮雕。黑白采样的对角差分决定阴影方向与透明度。
-void CoveragePortrayal::overzoom(QPainter& painter, QPoint origin, ColorScheme scheme)
+QImage CoveragePortrayal::overzoomImage(double screenDpi,ColorScheme scheme)
 {
-    const double dpr = painter.device()->devicePixelRatioF();
-    const double screenDpi = painter.device()->logicalDpiY() * dpr;
     const QString text = QCoreApplication::translate("ChartCanvas", "OverZoom");
     auto dialogFont = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
 #ifdef Q_OS_WIN
@@ -218,10 +216,18 @@ void CoveragePortrayal::overzoom(QPainter& painter, QPoint origin, ColorScheme s
             }
         cache = {face,text,screenDpi,scheme,std::move(tile)};
     }
+    return cache.image;
+}
+
+// 软件对照工具以逻辑坐标定位，使用与原生窗口相同的物理像素字形。
+void CoveragePortrayal::overzoom(QPainter& painter, QPoint origin, ColorScheme scheme)
+{
+    const double dpr=painter.device()->devicePixelRatioF();
+    const auto image=overzoomImage(painter.device()->logicalDpiY()*dpr,scheme);
     painter.save();
     painter.resetTransform();
     painter.setRenderHint(QPainter::SmoothPixmapTransform,false);
-    painter.drawImage(QRectF(origin.x()+4/dpr,origin.y(),cache.image.width()/dpr,cache.image.height()/dpr),cache.image);
+    painter.drawImage(QRectF(origin.x()+4/dpr,origin.y(),image.width()/dpr,image.height()/dpr),image);
     painter.restore();
 }
 

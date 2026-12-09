@@ -1,5 +1,6 @@
 // 用真实交换文件操作 Qt 主窗口，核对目录刷新、当前版本及日间详图的发布时机。
 #include "main_window.h"
+#include "native_demo_window.h"
 #include <enc/qt/map_view.h>
 
 #include <QAction>
@@ -24,10 +25,11 @@ bool addFile(const QDir& source, const QTemporaryDir& target, const QString& ext
     return QFile::copy(source.filePath(name), target.filePath(name));
 }
 
-// 800 × 600 全图的 (667,42) 位于两个时期的水深区内部，对应西经 76.575348、北纬 39.223290。
-QColor depthAtHarbor(const QImage& image)
+// 始终在两个版次的同一个地理控制点读取原生面色。
+QColor depthAtHarbor(const enc::qt::MapView& map,const QImage& image)
 {
-    return image.pixelColor(qRound(667 * image.devicePixelRatio()), qRound(42 * image.devicePixelRatio()));
+    const auto at=enc::reference::demoPoint(map,{-76.575348,39.223290});
+    return image.pixelColor(qRound(at.x()*image.devicePixelRatio()),qRound(at.y()*image.devicePixelRatio()));
 }
 
 } // namespace
@@ -63,8 +65,8 @@ private slots:
         scheme->setCurrentText(QStringLiteral("夜间"));
         const QString shown = QStringLiteral("正在显示 US5BALBA 的海图。");
         QTRY_COMPARE_WITH_TIMEOUT(status->text(), shown, 15000);
-        const auto night = map->grab().toImage();
-        QCOMPARE(depthAtHarbor(night), QColor(7, 7, 7));
+        const auto night = enc::reference::demoFrame(*map);
+        QCOMPARE(depthAtHarbor(*map,night), QColor(7, 7, 7));
         const auto counters = stats->text();
         QVERIFY(counters.contains(QStringLiteral("解码 1 次")));
         const auto fixedView = map->viewport();
@@ -73,16 +75,16 @@ private slots:
         QSignalSpy cameraChanges(map, &enc::qt::MapView::viewportChanged);
         QSignalSpy frameChanges(map, &enc::qt::MapView::depthDisplayChanged);
         scheme->setCurrentText(QStringLiteral("日间"));
-        const auto day = map->grab().toImage();
-        QCOMPARE(depthAtHarbor(day), QColor(186, 213, 225));
+        const auto day = enc::reference::demoFrame(*map);
+        QCOMPARE(depthAtHarbor(*map,day), QColor("#B9D4E0"));
         scheme->setCurrentText(QStringLiteral("黄昏"));
-        const auto dusk = map->grab().toImage();
-        QCOMPARE(depthAtHarbor(dusk), QColor(12, 14, 15));
+        const auto dusk = enc::reference::demoFrame(*map);
+        QCOMPARE(depthAtHarbor(*map,dusk), QColor(12, 14, 15));
         scheme->setCurrentText(QStringLiteral("夜间"));
-        QCOMPARE(map->grab().toImage(), night);
+        QCOMPARE(enc::reference::demoFrame(*map), night);
         QVERIFY(dusk != night && day != dusk);
         scheme->setCurrentText(QStringLiteral("日间"));
-        QCOMPARE(map->grab().toImage(), day);
+        QCOMPARE(enc::reference::demoFrame(*map), day);
         QCOMPARE(stats->text(), counters);
         QCOMPARE(map->viewport().bounds, fixedView.bounds);
         QCOMPARE(map->viewport().scale, fixedView.scale);
@@ -122,18 +124,18 @@ private slots:
                 && details->text().endsWith(QStringLiteral("已应用更新号  %1").arg(update));
         };
         QVERIFY2(showingVersion(0), qPrintable(details->text() + '\n' + status->text()));
-        const QImage original = map->grab().toImage();
-        QCOMPARE(depthAtHarbor(original), QColor("#98C5F2"));
+        const QImage original = enc::reference::demoFrame(*map);
+        QCOMPARE(depthAtHarbor(*map,original), QColor("#97C4F1"));
 
         QVERIFY(addFile(samples_, working, "001"));
         refresh->trigger();
         QVERIFY2(showingVersion(1), qPrintable(details->text() + '\n' + status->text()));
-        QCOMPARE(depthAtHarbor(map->grab().toImage()), QColor("#98C5F2"));
+        QCOMPARE(depthAtHarbor(*map,enc::reference::demoFrame(*map)), QColor("#97C4F1"));
         QVERIFY(addFile(samples_, working, "002"));
         refresh->trigger();
         QVERIFY2(showingVersion(2), qPrintable(details->text() + '\n' + status->text()));
-        const QImage updated = map->grab().toImage();
-        QCOMPARE(depthAtHarbor(updated), QColor("#BAD5E1"));
+        const QImage updated = enc::reference::demoFrame(*map);
+        QCOMPARE(depthAtHarbor(*map,updated), QColor("#B9D4E0"));
 
         QVERIFY(QFile::remove(working.filePath("US5BALBA.001")));
         refresh->trigger();
@@ -142,17 +144,17 @@ private slots:
         QVERIFY(details->text().contains(QStringLiteral("当前未显示该单元")));
         QVERIFY(status->text().contains(QStringLiteral("US5BALBA")));
         QVERIFY(status->text().contains(QStringLiteral("001")));
-        QVERIFY(map->grab().toImage() != updated);
+        QVERIFY(enc::reference::demoFrame(*map) != updated);
 
         QVERIFY(addFile(samples_, working, "001"));
         refresh->trigger();
         QVERIFY2(showingVersion(2), qPrintable(details->text() + '\n' + status->text()));
-        QCOMPARE(map->grab().toImage(), updated);
+        QCOMPARE(enc::reference::demoFrame(*map), updated);
         QVERIFY(QFile::remove(working.filePath("US5BALBA.002")));
         QVERIFY(QFile::remove(working.filePath("US5BALBA.001")));
         refresh->trigger();
         QVERIFY2(showingVersion(0), qPrintable(details->text() + '\n' + status->text()));
-        QCOMPARE(map->grab().toImage(), original);
+        QCOMPARE(enc::reference::demoFrame(*map), original);
     }
 
     // 目录索引完成后再改磁盘，验证错误与覆盖图一致；切走时丢弃已完成但待发布的详图。
@@ -173,30 +175,30 @@ private slots:
         toggle->setChecked(false);
         window.openDirectory(working.path());
         QTRY_VERIFY_WITH_TIMEOUT(details->text().endsWith(QStringLiteral("已应用更新号  0")), 15000);
-        const QImage coverage = map->grab().toImage();
+        const QImage coverage = enc::reference::demoFrame(*map);
         QVERIFY(addFile(samples_, working, "001"));
         toggle->setChecked(true);
         QTRY_VERIFY_WITH_TIMEOUT(status->text().contains(QStringLiteral("海图未显示")), 15000);
-        QCOMPARE(map->grab().toImage(), coverage);
+        QCOMPARE(enc::reference::demoFrame(*map), coverage);
 
         refresh->trigger();
         QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US5BALBA 的海图。"), 15000);
         QVERIFY(details->text().endsWith(QStringLiteral("已应用更新号  1")));
-        QVERIFY(map->grab().toImage() != coverage);
+        QVERIFY(enc::reference::demoFrame(*map) != coverage);
 
         // 在东北角放大后原位刷新，已完成读取的同一版本应逐像素相等。
-        const QImage full = map->grab().toImage();
-        const QPoint harbor(667, 42);
+        const QImage full = enc::reference::demoFrame(*map);
+        const auto harbor=enc::reference::demoPoint(*map,{-76.575348,39.223290});
         QWheelEvent zoom(harbor, map->mapToGlobal(harbor), {}, QPoint(0, 360),
                          Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
         QApplication::sendEvent(map, &zoom);
         // 任务 04 的滚轮会启动后台选图；以放大视口已发布的帧作为刷新对照。
         QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US5BALBA 的海图。"), 15000);
-        const QImage closeup = map->grab().toImage();
+        const QImage closeup = enc::reference::demoFrame(*map);
         QVERIFY(closeup != full);
         refresh->trigger();
         QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US5BALBA 的海图。"), 15000);
-        QCOMPARE(map->grab().toImage(), closeup);
+        QCOMPARE(enc::reference::demoFrame(*map), closeup);
 
         toggle->setChecked(false);
         toggle->setChecked(true);

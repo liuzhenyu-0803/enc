@@ -2,6 +2,7 @@
 #include "native_gl_canvas.h"
 #include "../sdk/qt/gl_chart_frame.h"
 #include "overlay_canvas.h"
+#include "quilt_scene_layer.h"
 #include <enc/qt/native_resources.h>
 #include <enc/qt/native_sounding_font.h>
 
@@ -60,10 +61,9 @@ std::array<int, 4> framebufferRect(const QRect& rect, double dpr, int physicalHe
 }
 
 // 鼠标事件由父画布统一处理；此控件只管理上下文生命周期和当前帧呈现。
-NativeGlCanvas::NativeGlCanvas(OverlayCanvas& host, std::shared_ptr<const enc::qt::NativeObjects> objects,
-                               std::shared_ptr<const enc::gl::ChartBase> base, QLabel* status, std::shared_ptr<enc::gl::ChartLayer> layer,
+NativeGlCanvas::NativeGlCanvas(OverlayCanvas& host, std::shared_ptr<const enc::gl::ChartBase> base, QLabel* status, std::shared_ptr<enc::gl::ChartLayer> layer,
                                std::shared_ptr<const enc::gl::HazardSymbols> symbols, std::string cellId)
-    : QOpenGLWidget(&host), host_(host), objects_(std::move(objects)), layer_(std::move(layer)),
+    : QOpenGLWidget(&host), host_(host), layer_(std::move(layer)),
       symbols_(std::move(symbols)), cellId_(std::move(cellId)), status_(status)
 {
     if (layer_) {
@@ -82,10 +82,10 @@ NativeGlCanvas::NativeGlCanvas(OverlayCanvas& host, std::shared_ptr<const enc::q
         requested.setRenderableType(QSurfaceFormat::OpenGL);
         requested.setVersion(3, 3);
     }
-    requested.setSamples(layer_ ? 0 : 4);
+    requested.setSamples(base_ ? 4 : 0);
     setFormat(requested);
-    if (layer_) setTextureFormat(GL_RGB10_A2);
-    updateStatus(true);
+    if (!base_) setTextureFormat(GL_RGB10_A2);
+    updateStatus();
 }
 
 void NativeGlCanvas::setSymbols(std::shared_ptr<const enc::gl::HazardSymbols> symbols)
@@ -100,15 +100,17 @@ NativeGlCanvas::~NativeGlCanvas()
     releaseContext();
 }
 
-std::optional<std::vector<enc::qt::FeatureHit>> NativeGlCanvas::featuresAt(QPointF point) const
+std::vector<enc::qt::FeatureHit> NativeGlCanvas::featuresAt(QPointF point) const
 {
-    if ((!base_ && !layer_) || !isVisible()) return std::nullopt;
     std::vector<enc::qt::FeatureHit> hits;
-    if (drawn_ && host_.layerVisible_) {
-        const auto physical = point * devicePixelRatioF();
+    if (!drawn_ || !host_.layerVisible_ || !isVisible() || !(lastDrawn_==host_.nativeView())) return hits;
+    const auto physical = point * devicePixelRatioF();
+    if (quilt_) {
+        for (auto& row : quilt_->featuresAt(physical.x(),physical.y()))
+            hits.push_back({std::move(row.feature),{},std::move(row.cellId)});
+    } else if (layer_ || base_) {
         auto rows = layer_ ? layer_->featuresAt(physical.x(),physical.y()) : base_->featuresAt(physical.x(),physical.y());
-        for (auto& info : rows)
-            hits.push_back({std::move(info),{},layer_ ? cellId_ : base_->cellId()});
+        for (auto& row : rows) hits.push_back({std::move(row),{},base_ ? base_->cellId() : cellId_});
     }
     return hits;
 }
@@ -125,12 +127,11 @@ void NativeGlCanvas::initializeGL()
                            &NativeGlCanvas::releaseContext, Qt::DirectConnection);
     std::string reason;
     const auto resolve = [ctx](const char* name) { return ctx->getProcAddress(name); };
-    uploaded_ = layer_ ? layer_->initialize(resolve,ctx->isOpenGLES(),reason) : base_ ? base_->initialize(resolve,ctx->isOpenGLES(),reason)
-                      : renderer_.initialize(resolve,ctx->isOpenGLES(),reason) &&
-                        renderer_.upload(objects_->vertices,reason,objects_->atlas);
+    uploaded_ = layer_ ? layer_->initialize(resolve,ctx->isOpenGLES(),reason) :
+                base_ ? base_->initialize(resolve,ctx->isOpenGLES(),reason) : true;
     if (!uploaded_)
         error_ = QString::fromStdString(reason);
-    updateStatus(true);
+    updateStatus();
 }
 
 // QOpenGLWidget 在无法创建上下文时不会进入 initializeGL，仍向窗口显示失败原因。
@@ -139,7 +140,7 @@ void NativeGlCanvas::resizeEvent(QResizeEvent* event)
     QOpenGLWidget::resizeEvent(event);
     if (!size().isEmpty() && (!isValid() || !defaultFramebufferObject())) {
         error_ = tr("无法创建 OpenGL 上下文或帧缓冲");
-        updateStatus(true);
+        updateStatus();
     }
 }
 
@@ -152,22 +153,16 @@ void NativeGlCanvas::releaseContext()
         graphics_.reset();
         if (layer_) layer_->release();
         else if (base_) base_->release();
-        else renderer_.release();
+        if (quilt_) quilt_->release();
         doneCurrent();
     } else {
         graphics_.reset();
         if (layer_) layer_->contextLost();
         else if (base_) base_->contextLost();
-        else renderer_.contextLost();
+        if (quilt_) quilt_->contextLost();
     }
+    quilt_.reset();
     uploaded_ = drawn_ = false;
-}
-
-// 参考画布独立用 QPainter 填充同一组宿主矩形。
-void NativeGlCanvas::paintReferenceBase(QPainter& painter, const enc::qt::OverlayFrame& view) const
-{
-    drawBase(host_.rect(), view, host_.basemap_.initialCenter(),
-             [&painter](const QRect& rect, QColor color) { painter.fillRect(rect, color); });
 }
 
 // 先以设备像素清底和画标位，再把绑定好的宿主 FBO 留给 SDK 绘制真实面与符号。
@@ -179,7 +174,18 @@ void NativeGlCanvas::paintGL()
     auto* gl = context()->functions();
     const QSize extent(qRound(width()*dpr),physicalHeight);
     const auto window=defaultFramebufferObject();
-    if (layer_ && uploaded_ && host_.layerVisible_) {
+    const auto physical = host_.nativeView();
+    if (host_.quilt_ && !quilt_ && host_.quilt_->layer() && host_.quilt_->symbols()) {
+        quilt_=host_.quilt_->layer();
+        symbols_=host_.quilt_->symbols();
+        quilt_->setTextRasterizer(enc::qt::nativeChartText);
+        quilt_->setSoundingFontProvider(enc::qt::nativeSoundingFont);
+        auto* ctx=context();
+        quilt_->initialize([ctx](const char* name){return ctx->getProcAddress(name);},ctx->isOpenGLES());
+    }
+    const auto quiltFrame=host_.quilt_ ? host_.quilt_->frame(physical) : nullptr;
+    const bool chartVisible = uploaded_ && host_.layerVisible_ && (layer_ || base_ || (quiltFrame && !quiltFrame->visibleCells().empty()));
+    if (!base_ && chartVisible) {
         // 固定版先缓存 RGBA8 图面，再将文字直接叠到宿主窗口的颜色附件。
         if (!graphics_ || graphics_->size()!=extent) {
             QOpenGLFramebufferObjectFormat format;
@@ -191,94 +197,74 @@ void NativeGlCanvas::paintGL()
             gl->glBindFramebuffer(GL_FRAMEBUFFER,window);
             drawn_=false;
             error_=tr("无法创建海图帧缓冲");
-            updateStatus(true);
+            updateStatus();
             return;
         }
     }
     gl->glViewport(0, 0, extent.width(), extent.height());
     gl->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    gl->glEnable(GL_SCISSOR_TEST);
-    drawBase(rect(), view, host_.basemap_.initialCenter(), [&](const QRect& rect, const QColor& color) {
-        const auto box = framebufferRect(rect, dpr, physicalHeight);
-        gl->glScissor(box[0], box[1], box[2], box[3]);
-        gl->glClearColor(float(color.redF()), float(color.greenF()), float(color.blueF()), 1.f);
-        gl->glClear(GL_COLOR_BUFFER_BIT);
-    });
+    if (host_.grid_) {
+        // 这个 paint device 只画宿主底图及其地理标记。海图图形随后的原生调用使用同一 FBO。
+        enc::qt::ChartFrameDevice device(extent,dpr,logicalDpiX(),logicalDpiY(),physicalDpiX(),physicalDpiY());
+        QPainter painter(&device);
+        host_.basemap_.paint(painter,rect(),view);
+    } else {
+        gl->glEnable(GL_SCISSOR_TEST);
+        drawBase(rect(),view,host_.basemap_.initialCenter(),[&](const QRect& rect,const QColor& color){
+            const auto box=framebufferRect(rect,dpr,physicalHeight);
+            gl->glScissor(box[0],box[1],box[2],box[3]);
+            gl->glClearColor(float(color.redF()),float(color.greenF()),float(color.blueF()),1.f);
+            gl->glClear(GL_COLOR_BUFFER_BIT);
+        });
+    }
     gl->glDisable(GL_SCISSOR_TEST);
-    if (!uploaded_ || !host_.layerVisible_)
-        return;
-    const auto& camera = view.worldToScreen;
-    if (base_ || layer_) {
-        const auto center = camera.inverted().map(QPointF(width()*.5,height()*.5));
-        const enc::gl::ChartBaseView physical{center.x(),center.y(),camera.m11()*dpr,
-            double(qRound(width()*dpr)),double(physicalHeight),view.scaleDenominator};
-        std::string error;
-        auto settings = host_.settings_;
-        const auto* monitor = screen();
-        if (monitor && monitor->physicalSize().width()>0) {
-            settings.displayWidthMm = monitor->physicalSize().width();
-            settings.displayPixelsPerMm = monitor->geometry().width()*monitor->devicePixelRatio()/settings.displayWidthMm;
-        }
-        const auto clip=framebufferRect(view.screenRect.toRect(),dpr,physicalHeight);
-        bool ready=false;
-        if (layer_) {
-            if (!label_ || labelDpi_!=logicalDpiX() || labelRatio_!=dpr) {
-                labelDpi_=logicalDpiX();
-                labelRatio_=dpr;
-                label_=enc::qt::nativeWreckLabel(labelDpi_,dpr,host_.scheme_);
-            }
-            ready=layer_->drawGraphics(physical,clip,settings,host_.scheme_,labelDpi_*dpr,symbols_,label_,error);
-            enc::qt::presentChartGraphics(*context()->extraFunctions(),*graphics_,window);
-            if (ready) layer_->drawText(clip);
-        } else {
-            ready=base_->draw(physical,clip,settings,host_.scheme_,error);
-        }
-        const auto detail = QString::fromStdString(error);
-        if (drawn_ != ready || error_ != detail) {
-            drawn_ = ready;
-            error_ = detail;
-            updateStatus(true);
-        }
+    if (!chartVisible) {
+        drawn_=false;
         return;
     }
-    const auto origin = camera.map(nearestCopy(objects_->origin, view));
-    const double xToClip = 2. / width(), yToClip = -2. / height();
-    enc::gl::Frame frame;
-    frame.localToClip = {float(camera.m11() * xToClip), 0, 0, 0, 0, float(camera.m22() * yToClip), 0, 0,
-                         0, 0, 1, 0, float(origin.x() * xToClip - 1), float(origin.y() * yToClip + 1), 0, 1};
-    const double dpiScale = logicalDpiX() / 96.;
-    frame.symbolToClip = {float(xToClip * dpiScale), float(yToClip * dpiScale)};
-    frame.scissor = framebufferRect(view.screenRect.toRect(), dpr, physicalHeight);
-    if (objects_->areaPeriod.allows(objects_->display.visibility))
-        renderer_.draw(frame,objects_->areaVertexCount);
-    const auto scale=objects_->wreckScale(view.scaleDenominator);
-    if (scale>0 && objects_->areaVertexCount<objects_->vertices.size()) {
-        auto marks=frame;
-        for (auto& unit:marks.symbolToClip) unit*=float(scale);
-        if (scale==1 || !objects_->labelCount)
-            renderer_.drawRange(marks,objects_->areaVertexCount,objects_->vertices.size()-objects_->areaVertexCount);
-        else {
-            renderer_.drawRange(marks,objects_->areaVertexCount,objects_->labelFirst-objects_->areaVertexCount);
-            renderer_.drawRange(frame,objects_->labelFirst,objects_->labelCount);
-            const auto rest=objects_->labelFirst+objects_->labelCount;
-            renderer_.drawRange(marks,rest,objects_->vertices.size()-rest);
+    gl->glBindFramebuffer(GL_FRAMEBUFFER,base_ ? window : graphics_->handle());
+    std::string error;
+    auto settings = host_.settings_;
+    const auto* monitor = screen();
+    if (monitor && monitor->physicalSize().width()>0) {
+        settings.displayWidthMm = monitor->physicalSize().width();
+        settings.displayPixelsPerMm = monitor->geometry().width()*monitor->devicePixelRatio()/settings.displayWidthMm;
+    }
+    const auto clip=framebufferRect(view.screenRect.toRect(),dpr,physicalHeight);
+    bool ready=false;
+    if (!base_) {
+        if (!label_ || labelDpi_!=logicalDpiX() || labelRatio_!=dpr) {
+            labelDpi_=logicalDpiX();
+            labelRatio_=dpr;
+            label_=enc::qt::nativeWreckLabel(labelDpi_,dpr,host_.scheme_);
         }
+        ready=quilt_ ? quilt_->drawGraphics(quiltFrame,clip,settings,host_.scheme_,labelDpi_*dpr,symbols_,label_,error)
+                     : layer_->drawGraphics(physical,clip,settings,host_.scheme_,labelDpi_*dpr,symbols_,label_,error);
+        enc::qt::presentChartGraphics(*context()->extraFunctions(),*graphics_,window);
+        if (ready) {
+            if (quilt_) quilt_->drawText(clip);
+            else layer_->drawText(clip);
+        }
+    } else {
+        ready=base_->draw(physical,clip,settings,host_.scheme_,error);
     }
-    if (!drawn_) {
-        drawn_ = true;
-        updateStatus(true);
+    const auto detail = QString::fromStdString(error);
+    if (drawn_ != ready || error_ != detail) {
+        drawn_ = ready;
+        error_ = detail;
+        updateStatus();
     }
+    lastDrawn_=physical;
 }
 
-// 显示实际 GL 设备和失败信息，清晰区分与 Qt 参考路径的切换。
-void NativeGlCanvas::updateStatus(bool native)
+// 显示当前 OpenGL 驱动和上下文错误；拼图另外显示后台选图进度。
+void NativeGlCanvas::updateStatus()
 {
     status_->setProperty("renderer", driver_);
-    status_->setProperty("ready", native ? drawn_ && error_.isEmpty() : true);
+    status_->setProperty("ready", drawn_ && error_.isEmpty());
     status_->setProperty("error", error_);
-    if (!native)
-        status_->setText(tr("QPainter 栅格对照"));
-    else if (!error_.isEmpty())
+    if (host_.quilt_ && error_.isEmpty()) return;
+    if (!error_.isEmpty())
         status_->setText(tr("原生 OpenGL 绘制失败：%1").arg(error_));
     else if (!drawn_)
         status_->setText(tr("正在准备原生 OpenGL…"));

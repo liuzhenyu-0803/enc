@@ -11,6 +11,7 @@
 #include <QPainter>
 #include <QWheelEvent>
 #include <QtTest>
+#include <QOpenGLWidget>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -111,9 +112,8 @@ bool strokesMatch(const QImage& source, const QImage& reference, const QRect& pa
 // 从真实控件取得逻辑像素快照。
 QImage snapshot(QWidget* canvas)
 {
-    QImage image(canvas->size(), QImage::Format_RGB32);
-    canvas->render(&image);
-    return image;
+    const auto image=canvas->findChild<QOpenGLWidget*>("nativeGlCanvas")->grabFramebuffer();
+    return image.scaled(canvas->size(),Qt::IgnoreAspectRatio,Qt::FastTransformation).convertToFormat(QImage::Format_RGB32);
 }
 
 // 排除图框边沿的同色刻度，以十字的包围盒中心恢复宿主所画的标位。
@@ -228,6 +228,8 @@ private slots:
         window.openDirectory(QStringLiteral(ENC_UPDATE_FIXTURE_DIR), "mercator-wreck352");
         QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QWidget*>("overlayCanvas"), 20000);
         auto* canvas = window.findChild<QWidget*>("overlayCanvas");
+        auto* status = window.findChild<QLabel*>("nativeFrameStatus");
+        QTRY_VERIFY_WITH_TIMEOUT(status && status->property("ready").toBool(),15000);
         auto* visible = window.findChild<QCheckBox*>("overlayVisible");
         auto* hit = window.findChild<QLabel*>("overlayHit");
         QVERIFY(visible && hit && visible->isChecked());
@@ -263,6 +265,7 @@ private slots:
 
         // 每次检查均从记录的地理位置或鼠标操作推导位置，不能读取 SDK 拾取索引。
         const auto checkPicks = [&] {
+            QVERIFY(!snapshot(canvas).isNull());
             for (size_t i = 0; i < controls.size(); ++i) {
                 QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, positions[i].toPoint());
                 const auto record = QStringLiteral("%1 #%2").arg(controls[i].objectClass).arg(controls[i].recordId);

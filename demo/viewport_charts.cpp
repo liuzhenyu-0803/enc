@@ -1,132 +1,122 @@
-// 在后台规划和读取，在 GUI 线程仅发布仍对应当前目录、比例尺和视口的结果。
+// 在串行后台准备原生拼图。GUI 线程只发布仍与当前目录和相机匹配的帧。
 #include "main_window.h"
 #include "../sdk/qt/portrayal_profile.h"
+#include <enc/gl/chart_quilt_layer.h>
 #include <enc/qt/map_view.h>
-#include <enc/qt/viewport_charts.h>
-
 #include <QAction>
 #include <QFutureWatcher>
 #include <QLabel>
 #include <QTimer>
 #include <QtConcurrentRun>
 
-using namespace enc::qt;
+namespace {
+struct Prepared {
+    std::shared_ptr<const enc::gl::ChartQuiltFrame> frame;
+    enc::gl::QuiltCacheStats stats;
+    QString error;
+};
+}
 
-// 清空当前帧，并取消仍在排队的视口或邻近单元预读。
+// 清空当前帧和原生拾取，取消排队的解码与预读。
 void MainWindow::clearDayChart()
 {
     clearFeaturePick();
-    if (dayCancellation_)
-        dayCancellation_->store(true);
+    if (dayCancellation_) dayCancellation_->store(true);
     dayCancellation_.reset();
+    preparedStatus_.clear();
     dayStatus_->clear();
     viewportStats_->clear();
     map_->clearQuiltFrame();
 }
 
-// 每个窗口最多维持一个活动的出图工作；连续拖动只留最后一个待处理视口。
+// 每个窗口最多有一个正在进行的视口请求。连续移动只保留最后一次相机。
 void MainWindow::requestViewport()
 {
-    if (!catalog_ || catalog_->cells.empty())
-        return;
+    if (!catalog_ || !nativeQuilt_) return;
     if (!dayAction_->isChecked()) {
         clearDayChart();
         return;
     }
-    if (dayCancellation_)
-        dayCancellation_->store(true);
-    dayCancellation_ = std::make_shared<std::atomic_bool>(false);
+    if (dayCancellation_) dayCancellation_->store(true);
+    dayCancellation_=std::make_shared<std::atomic_bool>(false);
+    preparedStatus_.clear();
     dayStatus_->setText(tr("正在按视口选择海图…"));
-    if (!drawing_)
-        startViewport();
+    if (!drawing_) startViewport();
 }
 
-// 读取与错误回补都在 SDK 完成；新相机优先于尚未开始的预读。
 void MainWindow::startViewport()
 {
-    const auto token = dayCancellation_;
-    const auto catalog = catalog_;
-    const auto quilt = quilt_;
-    const auto view = map_->viewport();
-    const auto cache = chartCache_;
-    const auto timing = profile::frame ? std::make_shared<profile::Read>() : nullptr;
-    drawing_ = true;
-    auto* watcher = new QFutureWatcher<std::shared_ptr<ViewportCharts>>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, token, view, catalog, quilt, cache, timing] {
+    const auto token=dayCancellation_;
+    const auto layer=nativeQuilt_;
+    const auto camera=map_->nativeView();
+    const auto timing=enc::qt::profile::frame ? std::make_shared<enc::qt::profile::Read>() : nullptr;
+    if (!layer || !token || camera.width<1 || camera.height<1) return;
+    drawing_=true;
+    auto* watcher=new QFutureWatcher<Prepared>(this);
+    connect(watcher,&QFutureWatcherBase::finished,this,[this,watcher,token,layer,camera,timing] {
         watcher->deleteLater();
-        drawing_ = false;
-        if (token != dayCancellation_) {
-            if (dayCancellation_)
-                startViewport();
+        drawing_=false;
+        if (token!=dayCancellation_) {
+            if (dayCancellation_) startViewport();
             return;
         }
-        auto frame = watcher->result();
-        QStringList ids, errors;
-        for (const auto& layer : frame->layers)
-            ids.append(QString::fromStdString(catalog->cells.at(layer.patch.index).id));
-        for (const auto& error : frame->errors)
-            errors.append(QString::fromStdString(error));
-        // 有效单元继续显示；只有错误且无法补图时可在覆盖概览中查看位置。
-        const auto publishStart = timing ? profile::Clock::now() : profile::Time{};
-        if (ids.isEmpty() && !errors.isEmpty())
+        const auto accepted=timing ? enc::qt::profile::Clock::now() : enc::qt::profile::Time{};
+        const auto ready=watcher->result();
+        if (!ready.frame) {
             map_->clearQuiltFrame();
-        else
-            map_->setQuiltFrame(std::move(frame->layers),frame->referenceScale);
-        if (timing && profile::frame) {
-            profile::frame->read = *timing;
-            profile::frame->publishMs = profile::milliseconds(publishStart);
-        }
-        QString description = ids.isEmpty() ? tr("当前视口没有可显示的海图。")
-            : tr("正在显示 %1 的海图。").arg(ids.join(QStringLiteral("、")));
-        if (!ids.isEmpty() && !frame->hasDayFeatures)
-            description = tr("%1 未包含可绘制的海图要素。").arg(ids.join(QStringLiteral("、")));
-        if (!errors.isEmpty())
-            description += "\n" + errors.join("\n") + tr("\n可按 F5 刷新目录重试。");
-        dayStatus_->setText(description);
-        showCacheStats(view.scale, frame->stats);
-        if (frame->prefetch.empty())
+            dayStatus_->setText(ready.error);
             return;
-        // 等视口稳定后才预读，当前可见帧已经发布；下一次输入立即取消此批请求。
-        QTimer::singleShot(160, this, [this, token, view, catalog, quilt, cache,
-                                      nearby = std::move(frame->prefetch)] {
-            if (token != dayCancellation_)
-                return;
-            auto* worker = new QFutureWatcher<ChartCacheStats>(this);
-            connect(worker, &QFutureWatcherBase::finished, this, [this, worker, token, view] {
-                worker->deleteLater();
-                if (token == dayCancellation_)
-                    showCacheStats(view.scale, worker->result());
+        }
+        QStringList ids,errors;
+        for (const auto& cell:ready.frame->visibleCells()) ids.append(QString::fromStdString(cell));
+        for (const auto& message:ready.frame->errors())
+            errors.append(tr("海图未显示：%1").arg(QString::fromStdString(message)));
+        auto description=ids.isEmpty() ? tr("当前视口没有可显示的海图。")
+                                      : tr("正在显示 %1 的海图。").arg(ids.join(QStringLiteral("、")));
+        if (!errors.isEmpty()) description+="\n"+errors.join("\n")+tr("\n可按 F5 刷新目录重试。");
+        // 非空帧要等原生提交完成才显示「正在显示」。解码成功无法证明 GL 已绘制。
+        if (ids.isEmpty()) dayStatus_->setText(description);
+        else preparedStatus_=description;
+        map_->setNativeFrame(layer,ready.frame);
+        const auto contextError=map_->nativeRenderError();
+        if (!contextError.isEmpty()) dayStatus_->setText(tr("原生 OpenGL 无法绘制海图：%1").arg(contextError));
+        showCacheStats(camera.scaleDenominator,ready.stats);
+        if (timing && enc::qt::profile::frame) {
+            enc::qt::profile::frame->read=*timing;
+            enc::qt::profile::frame->publishMs=enc::qt::profile::milliseconds(accepted);
+        }
+        QTimer::singleShot(160,this,[this,token,layer,camera,frame=ready.frame] {
+            if (token!=dayCancellation_) return;
+            auto* prefetch=new QFutureWatcher<enc::gl::QuiltCacheStats>(this);
+            connect(prefetch,&QFutureWatcherBase::finished,this,[this,token,camera,prefetch] {
+                prefetch->deleteLater();
+                if (token==dayCancellation_) showCacheStats(camera.scaleDenominator,prefetch->result());
             });
-            worker->setFuture(QtConcurrent::run(&workers_, [token, catalog, quilt, cache, nearby] {
-                const auto cancelled = [token] { return token->load(); };
-                for (const int index : nearby) {
-                    if (cancelled())
-                        break;
-                    cache->prefetch(catalog->cells.at(index), quilt->referenceLongitude(index), cancelled);
-                }
-                return cache->stats();
+            prefetch->setFuture(QtConcurrent::run(&workers_,[token,layer,frame] {
+                layer->prefetch(*frame,[token]{return token->load();});
+                return layer->cacheStats();
             }));
         });
     });
-    watcher->setFuture(QtConcurrent::run(&workers_, [token, catalog, quilt, view, cache, timing] {
-        profile::ReadingScope scope(timing.get());
-        if (timing) timing->started = profile::Clock::now();
-        auto result = std::make_shared<ViewportCharts>(readViewportCharts(*catalog, *quilt, view, *cache,
-                                                                    [token] { return token->load(); }));
-        if (timing) timing->ended = profile::Clock::now();
+    watcher->setFuture(QtConcurrent::run(&workers_,[token,layer,camera,timing] {
+        Prepared result;
+        if (timing) timing->started=enc::qt::profile::Clock::now();
+        try {
+            result.frame=layer->prepare(camera,[token]{return token->load();});
+            result.stats=layer->cacheStats();
+        } catch (const std::exception& error) {
+            result.error=QString::fromUtf8(error.what());
+        }
+        if (timing) timing->ended=enc::qt::profile::Clock::now();
         return result;
     }));
 }
 
-// 分别展示已解析单元的缓存预算和复用计数，便于原位核对往返平移。
-void MainWindow::showCacheStats(double scale, const ChartCacheStats& stats)
+// 展示原生层自身的缓存规模和计数，避免统计已退出日常路径的 Qt 解码缓存。
+void MainWindow::showCacheStats(double scale,const enc::gl::QuiltCacheStats& stats)
 {
-    constexpr double mib = 1024.0 * 1024.0;
-    QString summary = tr("视口比例尺约 1:%1\n解码 %2 次（含预读 %3）　命中 %4 次\n"
-                         "缓存 %5 幅　%6 / %7 MiB")
+    constexpr double mib=1024.0*1024.0;
+    viewportStats_->setText(tr("视口比例尺约 1:%1\n解码 %2 次（含预读 %3）　命中 %4 次\n缓存 %5 幅　%6 / %7 MiB")
         .arg(qRound64(scale)).arg(stats.decodes).arg(stats.prefetchDecodes).arg(stats.hits)
-        .arg(stats.entries).arg(stats.bytes / mib, 0, 'f', 1).arg(stats.budgetBytes / mib, 0, 'f', 0);
-    if (stats.frameBytes)
-        summary += tr("\n活动画面另持有 %1 MiB").arg(stats.frameBytes / mib, 0, 'f', 1);
-    viewportStats_->setText(summary);
+        .arg(stats.entries).arg(stats.bytes/mib,0,'f',1).arg(stats.budgetBytes/mib,0,'f',1));
 }

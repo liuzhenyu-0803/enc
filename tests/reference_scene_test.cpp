@@ -1,5 +1,6 @@
 // 通过 Qt Demo 的目录与菜单入口重放固定港图，在中心像素核对相机、源对象和水深设置。
 #include "main_window.h"
+#include "native_demo_window.h"
 #include <enc/qt/map_view.h>
 
 #include <QAction>
@@ -30,11 +31,13 @@ bool hasRecord(const std::vector<FeatureHit>& hits, const char* kind, int record
 }
 
 // 将预期源经纬度与实际控件中心对照，同时核对真实显示比例尺。
-bool centered(const MapView& map, double lon, double lat)
+bool centered(const MapView& map,double lon,double lat,double scale=12000)
 {
-    const auto view = map.viewport();
-    return std::abs(view.bounds.center().x() - lon) < 1e-8 &&
-           std::abs(view.bounds.center().y() + lat) < 1e-8 && std::abs(view.scale - 12000) < 1e-6;
+    constexpr double pi=3.14159265358979323846;
+    const auto view=map.nativeView();
+    const auto y=.5-std::asinh(std::tan(lat*pi/180.))/(2*pi);
+    return std::abs(view.centerX-(.5+lon/360.))<1e-10 &&
+           std::abs(view.centerY-y)<1e-10 && std::abs(view.scaleDenominator-scale)<1.;
 }
 }
 
@@ -66,27 +69,35 @@ private slots:
         QCOMPARE(map->depthDisplaySettings().safetyDepth, 10.);
         QVERIFY(!map->depthDisplaySettings().showSoundings);
         const QPoint center(400, 300);
-        const auto hits = map->featuresAt(center);
-        QVERIFY(hasRecord(hits, "LIGHTS", 23) && hasRecord(hits, "BOYLAT", 14));
-        const auto first = map->grab().toImage();
+        QVERIFY(enc::reference::demoHitNear(*map,center,"LIGHTS",23));
+        QVERIFY(enc::reference::demoHitNear(*map,center,"BOYLAT",14));
+        // 场景往返复验预设的浮标和灯光。整幅原版像素另由固定相机测试检查。
+        const auto buoyFrame=[&] {
+            const auto frame=enc::reference::demoFrame(*map);
+            const auto dpr=frame.devicePixelRatio();
+            return frame.copy(qRound((center.x()-64)*dpr),qRound((center.y()-64)*dpr),
+                              qRound(128*dpr),qRound(128*dpr));
+        };
+        const auto first=buoyFrame();
+        QVERIFY(!first.isNull());
         contour->trigger();
         QTRY_COMPARE_WITH_TIMEOUT(status->text(), published, 15000);
         QVERIFY(centered(*map, -76.5757471, 39.2224300));
         QVERIFY(map->depthDisplaySettings().showSoundings);
-        QVERIFY(hasRecord(map->featuresAt(center), "DEPCNT", 572));
+        QVERIFY(enc::reference::demoHitNear(*map,center,"DEPCNT",572,4));
         QVERIFY(actual->count() == 1 && actual->item(0)->text().contains("15.2 米"));
         color->setCurrentText(QStringLiteral("夜间"));
         depth->setValue(2);
         layer->setChecked(false);
         buoy->trigger();
         QTRY_COMPARE_WITH_TIMEOUT(status->text(), published, 15000);
-        QCOMPARE(map->grab().toImage(), first);
         QCOMPARE(map->colorScheme(), enc::ColorScheme::Day);
+        QCOMPARE(buoyFrame(),first);
         QCOMPARE(depth->value(), 10.);
         map->fitAll();
         buoy->trigger();
         QTRY_COMPARE_WITH_TIMEOUT(status->text(), published, 15000);
-        QCOMPARE(map->grab().toImage(), first);
+        QCOMPARE(buoyFrame(),first);
     }
 
     // 港图中心必须能选中原始沉船及其下方水域。
@@ -111,33 +122,19 @@ private slots:
         qInfo().noquote() << message;
         QVERIFY2(hasRecord(hits, "WRECKS", 352), qPrintable(message));
 
-        // 通过真实菜单切换后端；有硬件时往返，无可用上下文时应自动回到原图。
-        auto* backend = window.findChild<QAction*>("gpuRenderingAction");
-        QVERIFY(backend && !backend->isChecked());
-        const auto raster = map->grab().toImage();
-        QSignalSpy changed(map, &MapView::gpuRenderingChanged);
-        backend->trigger();
-        QTRY_VERIFY_WITH_TIMEOUT(!changed.isEmpty(), 5000);
-        QCOMPARE(backend->isChecked(), map->gpuRenderingEnabled());
-        if (map->gpuRenderingEnabled()) {
-            QVERIFY(!map->gpuRenderer().isEmpty());
-            auto* canvas = map->findChild<QOpenGLWidget*>("gpuMapCanvas");
-            auto* scheme = window.findChild<QComboBox*>("chartColorScheme");
-            QVERIFY(canvas && scheme && scheme->count() == 3);
-            const auto day = canvas->grabFramebuffer();
-            QVERIFY(!day.isNull());
-            scheme->setCurrentIndex(2);
-            const auto night = canvas->grabFramebuffer();
-            QVERIFY(!night.isNull() && day != night);
-            scheme->setCurrentIndex(0);
-            QCOMPARE(canvas->grabFramebuffer(), day);
-            QVERIFY(centered(*map, -76.5779364, 39.2159234));
-            QVERIFY(hasRecord(map->featuresAt(QPointF(400, 300)), "WRECKS", 352));
-            backend->trigger();
-        }
-        QTRY_VERIFY_WITH_TIMEOUT(!map->gpuRenderingEnabled() && !backend->isChecked(), 5000);
-        QVERIFY(centered(*map, -76.5779364, 39.2159234));
-        QCOMPARE(map->grab().toImage(), raster);
+        // 配色切换直接重绘同一原生图层，源记录与相机保持对应。
+        QVERIFY(map->gpuRenderingEnabled() && !map->gpuRenderer().isEmpty());
+        auto* scheme=window.findChild<QComboBox*>("chartColorScheme");
+        QVERIFY(scheme && scheme->count()==3);
+        const auto day=enc::reference::demoFrame(*map);
+        QVERIFY(!day.isNull());
+        scheme->setCurrentIndex(2);
+        const auto night=enc::reference::demoFrame(*map);
+        QVERIFY(!night.isNull() && night!=day);
+        scheme->setCurrentIndex(0);
+        QCOMPARE(enc::reference::demoFrame(*map),day);
+        QVERIFY(centered(*map,-76.5779364,39.2159234));
+        QVERIFY(hasRecord(map->featuresAt(QPointF(400,300)),"WRECKS",352));
     }
 
     // 从普通窗口依次发布三个官方测试单元，检查每次命令行预设定位到新图的真实视口。
@@ -165,10 +162,7 @@ private slots:
             QVERIFY2(root.exists(QString::fromLatin1(page.cell) + ".000"), qPrintable(root.path()));
             window.openDirectory(root.path(), QString::fromLatin1(page.id));
             QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 %1 的海图。").arg(page.cell), 15000);
-            const auto view = map->viewport();
-            QVERIFY(std::abs(view.bounds.center().x() - page.lon) < 1e-7 &&
-                    std::abs(view.bounds.center().y() + page.lat) < 1e-7 &&
-                    std::abs(view.scale - page.scale) < 1.);
+            QVERIFY(centered(*map,page.lon,page.lat,page.scale));
             const auto hits = map->featuresAt(QPointF(400, 300));
             QVERIFY(!hits.empty());
             for (const auto& hit : hits)
@@ -184,14 +178,8 @@ private slots:
             QVERIFY(action);
             action->trigger();
             // 改变比例尺后，必须等后台发布新视口的拼图帧。
-            const auto picked = [&] {
-                const auto hits = map->featuresAt(QPointF(400, 300));
-                return std::any_of(hits.begin(), hits.end(), [record](const FeatureHit& hit) {
-                    return hit.cellId == "AA5DBASE" && hit.feature.objectClass == "WRECKS" &&
-                           hit.feature.recordId == record;
-                });
-            };
-            QTRY_VERIFY_WITH_TIMEOUT(picked(), 15000);
+            qInfo() << "checking S-64 wreck" << record;
+            QTRY_VERIFY_WITH_TIMEOUT(enc::reference::demoHitNear(*map,{400,300},"WRECKS",record),15000);
         }
     }
 

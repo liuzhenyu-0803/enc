@@ -8,6 +8,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QtTest>
+#include <QOpenGLWidget>
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -75,9 +76,8 @@ void verifySource(const QuiltOverlay& overlay, const OverlayFrame& frame, const 
 // 窗口截图使用逻辑像素，保持与鼠标事件相同的坐标。
 QImage snapshot(QWidget& canvas)
 {
-    QImage image(canvas.size(), QImage::Format_RGB32);
-    canvas.render(&image);
-    return image;
+    const auto image=canvas.findChild<QOpenGLWidget*>("nativeGlCanvas")->grabFramebuffer();
+    return image.scaled(canvas.size(),Qt::IgnoreAspectRatio,Qt::FastTransformation).convertToFormat(QImage::Format_RGB32);
 }
 } // namespace
 
@@ -93,13 +93,13 @@ private slots:
         QVERIFY(catalog->errors.empty());
         // 加入只有摘要、没有源文件的远图；如果错误地解码它们，统计或错误列表会改变。
         for (int i = 0; i < 32; ++i) {
-            enc::Cell far;
-            far.id = "FAR" + std::to_string(i);
-            far.scale = 12000;
-            far.usage = 5;
+            enc::Cell distant;
+            distant.id = "FAR" + std::to_string(i);
+            distant.scale = 12000;
+            distant.usage = 5;
             const double lon = 5. + i;
-            far.coverage = {{{{lon,30},{lon+.5,30},{lon+.5,30.5},{lon,30.5},{lon,30}}, {}}};
-            catalog->cells.push_back(std::move(far));
+            distant.coverage = {{{{lon,30},{lon+.5,30},{lon+.5,30.5},{lon,30.5},{lon,30}}, {}}};
+            catalog->cells.push_back(std::move(distant));
         }
         QuiltOverlay overlay(catalog);
         const auto overview = camera(seam, 120000);

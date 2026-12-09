@@ -1,5 +1,6 @@
 // 在真实巴尔的摩港单元上，通过 Qt 窗口设置检查安全线、测深强调和缓存复用。
 #include "main_window.h"
+#include "native_demo_window.h"
 #include <enc/qt/map_view.h>
 
 #include <QAction>
@@ -20,17 +21,15 @@ const QPointF contour15(-76.5757471, 39.2224300);
 // 把源数据坐标投影到地图控件的逻辑像素。
 QPoint chartPoint(const enc::qt::MapView& map, QPointF position)
 {
-    const auto view = map.viewport();
-    return QPoint(qRound(map.width() / 2.0 + std::remainder(position.x() - view.bounds.center().x(), 360.0) * view.pixelsPerDegree),
-                  qRound(map.height() / 2.0 + (-position.y() - view.bounds.center().y()) * view.pixelsPerDegree));
+    return enc::reference::demoPoint(map,{position.x(),position.y()});
 }
 
-// 按逻辑像素截取测深点附近；显式绘入固定尺寸图像，避免平台截图缩放差异。
+// 在原生画布真实颜色附件中按物理像素截取标深和安全线。
 QImage referencePixels(enc::qt::MapView& map, QPointF position)
 {
-    QImage image(map.size(), QImage::Format_RGB32);
-    map.render(&image);
-    return image.copy(QRect(chartPoint(map, position) - QPoint(18, 15), QSize(37, 31)));
+    const auto image = enc::reference::demoFrame(map);
+    const auto physical = (QPointF(chartPoint(map,position))*image.devicePixelRatio()).toPoint();
+    return image.copy(QRect(physical - QPoint(18, 15), QSize(37, 31)));
 }
 
 // 在等深线顶点周围检查安全线的实色内芯，保留边缘抗锯齿的自由度。

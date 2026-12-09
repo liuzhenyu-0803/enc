@@ -17,6 +17,7 @@ namespace enc {
 struct Catalog;
 struct DayChart;
 struct GeoPoint;
+namespace gl { struct ChartBaseView; class ChartQuiltLayer; class ChartQuiltFrame; }
 }
 
 namespace enc::qt {
@@ -24,6 +25,7 @@ namespace enc::qt {
 class DayPortrayal;
 class CoveragePortrayal;
 class GpuMapCanvas;
+class NativeMapCanvas;
 
 // 显示 S-57 单元覆盖范围，绘制和点击查询共用同一份有效几何。
 class MapView final : public QWidget {
@@ -65,6 +67,13 @@ public:
     void fitAll();
     // 切换同一视口的绘图设备，保留相机、已加载的单元和点选状态。
     void setGpuRenderingEnabled(bool enabled);
+    // 日常 Demo 用同一窗口承载原生 GL，海图相机采用北向墨卡托。
+    void enableNativeRendering();
+    gl::ChartBaseView nativeView() const;
+    QString nativeRenderError() const;
+    // 参考场景可传入原版物理相机和屏幕密度。普通交互按视口和当前显示器计算。
+    void setNativeViewPixels(GeoPoint center,double worldPixels,double scaleDenominator,double pixelsPerMm=0);
+    void setNativeFrame(std::shared_ptr<gl::ChartQuiltLayer>,std::shared_ptr<const gl::ChartQuiltFrame>);
     // 在独立 PC 海图上选择项目的附加尺度辅助显示。
     void setScaleGuidesEnabled(bool enabled);
     // 首帧使用硬件 OpenGL 引擎后返回 true。
@@ -104,6 +113,9 @@ protected:
 
 private:
     friend class GpuMapCanvas;
+    friend class NativeMapCanvas;
+    void nativeFramePainted(bool hasCoverage);
+    double latitude() const;
     // 在当前附件绘制指定通路，返回是否画出覆盖；最终合成结束后才发出帧通知。
     bool paintMap(QPainter& painter, ChartPass pass = ChartPass::All, bool drewCoverage = false);
     // 切换回普通绘图并报告可能的 GPU 初始化失败原因。
@@ -124,6 +136,8 @@ private:
     std::unique_ptr<DayPortrayal> dayChart_;
     std::unique_ptr<CoveragePortrayal> coveragePortrayal_;
     GpuMapCanvas* gpuCanvas_ = nullptr;
+    NativeMapCanvas* nativeCanvas_ = nullptr;
+    double nativeScale_=0;
     int dayIndex_ = -1;
     std::shared_ptr<const ChartQuilt> quilt_;
     int quiltReferenceScale_ = 0;

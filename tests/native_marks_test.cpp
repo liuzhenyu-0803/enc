@@ -1,4 +1,5 @@
 // 在没有 Qt 图示实现的宿主中，用真实 ENC、原版 PNG 和实际 GL 颜色附件检验危险标位。
+#include <enc/gl/chart_layer.h>
 #include <enc/gl/hazard_marks.h>
 #include <enc/gl/point_marks.h>
 #include <enc/raster_symbol.h>
@@ -494,6 +495,81 @@ private slots:
             QCOMPARE(overrideAngle[i].dx,rotated[i].dx);
             QCOMPARE(overrideAngle[i].dy,rotated[i].dy);
         }
+    }
+
+    // 同一源记录的两个标深分别取自己的原始米数。英尺显示、干出高度、透明字边和关闭标深均走实际 GL。
+    void soundingHitsUsePlottedPoint()
+    {
+        QSurfaceFormat format;
+        const bool es=QOpenGLContext::openGLModuleType()==QOpenGLContext::LibGLES;
+        format.setRenderableType(es ? QSurfaceFormat::OpenGLES : QSurfaceFormat::OpenGL);
+        format.setVersion(3,es ? 0 : 3);
+        if (!es) format.setProfile(QSurfaceFormat::CoreProfile);
+        QOpenGLContext context;
+        context.setFormat(format);
+        if (!context.create() && QGuiApplication::platformName()=="offscreen" && !qEnvironmentVariableIsSet("ENC_EXPECT_GL_API"))
+            QSKIP("无显示服务的宿主无法提供 GL 上下文");
+        QOffscreenSurface surface;
+        surface.setFormat(context.format());
+        surface.create();
+        QVERIFY(context.makeCurrent(&surface));
+        QOpenGLFramebufferObject target(128,128);
+        QVERIFY(target.isValid() && target.bind());
+
+        Cell cell;
+        cell.coverage={enc::Polygon{{{-1,-1},{1,-1},{1,1},{-1,1},{-1,-1}}, {}}};
+        DayChart chart;
+        chart.objects.push_back({"SOUNDG","",9});
+        SoundingGroup group;
+        group.objectIndex=0;
+        group.points={{{-.00036,0},2.34},{{.00036,0},-1.27}};
+        chart.soundings.push_back(group);
+        ChartLayer layer(cell,chart);
+        auto atlas=std::make_shared<SymbolAtlas>();
+        atlas->width=40; atlas->height=8; atlas->rgba.assign(40*8*4,255);
+        // 每个数字左、右各留一列透明像素，以区分字框与实际墨迹。
+        for (int y=0;y<8;++y) for (int x=0;x<40;++x)
+            if (x%4==0 || x%4==3) atlas->rgba[4*(y*40+x)+3]=0;
+        auto font=std::make_shared<SoundingFont>();
+        font->atlas=atlas;
+        for (int i=0;i<10;++i) font->digits[i]={i*4,0,4,8};
+        layer.setSoundingFontProvider([font](double,double) { return font; });
+        std::string error;
+        QVERIFY2(layer.initialize([&](const char* n){return context.getProcAddress(n);},context.isOpenGLES(),error),error.c_str());
+        const auto symbols=std::make_shared<HazardSymbols>(HazardSymbols::load(std::filesystem::u8path(dataPath.toStdString()),ColorScheme::Day));
+        DepthDisplaySettings settings;
+        settings.depthUnit=DepthUnit::Feet;
+        settings.showSoundings=true;
+        settings.textGroups.clear();
+        const auto view=camera({0,0});
+        const std::array<int,4> clip{0,0,128,128};
+        auto* gl=context.functions();
+        gl->glViewport(0,0,128,128);
+        gl->glClearColor(0,0,0,0);
+        gl->glClear(GL_COLOR_BUFFER_BIT);
+        QVERIFY2(layer.drawGraphics(view,clip,settings,ColorScheme::Day,96,symbols,{},error),error.c_str());
+        const auto pixels=target.toImage();
+        for (const auto& sample:group.points) {
+            const int center=int(std::lround(64.+sample.position.lon/360.*view.worldPixels));
+            int ink=0;
+            for (int y=59;y<=67;++y) for (int x=center-4;x<=center+8;++x) {
+                const auto hits=layer.featureHitsAt(x+.5,y+.5);
+                if (qAlpha(pixels.pixel(x,y))==0) {
+                    QVERIFY(hits.empty());
+                    continue;
+                }
+                ++ink;
+                QCOMPARE(hits.size(),std::size_t(1));
+                QCOMPARE(hits.front().feature.recordId,9);
+                QVERIFY(hits.front().soundingDepth.has_value());
+                QCOMPARE(*hits.front().soundingDepth,sample.depth);
+            }
+            QVERIFY(ink>0);
+        }
+        settings.showSoundings=false;
+        QVERIFY2(layer.drawGraphics(view,clip,settings,ColorScheme::Day,96,symbols,{},error),error.c_str());
+        for (int y=56;y<=72;++y) for (int x=30;x<=98;++x) QVERIFY(layer.featureHitsAt(x+.5,y+.5).empty());
+        layer.release();
     }
 
     // 使用扩大一倍的完整图集符号检查 GPU 绘制、字形请求及与墨迹一致的点选。

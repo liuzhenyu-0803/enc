@@ -101,6 +101,14 @@ std::string ChartQuiltFrame::cellAt(GeoPoint point) const {
     return {};
 }
 
+// 当前帧的安全线直接取自实际绘制图层。
+std::vector<std::optional<double>> ChartQuiltFrame::effectiveSafetyContours(double safety,double deep) const {
+    std::vector<std::optional<double>> result;
+    result.reserve(layers_.size());
+    for (const auto& layer:layers_) result.push_back(layer->effectiveSafetyContour(safety,deep));
+    return result;
+}
+
 struct ChartQuiltLayer::Impl {
     Catalog catalog;
     std::shared_ptr<const char> identity=std::make_shared<const char>(0);
@@ -363,7 +371,8 @@ std::vector<QuiltFeature> ChartQuiltLayer::featuresAt(double x,double y) const {
     std::vector<QuiltFeature> result;
     const auto& f=impl_->drawn;
     if (f) for (std::size_t i=0;i<f->layers_.size();++i)
-        for (auto& hit:f->layers_[i]->featuresAt(x,y)) result.push_back({f->visible_[i],std::move(hit)});
+        for (auto& hit:f->layers_[i]->featureHitsAt(x,y))
+            result.push_back({f->visible_[i],std::move(hit.feature),hit.soundingDepth});
     return result;
 }
 void ChartQuiltLayer::release() {

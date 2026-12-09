@@ -126,7 +126,8 @@ private slots:
         enc::DepthDisplaySettings hidden;
         hidden.showSoundings = false;
         QCOMPARE(recordIds(query({80, 80}, hidden)), QVector<int>({5, 4, 2, 1}));
-        QCOMPARE(recordIds(query({80, 80}, {}, 12001)), QVector<int>({1}));
+        // OpenCPN 的基本显示岸线不受 SCAMIN 限制，航标和测深仍按阈值过滤。
+        QCOMPARE(recordIds(query({80,80},{},12001)),QVector<int>({2,1}));
         QVERIFY(query({175, 40}).empty());   // 水深面内环。
         QVERIFY(query({260, 130}).empty());  // 单元显式孔洞。
         QVERIFY(query({-0.2, 80}).empty());

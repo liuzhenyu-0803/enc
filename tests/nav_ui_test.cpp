@@ -1,5 +1,6 @@
 // 使用正式 Qt 地图和属性页核对真实 NOAA 灯浮标、显示比例尺及更新后的面查询。
 #include "main_window.h"
+#include "native_demo_window.h"
 #include <enc/day_chart.h>
 #include <enc/qt/map_view.h>
 
@@ -20,10 +21,25 @@ using enc::qt::MapView;
 // 在当前世界副本计算经纬度对应的屏幕像素，使用与鼠标事件相同的逻辑单位。
 QPoint pixelAt(const MapView& map, double lon, double lat)
 {
-    const auto v = map.viewport();
-    const auto c = v.bounds.center();
-    return {qRound(map.width() / 2.0 + std::remainder(lon - c.x(), 360.0) * v.pixelsPerDegree),
-            qRound(map.height() / 2.0 + (-lat - c.y()) * v.pixelsPerDegree)};
+    return enc::reference::demoPoint(map, {lon,lat});
+}
+
+// 两个同位符号的透明图边不能命中。挑离标位最近、同时覆盖灯和灯浮标实际笔迹的逻辑像素。
+std::optional<QPoint> sharedBuoyInk(const MapView& map,QPoint anchor)
+{
+    for (int radius=0;radius<=18;++radius) {
+        for (int dy=-radius;dy<=radius;++dy) for (int dx=-radius;dx<=radius;++dx) {
+            if (std::max(std::abs(dx),std::abs(dy))!=radius) continue;
+            const auto pixel=anchor+QPoint(dx,dy);
+            bool light=false,buoy=false;
+            for (const auto& hit:map.featuresAt(pixel)) {
+                light|=hit.feature.objectClass=="LIGHTS" && hit.feature.recordId==23;
+                buoy|=hit.feature.objectClass=="BOYLAT" && hit.feature.recordId==14;
+            }
+            if (light && buoy) return pixel;
+        }
+    }
+    return {};
 }
 
 // 返回用户在属性表中实际看到的值。
@@ -121,11 +137,12 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(status->text().startsWith("正在显示 US5BALBA"), 15000);
         QVERIFY(map->viewport().scale < 29999);
         anchor = pixelAt(*map, lon, lat);
-        QImage image(map->size(), QImage::Format_RGB32);
-        map->render(&image);
+        auto image = enc::reference::demoFrame(*map);
+        QVERIFY(!image.isNull());
         // 查找 DAY_BRIGHT 的 LITRD/CHRED，允许抗锯齿混色。
         int red = 0;
-        const auto patch = QRect(anchor - QPoint(36, 36), QSize(73, 73)).intersected(image.rect());
+        const auto physical = (QPointF(anchor)*image.devicePixelRatio()).toPoint();
+        const auto patch = QRect(physical - QPoint(36, 36), QSize(73, 73)).intersected(image.rect());
         for (int y = patch.top(); y <= patch.bottom(); ++y)
             for (int x = patch.left(); x <= patch.right(); ++x) {
                 const auto color = image.pixelColor(x, y);
@@ -134,8 +151,10 @@ private slots:
                     ++red;
             }
         QVERIFY(red > 1);
+        const auto picked = sharedBuoyInk(*map,anchor);
+        QVERIFY2(picked,"No shared LIGHTS #23 and BOYLAT #14 ink near their plotted position");
         const auto before = stats->text();
-        QTest::mouseClick(map, Qt::LeftButton, Qt::NoModifier, anchor);
+        QTest::mouseClick(map, Qt::LeftButton, Qt::NoModifier, *picked);
         QVERIFY(table->isVisible());
         QVERIFY(choose(*objects, "LIGHTS", 23));
         QCOMPARE(tableValue(*table, "来源单元"), QString("US5BALBA"));
@@ -150,7 +169,7 @@ private slots:
                                    qMakePair(QStringLiteral("夜间"), qRgb(53, 18, 26)),
                                    qMakePair(QStringLiteral("日间"), qRgb(251, 87, 109))}) {
             scheme->setCurrentText(sample.first);
-            map->render(&image);
+            image = enc::reference::demoFrame(*map);
             int solid = 0;
             for (int y = patch.top(); y <= patch.bottom(); ++y)
                 for (int x = patch.left(); x <= patch.right(); ++x)
@@ -165,7 +184,7 @@ private slots:
             QCOMPARE(objects->currentText(), light);
             QCOMPARE(objects->count(), count);
             QCOMPARE(tableValue(*table, "灯质"), QString("Fl R 4s"));
-            QCOMPARE(map->featuresAt(anchor).size(), static_cast<std::size_t>(count));
+            QCOMPARE(map->featuresAt(*picked).size(), static_cast<std::size_t>(count));
             QCOMPARE(stats->text(), before);
         }
         QVERIFY(choose(*objects, "BOYLAT", 14));

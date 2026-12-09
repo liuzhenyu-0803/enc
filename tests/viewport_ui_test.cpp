@@ -1,5 +1,6 @@
 // 用 NOAA 的沿岸图及相邻港图，在真实 Qt 主窗口核对缩放选图、接边和异步刷新。
 #include "main_window.h"
+#include "native_demo_window.h"
 #include <enc/qt/map_view.h>
 #include <enc/qt/viewport_charts.h>
 
@@ -25,10 +26,7 @@ namespace {
 // 将测试经度展开到当前视口所在的地球副本。
 QPoint pixelAt(const MapView& map, double lon, double lat)
 {
-    const auto view = map.viewport();
-    const auto center = view.bounds.center();
-    return QPoint(qRound(map.width() / 2.0 + std::remainder(lon - center.x(), 360.0) * view.pixelsPerDegree),
-                  qRound(map.height() / 2.0 + (-lat - center.y()) * view.pixelsPerDegree));
+    return enc::reference::demoPoint(map,{lon,lat});
 }
 
 // 通过宿主收到的滚轮事件调整相机。
@@ -112,7 +110,7 @@ private slots:
         contour->setValue(9.1);
         QVERIFY(hasValue(west, "9.1 米") && hasValue(east, "9.1 米") && hasValue(coast, "9.1 米"));
         contour->setValue(30);
-        QVERIFY(hasValue(west, "无足够深的线") && hasValue(east, "无足够深的线") && hasValue(coast, "无足够深的线"));
+        QVERIFY(hasValue(west, "深水分界以内无足够深的线") && hasValue(east, "深水分界以内无足够深的线") && hasValue(coast, "深水分界以内无足够深的线"));
         contour->setValue(10);
         QCOMPARE(decodes(*stats), beforeSettings);
         const auto pick = [&](double lon, double lat, const QString& expected) {
@@ -140,14 +138,14 @@ private slots:
         auto baseDisplay = previousDisplay;
         baseDisplay.displayCategory = 0;
         map->setDepthDisplaySettings(baseDisplay);
-        const auto image = map->grab().toImage();
+        const auto image = enc::reference::demoFrame(*map);
         map->setDepthDisplaySettings(previousDisplay);
         int waterPixels = 0;
         for (int dy = -2; dy <= 2; ++dy)
             for (int dx = -2; dx <= 2; ++dx) {
                 const QPoint at = waterPoint + QPoint(dx, dy);
                 if (image.pixelColor(qRound(at.x() * image.devicePixelRatio()),
-                                     qRound(at.y() * image.devicePixelRatio())) == QColor("#BAD5E1"))
+                                     qRound(at.y() * image.devicePixelRatio())) == QColor("#B9D4E0"))
                     ++waterPixels;
             }
         QVERIFY(waterPixels >= 5);

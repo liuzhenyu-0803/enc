@@ -1,10 +1,10 @@
 # 海图 SDK 与 Qt Demo
 
-SDK 提供 S-57 读取库 `enc_sdk`、可单独构建的原生 OpenGL 图层 `enc_gl` 和 Qt 绘图控件库 `enc_qt`。打开海图目录后，Demo 按视口和比例尺拼接水陆要素、航标、灯光与标注。工具栏的“配色”可切换日间、黄昏和夜间。拖动地图平移，滚轮围绕鼠标缩放。点击海图上的点、线或面，在“要素属性”中查看类别、名称、来源单元和原始属性。同一位置有多个对象时，通过下拉框逐个查看。“海图单元”页保留选中单元的编图比例尺、版次和更新号。
+SDK 提供 S-57 读取库 `enc_sdk`、可单独构建的原生 OpenGL 图层 `enc_gl` 和 Qt 宿主库 `enc_qt`。PC Demo 的普通窗口和参考场景都通过 `enc_gl` 提交海图。Qt 负责窗口、界面与交互，并为 OpenGL 提供图中文字的字形。打开海图目录后，Demo 按视口和比例尺拼接水陆要素、航标、灯光与标注。工具栏的“配色”可切换日间、黄昏和夜间。拖动地图平移，滚轮围绕鼠标缩放。点击海图上的点、线或面，在“要素属性”中查看类别、名称、来源单元和原始属性。同一位置有多个对象时，通过下拉框逐个查看。“海图单元”页保留选中单元的编图比例尺、版次和更新号。
 
 工具栏的“图示设置”可切换基本、标准、其他显示，简化或传统点符号，面边界和文字组。“参考场景”可直接重放疏浚区、显著地标、航道、限制区和海藻。[任务 08 复验方法](docs/verification/display-modes.md)
 
-在“参考场景”中打开“3.1 米沉船”，可通过“图示设置 → GPU 绘制（实验）”在同一视口对照普通绘制与显卡绘制。[沉船场景与性能复验](docs/verification/wreck-gpu.md)
+在“参考场景”中选择“3.1 米沉船”，可在普通窗口定位并点选原始沉船记录。[PC 原生 OpenGL 验收](docs/verification/pc-native-demo.md)
 
 运行以下命令可打开巴尔的摩港沉船的**海图叠加场景**。测试底图和海图共用一个相机。点击沉船，关闭海图层查看该位置的底图标记，再开启海图层核对位置。示例命令使用启用测试的构建目录。[操作与控制点](docs/verification/wreck-overlay.md)
 
@@ -18,7 +18,7 @@ SDK 提供 S-57 读取库 `enc_sdk`、可单独构建的原生 OpenGL 图层 `en
 
 用 `--scene native-gl-chart` 打开原生 OpenGL 完整港图，平移缩放、点选真实海图要素，并切换昼昏夜色表、测深点与元对象。用 `--scene native-gl-s64-hazards` 在 S-64 图上独立切换安全等深线和安全水深。[原生整图对照](docs/verification/native-gl-overlay.md) · [Android Mapbox 接入](docs/design/mapbox-android-layer.md)
 
-用 `--scene native-gl-wreck352` 打开“原生 OpenGL · 水深区与沉船”。同一窗口可以切换原生 OpenGL 与 QPainter，对照巴尔的摩港水深区和 3.1 米沉船。窗口显示实际使用的图形设备。[操作与两种图形接口的核验](docs/verification/native-gl-overlay.md)
+用 `--scene native-gl-wreck352` 打开“原生 OpenGL · 水深区与沉船”。可点选巴尔的摩港的水深区和 3.1 米沉船。窗口显示实际使用的图形设备。[操作与图形接口核验](docs/verification/native-gl-overlay.md)
 
 用 `--scene native-gl-harbor` 打开“原生 OpenGL · 港图水深、陆地与岸线”，可在同一图幅缩放、平移和点选水深区、陆地、岸线及等深线。完整港图另有固定相机的 OpenCPN 5.14.2 对照，包含图幅外的底图和伸出边界的航标制度字样。[整图与差异图](docs/verification/opencpn-frame.md)
 
@@ -26,7 +26,7 @@ SDK 提供 S-57 读取库 `enc_sdk`、可单独构建的原生 OpenGL 图层 `en
 
 ## 在本机编译并运行
 
-使用 x64 MSVC、CMake 3.22 或更高版本、Qt 5.15 和 GDAL 3.10 或更高版本开发包。GDAL 需要 S-57 驱动和 GEOS 支持，以便判断沉船、碍航物和岩礁与周围水域的交集。在仓库根目录通过 PowerShell 执行以下命令。Qt 图示层使用 OpenCPN 5.14.2 的五张显示表和配套三色图集。将以下路径替换为本机已准备的数据目录和开发包位置。
+使用 x64 MSVC、CMake 3.22 或更高版本、Qt 5.15 和 GDAL 3.10 或更高版本开发包。GDAL 需要 S-57 驱动和 GEOS 支持，以便判断沉船、碍航物和岩礁与周围水域的交集。在仓库根目录通过 PowerShell 执行以下命令。海图图示使用 OpenCPN 5.14.2 的五张显示表和配套三色图集。将以下路径替换为本机已准备的数据目录和开发包位置。
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH=D:/Qt/5.15.2/msvc2019_64 -DGDAL_DIR=D:/OSGeo4W/lib/cmake/gdal -DENC_S52_DATA_DIR=D:/OpenCPN/s57data
@@ -47,9 +47,9 @@ cmake --build build --config Release --parallel
 | 查看西经 76.575°、北纬 39.224° 附近，分别点击接缝西侧、东侧和北纬 39.225° 以北 | 西侧命中 `US5BALBA`，东侧命中 `US5BALBB`，北侧命中 `US3MD1AA`。 |
 | 等画面稳定，拖到相邻港区再拖回，随后按 F5 | 返回已缓存区域时命中数上升，解码次数保持原值。源文件未变时，底栏显示索引复用 3、重建 0。 |
 
-跨两张港图和沿岸图的固定路线可在真实窗口中自动重放。结果分别记录地图响应、完整详图到达时间、内存及缓存命中。[任务 09 多图幅实测与复验命令](docs/verification/viewport-performance.md)
+跨两张港图和沿岸图的固定路线可在真实窗口中自动重放。结果分别记录地图响应、完整详图到达时间、内存及缓存命中。[PC 原生 OpenGL 实测与复验](docs/verification/pc-native-demo.md)
 
-在批量测量命令中加入 `--profile`，可查看每个停靠点的选图、可见要素准备、绘制和 GPU 等待时间，以及各类要素的绘制次数与耗时。[沿岸总览的耗时与优化前后对照](docs/verification/coast-performance.md)
+从仓库根目录运行 `python -B tools/measure_viewport_route.py build --rounds 1 --profile`，可查看后台准备、原生图层各阶段的绘制时间及 GPU 同步等待。
 
 ## 在 Demo 中复验连续更新
 

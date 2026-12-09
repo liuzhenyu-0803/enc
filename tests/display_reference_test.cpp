@@ -1,5 +1,6 @@
 // 从 Demo 菜单在同一单元切换类别和图示，验证相机、实际帧及可点选的源对象。
 #include "main_window.h"
+#include "native_demo_window.h"
 #include <enc/day_chart.h>
 #include "../sdk/qt/day_portrayal.h"
 #include <enc/qt/map_view.h>
@@ -9,17 +10,6 @@
 #include <QPainter>
 #include <QtTest>
 #include <algorithm>
-
-namespace {
-// 将目标源记录与点击位置共同检查，忽略背景图层的额外命中。
-bool picked(enc::qt::MapView& map, QPoint point, const char* kind, int record)
-{
-    const auto hits = map.featuresAt(point);
-    return std::any_of(hits.begin(), hits.end(), [&](const auto& h) {
-        return h.feature.objectClass == kind && h.feature.recordId == record;
-    });
-}
-}
 
 // 实际窗口和命令行使用同一组参考场景，切换选项不重置视口。
 class DisplayReferenceTest final : public QObject {
@@ -102,16 +92,16 @@ private slots:
         window.show();
         window.openDirectory(QStringLiteral(ENC_UPDATE_FIXTURE_DIR),"buoy12");
         QPoint center(400,300);
-        QTRY_VERIFY_WITH_TIMEOUT(picked(*map,center,"BOYLAT",14),15000);
+        QTRY_VERIFY_WITH_TIMEOUT(enc::reference::demoHitNear(*map,center,"BOYLAT",14),15000);
         text->trigger();
         const QRect symbolBox(center - QPoint(23,35),QSize(47,52));
-        const auto simple = map->grab(symbolBox).toImage();
+        const auto simple = enc::reference::demoFrame(*map).copy(symbolBox);
         tables->trigger();
-        QVERIFY(simple != map->grab(symbolBox).toImage());
-        QVERIFY(picked(*map,center,"BOYLAT",14));
-        QVERIFY(picked(*map,center,"LIGHTS",23));
+        QVERIFY(simple != enc::reference::demoFrame(*map).copy(symbolBox));
+        QTRY_VERIFY(enc::reference::demoHitNear(*map,center,"BOYLAT",14));
+        QVERIFY(enc::reference::demoHitNear(*map,center,"LIGHTS",23));
         tables->trigger();
-        QCOMPARE(map->grab(symbolBox).toImage(),simple);
+        QCOMPARE(enc::reference::demoFrame(*map).copy(symbolBox),simple);
     }
     void pages()
     {
@@ -142,20 +132,20 @@ private slots:
         const QPoint center(map->width()/2,map->height()/2);
         const char* kind = category == 1 ? "LNDMRK" : "WEDKLP";
         const int rcid = category == 1 ? 2 : 64;
-        QTRY_VERIFY_WITH_TIMEOUT(picked(*map,center,kind,rcid),10000);
-        const auto visible = map->grab().toImage();
+        QTRY_VERIFY_WITH_TIMEOUT(enc::reference::demoHitNear(*map,center,kind,rcid),10000);
+        const auto visible = enc::reference::demoFrame(*map);
         action("displayCategory0")->trigger();
-        QVERIFY(!picked(*map,center,kind,rcid));
-        QVERIFY(visible != map->grab().toImage());
+        QTRY_VERIFY(!enc::reference::demoHitNear(*map,center,kind,rcid));
+        QVERIFY(visible != enc::reference::demoFrame(*map));
         QCOMPARE(map->viewport().bounds,camera);
         action(QString("displayCategory%1").arg(category))->trigger();
-        QCOMPARE(map->grab().toImage(),visible);
+        QCOMPARE(enc::reference::demoFrame(*map),visible);
         action("noChartText")->trigger();
         QVERIFY(map->depthDisplaySettings().textGroups.empty());
         action("chartText21")->trigger();
         QVERIFY(map->depthDisplaySettings().textGroups == std::set<int>{21});
         action("allChartText")->trigger();
-        QCOMPARE(map->grab().toImage(),visible);
+        QCOMPARE(enc::reference::demoFrame(*map),visible);
         action("symbolizedBoundaries")->trigger();
         QVERIFY(!map->depthDisplaySettings().symbolizedBoundaries);
         action("simplifiedPoints")->trigger();

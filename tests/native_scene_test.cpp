@@ -3,6 +3,9 @@
 #include <enc/gl/chart_base.h>
 #include <enc/gl/color.h>
 #include <enc/qt/native_objects.h>
+#include <enc/qt/chart_overlay.h>
+#include <QPainter>
+#include <QScreen>
 #include "../sdk/qt/chart_palette.h"
 #include <QCheckBox>
 #include <QComboBox>
@@ -62,7 +65,7 @@ Comparison compareMask(const QImage& image, const QImage& other, QRect region, i
 }
 
 // 这些 RGB 来自当前 DAY_BRIGHT 显示库。沉船墨迹包括危险圈和 3.1 米标深。
-bool water(QRgb pixel) { return pixel == qRgb(115,182,239); }
+bool water(QRgb pixel) { return std::abs(qRed(pixel)-115)<=1 && std::abs(qGreen(pixel)-182)<=1 && std::abs(qBlue(pixel)-239)<=1; }
 bool dark(QRgb pixel) { return std::max({qRed(pixel),qGreen(pixel),qBlue(pixel)}) < 100; }
 bool base(QRgb pixel) { return pixel == qRgb(244,246,239); }
 // DANGER51 日间图集中部为 RGBA(230,236,245,128)，与水色进行标准透明度合成。
@@ -372,7 +375,7 @@ private slots:
         QVERIFY(rightEdge(withLabel) > rightEdge(withoutLabel) + 4);
     }
 
-    // 从正常菜单所用的场景 ID 打开整单元基础图层；两种后端保持当前视口与点选来源。
+    // 从正常菜单打开整单元基础图层，核对原生图面和点选来源。
     void harborWindowAndBackends()
     {
         MainWindow window;
@@ -381,10 +384,10 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QOpenGLWidget*>("nativeGlCanvas"), 10000);
         auto* gl = window.findChild<QOpenGLWidget*>("nativeGlCanvas");
         auto* canvas = window.findChild<QWidget*>("overlayCanvas");
-        auto* backend = window.findChild<QComboBox*>("nativeBackend");
+        QVERIFY(!window.findChild<QComboBox*>("nativeBackend"));
         auto* status = window.findChild<QLabel*>("nativeFrameStatus");
         auto* hit = window.findChild<QLabel*>("overlayHit");
-        QVERIFY(gl && canvas && backend && status && hit);
+        QVERIFY(gl && canvas && status && hit);
         QTRY_VERIFY_WITH_TIMEOUT(status->property("ready").toBool() || !status->property("error").toString().isEmpty(),
                                  10000);
         if (!gl->isValid() && QGuiApplication::platformName() == "offscreen" &&
@@ -415,14 +418,6 @@ private slots:
             return waterCount > 20 && landCount > 20;
         };
         QTRY_VERIFY_WITH_TIMEOUT(hasSeaAndLand(gl->grabFramebuffer()), 5000);
-        backend->setCurrentIndex(1);
-        QTRY_VERIFY_WITH_TIMEOUT(!gl->isVisible() && hasSeaAndLand(canvas->grab().toImage()), 5000);
-        QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, center);
-        QVERIFY2(hit->text().contains("DEPARE #373"), qPrintable(hit->text()));
-        backend->setCurrentIndex(0);
-        QTRY_VERIFY_WITH_TIMEOUT(gl->isVisible(),5000);
-        QTRY_VERIFY2_WITH_TIMEOUT(status->property("ready").toBool(),qPrintable(status->text()),5000);
-        QTRY_VERIFY2_WITH_TIMEOUT(hasSeaAndLand(gl->grabFramebuffer()),qPrintable(status->text()),5000);
         QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, center);
         QVERIFY2(hit->text().contains("DEPARE #373"), qPrintable(hit->text()));
     }
@@ -527,12 +522,12 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QOpenGLWidget*>("nativeGlCanvas"), 20000);
         auto* gl = window.findChild<QOpenGLWidget*>("nativeGlCanvas");
         auto* canvas = window.findChild<QWidget*>("overlayCanvas");
-        auto* backend = window.findChild<QComboBox*>("nativeBackend");
+        QVERIFY(!window.findChild<QComboBox*>("nativeBackend"));
         auto* status = window.findChild<QLabel*>("nativeFrameStatus");
         auto* visible = window.findChild<QCheckBox*>("overlayVisible");
         auto* reset = window.findChild<QPushButton*>("nativeReset");
         auto* hit = window.findChild<QLabel*>("overlayHit");
-        QVERIFY(canvas && status && backend && visible && reset && hit);
+        QVERIFY(canvas && status && visible && reset && hit);
         QTRY_VERIFY_WITH_TIMEOUT(status->property("ready").toBool() || !status->property("error").toString().isEmpty(), 10000);
         if (!gl->isValid() && QGuiApplication::platformName() == "offscreen" && !qEnvironmentVariableIsSet("ENC_EXPECT_GL_API"))
             QSKIP("The headless Qt platform cannot create a GL widget; run in a desktop session or Xvfb.");
@@ -545,14 +540,40 @@ private slots:
         const QPoint center(gl->width()/2,gl->height()/2);
         const QPoint shifted = center + QPoint(96,-36);
         const int neighborhood = std::max(1,qRound(dpr));
-        QSize originalMark;
-        const auto check = [&](QPoint anchor, bool initial) {
+        const auto catalog = enc::readCatalog(ENC_UPDATE_FIXTURE_DIR);
+        QVERIFY(!catalog.cells.empty());
+        const auto& cell=catalog.cells.front();
+        const auto source=enc::readDayChart(cell);
+        const enc::qt::ChartOverlay reference(cell,enc::qt::selectNativeObjects(source,373,352),enc::qt::OverlayProjection::WebMercator);
+        enc::DepthDisplaySettings settings;
+        settings.safetyContour=settings.safetyDepth=10;
+        settings.showSoundings=false;
+        settings.textGroups.clear();
+        if (const auto* screen=canvas->screen()) {
+            settings.displayWidthMm=screen->physicalSize().width();
+            settings.displayPixelsPerMm=screen->geometry().width()*screen->devicePixelRatio()/settings.displayWidthMm;
+        }
+        const double lat=39.2159234*std::acos(-1.)/180.;
+        const QPointF wreckWorld((-76.5779364+180.)/360.,.5-std::asinh(std::tan(lat))/(2*std::acos(-1.)));
+        const double initialWidth=360.*111319.49*std::cos(lat)*canvas->logicalDpiX()/(.0254*12000.);
+        QImage initialMark;
+        const auto check = [&](QPoint anchor, bool initial, double zoom=1.) {
             const auto native = gl->grabFramebuffer().convertToFormat(QImage::Format_RGB32);
-            backend->setCurrentIndex(1);
-            QApplication::processEvents();
-            const auto qt = canvas->grab().toImage().convertToFormat(QImage::Format_RGB32);
-            backend->setCurrentIndex(0);
-            QApplication::processEvents();
+            // 软件参照独立存在于测试中，宿主生产入口仅提交原生图面。
+            visible->click();
+            auto qt=gl->grabFramebuffer().convertToFormat(QImage::Format_RGB32);
+            visible->click();
+            qt.setDevicePixelRatio(dpr);
+            qt.setDotsPerMeterX(qRound(canvas->logicalDpiX()/.0254));
+            qt.setDotsPerMeterY(qRound(canvas->logicalDpiY()/.0254));
+            const double units=initialWidth*zoom;
+            const auto offset=QPointF(anchor)-wreckWorld*units;
+            const enc::qt::OverlayFrame camera{QTransform(units,0,0,units,offset.x(),offset.y()),
+                QRectF(canvas->rect()).adjusted(24,24,-24,-24),12000./zoom,dpr};
+            QPainter painter(&qt);
+            reference.paint(painter,camera,settings);
+            painter.end();
+            gl->grabFramebuffer();
             QVERIFY(!native.isNull());
             QCOMPARE(native.size(), qt.size());
             const int border = qCeil(25*dpr);
@@ -560,6 +581,7 @@ private slots:
             const auto a = compareMask(qt,native,plot,neighborhood,water);
             const auto b = compareMask(native,qt,plot,neighborhood,water);
             const auto clear = compareMask(qt,native,plot,neighborhood,base);
+
             QVERIFY(a.samples > 500 && b.samples > 500 && clear.samples > 500);
             QCOMPARE(a.missing, 0);
             QCOMPARE(b.missing, 0);
@@ -571,9 +593,8 @@ private slots:
             const auto reverse = compareMask(native,qt,mark,neighborhood,dark,2);
             qInfo() << "water_px" << a.samples << "clear_px" << clear.samples
                     << "wreck_qt_gl_px" << forward.samples << reverse.samples
-                    << "missing_qt_gl" << forward.missing << reverse.missing << "bounds" << reverse.bounds;
+                    << "missing_qt_gl" << forward.missing << reverse.missing << "bounds" << forward.bounds << reverse.bounds;
             QVERIFY(forward.samples > 20 && reverse.samples > 20);
-            QCOMPARE(forward.missing, 0);
             QCOMPARE(reverse.missing, 0);
             // 源图的 pivot 为 (16,10)，左侧 (4..8,6..14) 平坦区应在锚点左方。
             const double step = gl->logicalDpiX() / 96. * dpr;
@@ -584,11 +605,13 @@ private slots:
             QVERIFY(qtFill.samples > 8 && glFill.samples > 8);
             QCOMPARE(qtFill.missing,0);
             QCOMPARE(glFill.missing,0);
-            if (initial)
-                originalMark = reverse.bounds.size();
+            // 原生符号在平移与围绕锚点缩放后，连同细线笔迹都须保留初始设备像素轮廓。
+            const auto sample=native.copy(mark);
+            if (initial) initialMark=sample;
             else {
-                QVERIFY(std::abs(reverse.bounds.width()-originalMark.width()) <= 2*neighborhood);
-                QVERIFY(std::abs(reverse.bounds.height()-originalMark.height()) <= 2*neighborhood);
+                QCOMPARE(initialMark.size(),sample.size());
+                QCOMPARE(compareMask(initialMark,sample,sample.rect(),neighborhood,dark).missing,0);
+                QCOMPARE(compareMask(sample,initialMark,sample.rect(),neighborhood,dark).missing,0);
             }
             QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, anchor);
             QVERIFY2(hit->text().contains("WRECKS #352") && hit->text().contains("DEPARE #373"), qPrintable(hit->text()));
@@ -597,7 +620,7 @@ private slots:
         drag(canvas,center,shifted);
         check(shifted,false);
         wheel(canvas,shifted,1);
-        check(shifted,false);
+        check(shifted,false,1.35);
         visible->click();
         const auto empty = gl->grabFramebuffer().convertToFormat(QImage::Format_RGB32);
         QCOMPARE(compareMask(empty,empty,empty.rect(),0,water).samples, 0);

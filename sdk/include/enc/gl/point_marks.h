@@ -19,6 +19,7 @@ struct PointMark {
     std::shared_ptr<const SymbolAtlas> graphicsAtlas; // 如灯芒具有单独纹理则随命令传给宿主。
     std::vector<Vertex> soundingVertices; // 数字位通过 SoundingFont::atlas 在图形通路批量绘制。
     std::optional<std::array<double,2>> soundingPosition; // 真实测点的墨卡托坐标，用于判断拼图归属。
+    std::optional<double> soundingDepth; // 保留换算显示单位及排版前的原始米数。
 };
 
 // 点状航标、其余查表点和 SOUNDG 共用 SENC 锚点、比例尺、类别与可见范围。

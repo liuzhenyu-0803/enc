@@ -205,13 +205,15 @@ struct ChartLayer::Impl {
         std::vector<Annotation> labels;
         const auto atlas=std::shared_ptr<const SymbolAtlas>(resources,&resources->atlas());
         const auto mark=[&](const HazardMark& item,int primitive,const std::vector<Vertex>& vertices,
-                            const std::shared_ptr<const SymbolAtlas>& texture,bool complete=false) {
+                            const std::shared_ptr<const SymbolAtlas>& texture,bool complete=false,
+                            std::optional<double> soundingDepth={}) {
             if (vertices.empty()) return;
             const auto& ink=vertices;
             const auto first=graph.vertices.size();
             graph.vertices.insert(graph.vertices.end(),ink.begin(),ink.end());
             graph.ranges.push_back({first,graph.vertices.size(),item.objectIndex,item.priority,primitive,false,texture,complete});
             graph.ranges.back().screenCoverage=true;
+            graph.ranges.back().soundingDepth=soundingDepth;
         };
         // 移动宿主可使用同一套 TX 字形服务生成 Wk；固定 PC 对照也可直接传入预制字形。
         auto wreckText=wk;
@@ -233,8 +235,8 @@ struct ChartLayer::Impl {
             // 测点属于当前拼图时，整枚标深可跨过图幅边缘；孔洞和相邻图幅各自决定测点归属。
             if (p.soundingPosition && !base.covers((*p.soundingPosition)[0],(*p.soundingPosition)[1])) return;
             const bool complete=p.soundingPosition.has_value();
-            mark(p.graphics,p.primitive,p.graphics.vertices,p.graphicsAtlas ? p.graphicsAtlas : atlas,complete);
-            if (font && font->atlas) mark(p.graphics,p.primitive,p.soundingVertices,font->atlas,complete);
+            mark(p.graphics,p.primitive,p.graphics.vertices,p.graphicsAtlas ? p.graphicsAtlas : atlas,complete,p.soundingDepth);
+            if (font && font->atlas) mark(p.graphics,p.primitive,p.soundingVertices,font->atlas,complete,p.soundingDepth);
             if (!p.labels.empty() && !rasterize)
                 throw std::runtime_error("Chart text display requires a host text rasterizer");
             for (const auto& request:p.labels) {
@@ -374,9 +376,9 @@ void ChartLayer::drawText(const std::array<int,4>& scissor) {
     s.frame.scissor=scissor;
     s.text.draw(s.frame);
 }
-std::vector<FeatureInfo> ChartLayer::featuresAt(double x,double y) const {
+std::vector<ChartFeatureHit> ChartLayer::featureHitsAt(double x,double y) const {
     const auto& s=*impl_;
-    std::vector<FeatureInfo> hits;
+    std::vector<ChartFeatureHit> hits;
     if (!s.view) return hits;
     const auto& v=*s.view;
     const double lx=(x-v.width/2)/v.worldPixels,ly=(y-v.height/2)/v.worldPixels;
@@ -386,11 +388,23 @@ std::vector<FeatureInfo> ChartLayer::featuresAt(double x,double y) const {
     for (const Batch* pass:{&s.text,&s.graphics}) {
         if (!inClip(pass->clip,x,y)) continue;
         const auto& objects=s.points.sourceObjects();
-        for (int id:pass->mesh.objectsAt(lx,ly,-1,v.worldPixels,covered)) {
-            if (id>=0 && std::size_t(id)<objects.size() && seen.insert(id).second) hits.push_back(objects[id]);
+        for (const auto& hit:pass->mesh.objectHitsAt(lx,ly,-1,v.worldPixels,covered)) {
+            const int id=hit.objectIndex;
+            if (id>=0 && std::size_t(id)<objects.size() && seen.insert(id).second)
+                hits.push_back({objects[id],hit.soundingDepth});
         }
     }
     return hits;
+}
+// 保留只查询要素属性的单幅接口。
+std::vector<FeatureInfo> ChartLayer::featuresAt(double x,double y) const {
+    std::vector<FeatureInfo> features;
+    for (auto& hit:featureHitsAt(x,y)) features.push_back(std::move(hit.feature));
+    return features;
+}
+// 侧栏和 GL 共用当前编译单元的安全等深线。
+std::optional<double> ChartLayer::effectiveSafetyContour(double safety,double deep) const {
+    return impl_->base.effectiveSafetyContour(safety,deep);
 }
 void ChartLayer::release() {
     auto& s=*impl_; s.graphics.device.release(); s.text.device.release(); s.clearFrame();

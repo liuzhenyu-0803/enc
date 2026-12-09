@@ -23,7 +23,8 @@ class QDoubleSpinBox;
 class QTabWidget;
 class FeatureInspector;
 class OverlayScene;
-namespace enc::qt { class MapView; class ChartCache; class ChartQuilt; struct ChartCacheStats; }
+namespace enc::qt { class MapView; class ChartQuilt; }
+namespace enc::gl { class ChartQuiltLayer; struct QuiltCacheStats; }
 
 // 每次打开目录对应一个可取消的任务；界面仅接收最新一次的结果。
 class MainWindow final : public QMainWindow {
@@ -39,7 +40,7 @@ public:
 
 private:
     void showCatalog(std::shared_ptr<enc::Catalog> catalog, std::shared_ptr<const enc::qt::ChartQuilt> quilt,
-                     bool keepManualView);
+                     std::shared_ptr<enc::gl::ChartQuiltLayer> native, bool keepManualView);
     void selectCell(int index, bool locate, bool keepManualView = false);
     // 平移、缩放和目录变化时只保留最新视口的请求。
     void requestViewport();
@@ -54,7 +55,7 @@ private:
     void addDisplayControls(QToolBar* bar);
     // 切换视口或目录后撤下原点击位置的属性。
     void clearFeaturePick();
-    void showCacheStats(double scale, const enc::qt::ChartCacheStats& stats);
+    void showCacheStats(double scale, const enc::gl::QuiltCacheStats& stats);
     void showErrors();
     void recordFirstFrame();
 
@@ -83,7 +84,9 @@ private:
     QString selectedCellId_;
     std::shared_ptr<enc::Catalog> catalog_;
     std::shared_ptr<const enc::qt::ChartQuilt> quilt_;
-    std::shared_ptr<enc::qt::ChartCache> chartCache_;
+    std::shared_ptr<enc::gl::ChartQuiltLayer> nativeQuilt_;
+    double nativeBuildDensity_=0;
+    QString preparedStatus_;
     std::shared_ptr<std::atomic_bool> cancellation_;
     std::shared_ptr<std::atomic_bool> dayCancellation_;
     bool drawing_ = false;

@@ -1,5 +1,6 @@
 // 通过 Qt 的真实绘制和鼠标事件验证海图单元覆盖、空洞及经度接边。
 #include "main_window.h"
+#include "native_demo_window.h"
 #include <enc/qt/map_view.h>
 #include <enc/catalog.h>
 
@@ -303,10 +304,12 @@ private slots:
             QVERIFY(QFile::copy(samples.filePath(id + ".000"), QDir(scratch.path()).filePath(id + ".000")));
 
         MainWindow window;
+        auto* map=window.findChild<MapView*>();
+        QVERIFY(map);
+        map->setFixedSize(800,600);
         window.show();
         window.openDirectory(scratch.path());
         auto* list = window.findChild<QTreeWidget*>();
-        auto* map = window.findChild<MapView*>();
         auto* toggle = window.findChild<QAction*>("dayChartAction");
         auto* status = window.findChild<QLabel*>("dayChartStatus");
         QVERIFY(list && map && toggle && status);
@@ -322,13 +325,14 @@ private slots:
         choose(pacific);
         choose(west);
         QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US3WA03M 的海图。"), 15000);
-        const QImage day = map->grab().toImage();
+        const auto day=enc::reference::demoFrame(*map);
+        QVERIFY(!day.isNull());
         toggle->trigger();
         QVERIFY(status->text().isEmpty());
-        QVERIFY(map->grab().toImage() != day);
+        QVERIFY(enc::reference::demoFrame(*map)!=day);
         toggle->trigger();
         QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("正在显示 US3WA03M 的海图。"), 15000);
-        QCOMPARE(map->grab().toImage(), day);
+        QCOMPARE(enc::reference::demoFrame(*map),day);
     }
 
     // 在旧目录完成但结果仍在 GUI 消息队列时切换，核对最终列表和点选详情。

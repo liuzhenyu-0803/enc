@@ -7,14 +7,14 @@
 #include <QMouseEvent>
 #include <QWheelEvent>
 #include <QtTest>
+#include <QOpenGLWidget>
 
 namespace {
 // 使用逻辑像素采集画布，截图和发送给控件的鼠标位置采用同一单位。
 QImage snapshot(QWidget* canvas)
 {
-    QImage image(canvas->size(), QImage::Format_RGB32);
-    canvas->render(&image);
-    return image;
+    const auto image=canvas->findChild<QOpenGLWidget*>("nativeGlCanvas")->grabFramebuffer();
+    return image.scaled(canvas->size(),Qt::IgnoreAspectRatio,Qt::FastTransformation).convertToFormat(QImage::Format_RGB32);
 }
 
 // 检查底图的红色地理标记确实画在期望的屏幕位置。
@@ -58,12 +58,15 @@ private slots:
         window.openDirectory(QStringLiteral(ENC_UPDATE_FIXTURE_DIR), "overlay-wreck352");
         QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QWidget*>("overlayCanvas"), 20000);
         auto* canvas = window.findChild<QWidget*>("overlayCanvas");
+        auto* status = window.findChild<QLabel*>("nativeFrameStatus");
+        QTRY_VERIFY_WITH_TIMEOUT(status && status->property("ready").toBool(),15000);
         auto* scene = window.findChild<QWidget*>("overlayScene");
         auto* visible = window.findChild<QCheckBox*>("overlayVisible");
         auto* hit = window.findChild<QLabel*>("overlayHit");
         QVERIFY(scene && visible && hit && visible->isChecked());
         QVERIFY(canvas->width() > 300 && canvas->height() > 200);
 
+        QVERIFY(!snapshot(canvas).isNull());
         const QString wreck = QStringLiteral("WRECKS #352");
         const QPoint center(canvas->width()/2, canvas->height()/2);
         QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, center);

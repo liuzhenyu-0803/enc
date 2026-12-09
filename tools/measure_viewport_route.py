@@ -1,4 +1,4 @@
-"""在同一台 Windows PC 上交错重放两个后端的冷索引与复用索引路线。"""
+"""在同一台 Windows PC 上重放原生 OpenGL 的冷索引与复用索引路线。"""
 
 import argparse
 import json
@@ -34,7 +34,7 @@ def main():
     """每次运行使用新进程；同一后端的一对进程仅共享磁盘上的目录索引。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path, help="带有 Release 探针和三图 fixtures 的 CMake 构建目录")
-    parser.add_argument("--rounds", type=int, default=3, help="每种后端的冷/复用成对测量轮数")
+    parser.add_argument("--rounds", type=int, default=3, help="冷/复用成对测量轮数")
     parser.add_argument("--profile", action="store_true", help="为每个停靠点记录分段计时，单独用于归因")
     args = parser.parse_args()
     if args.rounds < 1:
@@ -44,25 +44,19 @@ def main():
     env = runtime_environment(build)
     with tempfile.TemporaryDirectory(prefix="enc-viewport-") as temp:
         for number in range(1, args.rounds + 1):
-            backends = ["raster", "gpu"] if number % 2 else ["gpu", "raster"]
+            index = Path(temp) / str(number)
+            index.mkdir()
             for reuse in (False, True):
-                # 反向运行复用轮，避免某一后端总在同一时段采样。
-                for backend in (reversed(backends) if reuse else backends):
-                    index = Path(temp) / f"{number}-{backend}"
-                    index.mkdir(exist_ok=True)
-                    command = [program, build / "fixtures", "--index", index]
-                    if backend == "gpu":
-                        command.append("--gpu")
-                    if args.profile:
-                        command.append("--profile")
-                    result = subprocess.run(command, env=env, stdout=subprocess.PIPE,
-                                            timeout=180, check=True)
-                    run = json.loads(result.stdout)
-                    expected = (3, 0) if reuse else (0, 3)
-                    if (run["index_reused"], run["index_rebuilt"]) != expected:
-                        raise RuntimeError(f"第 {number} 轮 {backend} 的目录索引计数异常")
-                    print(json.dumps({"round": number, "index": "reused" if reuse else "cold",
-                                      "result": run}, ensure_ascii=False), flush=True)
+                command = [program, build / "fixtures", "--index", index]
+                if args.profile:
+                    command.append("--profile")
+                result = subprocess.run(command, env=env, stdout=subprocess.PIPE, timeout=180, check=True)
+                run = json.loads(result.stdout)
+                expected = (3, 0) if reuse else (0, 3)
+                if (run["index_reused"], run["index_rebuilt"]) != expected:
+                    raise RuntimeError(f"第 {number} 轮的目录索引计数异常")
+                print(json.dumps({"round": number, "index": "reused" if reuse else "cold",
+                                  "result": run}, ensure_ascii=False), flush=True)
 
 
 if __name__ == "__main__":

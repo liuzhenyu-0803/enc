@@ -3,7 +3,7 @@
 #include "feature_inspector.h"
 #include "overlay_scene.h"
 #include "senc_build_settings.h"
-#include <enc/qt/chart_cache.h>
+#include <enc/gl/chart_quilt_layer.h>
 #include <enc/qt/chart_quilt.h>
 #include <enc/qt/map_view.h>
 
@@ -28,6 +28,8 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
+#include <algorithm>
+#include <tuple>
 
 using enc::qt::MapView;
 
@@ -47,9 +49,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     workers_.setMaxThreadCount(1);
     // 拼图参考窗口与主地图有独立的串行队列；换场景时旧任务仍可安全收尾。
     overlayWorkers_.setMaxThreadCount(1);
-    chartCache_ = std::make_shared<enc::qt::ChartCache>(enc::qt::ChartCache::defaultBudgetBytes,
-        enc::qt::OverlayProjection::Geographic,sencBuildSettings(*this));
-
     auto* bar = addToolBar(tr("海图"));
     bar->setMovable(false);
     auto* open = bar->addAction(style()->standardIcon(QStyle::SP_DirOpenIcon), tr("打开海图目录"));
@@ -97,6 +96,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     details_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     panel->addWidget(details_);
     map_ = new MapView(splitter);
+    map_->enableNativeRendering();
     addDisplayControls(bar);
     connect(schemes_, qOverload<int>(&QComboBox::currentIndexChanged), map_, [this](int index) {
         map_->setColorScheme(static_cast<enc::ColorScheme>(schemes_->itemData(index).toInt()));
@@ -165,6 +165,22 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         if (pickedPosition_)
             inspector_->showHits(map_->featuresAt(*pickedPosition_), true);
     });
+    connect(map_, &MapView::chartFramePainted, this, [this] {
+        if (!preparedStatus_.isEmpty() && map_->gpuRenderingEnabled())
+            dayStatus_->setText(std::exchange(preparedStatus_,QString()));
+        showSafetyContours();
+        if (pickedPosition_) inspector_->showHits(map_->featuresAt(*pickedPosition_),true);
+    });
+    auto* renderer=new QLabel(statusBar());
+    renderer->setObjectName("nativeRenderer");
+    statusBar()->addPermanentWidget(renderer);
+    connect(map_, &MapView::gpuRenderingChanged, this, [this,renderer](bool ready,const QString& detail) {
+        if (ready) renderer->setText(tr("原生 OpenGL：%1").arg(detail));
+        else if (!detail.isEmpty()) {
+            renderer->clear();
+            dayStatus_->setText(tr("原生 OpenGL 无法绘制海图：%1").arg(detail));
+        }
+    });
     connect(map_, &MapView::coverageFramePainted, this, &MainWindow::recordFirstFrame);
     connect(map_, &MapView::viewportChanged, this, &MainWindow::clearFeaturePick);
     connect(map_, &MapView::viewportChanged, this, &MainWindow::requestViewport);
@@ -209,7 +225,12 @@ void MainWindow::openDirectory(const QString& path, const QString& scene)
     cancellation_ = token;
     elapsed_.start();
     awaitingFrame_ = false;
+    const auto previousCatalog=sameDirectory ? catalog_ : nullptr;
+    const auto previousLayer=sameDirectory ? nativeQuilt_ : nullptr;
+    const double previousDensity=nativeBuildDensity_;
     quilt_.reset();
+    nativeQuilt_.reset();
+    map_->setNativeFrame({},{});
     catalog_.reset();
     clearDayChart();
     map_->setCatalog(nullptr, sameDirectory);
@@ -225,32 +246,54 @@ void MainWindow::openDirectory(const QString& path, const QString& scene)
     const auto indexPath = qEnvironmentVariable("ENC_CATALOG_CACHE_DIRECTORY",
         QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)).filePath("catalog"));
     const auto cacheDir = std::filesystem::u8path(indexPath.toUtf8().toStdString());
-    using Result = std::pair<std::shared_ptr<enc::Catalog>, std::shared_ptr<const enc::qt::ChartQuilt>>;
+    using Result=std::tuple<std::shared_ptr<enc::Catalog>,std::shared_ptr<const enc::qt::ChartQuilt>,
+                            std::shared_ptr<enc::gl::ChartQuiltLayer>>;
+    const auto build=sencBuildSettings(*map_);
+    nativeBuildDensity_=build.pixelsPerMm;
     auto* watcher = new QFutureWatcher<Result>(this);
     connect(watcher, &QFutureWatcher<Result>::finished, this, [this, token, sameDirectory, watcher] {
         watcher->deleteLater();
         if (token == cancellation_) {
-            const auto result = watcher->result();
-            showCatalog(result.first, result.second, sameDirectory);
+            auto [catalog,quilt,native]=watcher->result();
+            showCatalog(std::move(catalog),std::move(quilt),std::move(native),sameDirectory);
         }
     });
-    watcher->setFuture(QtConcurrent::run(&workers_, [dir, cacheDir, token, cache = chartCache_] () -> Result {
+    watcher->setFuture(QtConcurrent::run(&workers_, [dir,cacheDir,token,build,previousCatalog,previousLayer,previousDensity] () -> Result {
         const auto cancelled = [token] { return token->load(); };
         auto catalog = std::make_shared<enc::Catalog>(enc::readIndexedCatalog(dir, cacheDir, cancelled));
         if (cancelled())
             return {};
-        cache->retainCatalog(*catalog);
-        return {catalog, std::make_shared<enc::qt::ChartQuilt>(*catalog)};
+        auto outline=std::make_shared<enc::qt::ChartQuilt>(*catalog,enc::qt::OverlayProjection::WebMercator);
+        std::shared_ptr<enc::gl::ChartQuiltLayer> native;
+        // 同目录无源数据变化时沿用已解码单元。任何版次、更新或内容变化都使用新快照。
+        if (previousLayer && previousCatalog && previousDensity==build.pixelsPerMm &&
+            previousCatalog->cells.size()==catalog->cells.size() &&
+            std::equal(catalog->cells.begin(),catalog->cells.end(),previousCatalog->cells.begin(),
+                [](const auto& a,const auto& b) {
+                    return a.id==b.id && a.sourcePath==b.sourcePath && a.edition==b.edition &&
+                           a.update==b.update && a.sourceFingerprints==b.sourceFingerprints;
+                }))
+            native=previousLayer;
+        if (!native && !catalog->cells.empty()) {
+            try {
+                native=std::make_shared<enc::gl::ChartQuiltLayer>(*catalog,64u*1024u*1024u,build);
+            } catch (const std::exception& error) {
+                catalog->errors.push_back(error.what());
+            }
+        }
+        return {std::move(catalog),std::move(outline),std::move(native)};
     }));
 }
 
 // 一次发布已完成的边界与摘要，空目录及失败单元的原因可直接查看。
 void MainWindow::showCatalog(std::shared_ptr<enc::Catalog> catalog,
-                             std::shared_ptr<const enc::qt::ChartQuilt> quilt, bool keepManualView)
+                             std::shared_ptr<const enc::qt::ChartQuilt> quilt,
+                             std::shared_ptr<enc::gl::ChartQuiltLayer> native,bool keepManualView)
 {
     residentAfterScan_ = enc::residentDatasetCount();
     catalog_ = std::move(catalog);
     quilt_ = std::move(quilt);
+    nativeQuilt_=std::move(native);
     const QSignalBlocker blocker(list_);
     for (const auto& cell : catalog_->cells)
         new QTreeWidgetItem(list_, {QString::fromStdString(cell.id), tr("1:%1").arg(cell.scale)});
@@ -289,7 +332,9 @@ void MainWindow::showCatalog(std::shared_ptr<enc::Catalog> catalog,
     }
     if (!catalog_->cells.empty())
         requestViewport();
-    if (errorCount == 1 && !list_->currentItem())
+    if (!nativeQuilt_ && !catalog_->cells.empty() && errorCount)
+        dayStatus_->setText(tr("无法准备原生海图：%1").arg(QString::fromStdString(catalog_->errors.back())));
+    else if (errorCount == 1 && !list_->currentItem())
         dayStatus_->setText(QString::fromStdString(catalog_->errors.front()));
 }
 

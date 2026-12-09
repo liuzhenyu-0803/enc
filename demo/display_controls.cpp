@@ -1,7 +1,6 @@
 // 图示选项直接作用于当前地图，各场景和宿主通过同一份设置读取与切换。
 #include "main_window.h"
 #include <enc/qt/map_view.h>
-#include "../sdk/qt/lookup_engine.h"
 #include <QActionGroup>
 #include <QMenu>
 #include <QToolBar>
@@ -22,23 +21,6 @@ void MainWindow::addDisplayControls(QToolBar* bar)
     auto* menu = new QMenu(button);
     button->setMenu(menu);
     bar->addWidget(button);
-    if (!enc::qt::lookupEngine().ready())
-        menu->addAction(tr("显示库不可用：%1").arg(enc::qt::lookupEngine().error()))->setEnabled(false);
-    auto* gpu = menu->addAction(tr("GPU 绘制（实验）"));
-    gpu->setObjectName("gpuRenderingAction");
-    gpu->setCheckable(true);
-    connect(gpu, &QAction::triggered, map_, &enc::qt::MapView::setGpuRenderingEnabled);
-    connect(map_, &enc::qt::MapView::gpuRenderingChanged, this, [this, gpu](bool enabled, QString detail) {
-        const QSignalBlocker lock(gpu);
-        gpu->setChecked(enabled);
-        if (enabled)
-            statusBar()->showMessage(tr("GPU 绘制：%1").arg(detail));
-        else if (!detail.isEmpty())
-            statusBar()->showMessage(tr("已切回普通绘制：%1").arg(detail));
-        else
-            statusBar()->clearMessage();
-    });
-    menu->addSeparator();
     auto bind = [&](QMenu* parent, QString title, QString id, QActionGroup* exclusive,
                     std::function<bool(const Settings&)> checked, std::function<void(Settings&,bool)> change) {
         auto* action = parent->addAction(title);
@@ -57,10 +39,6 @@ void MainWindow::addDisplayControls(QToolBar* bar)
         connect(map_, &enc::qt::MapView::depthDisplayChanged, this, sync);
         sync();
     };
-    auto* guides = menu->addAction(tr("附加尺度提示（用途接边和局部倍率）"));
-    guides->setObjectName("scaleGuides");
-    guides->setCheckable(true);
-    connect(guides, &QAction::toggled, map_, &enc::qt::MapView::setScaleGuidesEnabled);
     auto* cats = new QActionGroup(menu);
     const QStringList titles{tr("基本显示"), tr("标准显示"), tr("其他显示（全部类别）")};
     for (int i = 0; i < titles.size(); ++i)

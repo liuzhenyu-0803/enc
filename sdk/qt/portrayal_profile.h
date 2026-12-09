@@ -1,6 +1,7 @@
 // 真窗口探针只在选定的相机输入期间接收计时；正常绘图不读取时钟。
 #pragma once
 
+#include "../gl/frame_profile.h"
 #include <array>
 #include <chrono>
 #include <map>
@@ -39,6 +40,7 @@ struct Frame {
     ItemTime labelBuilds;
     std::array<ItemTime, 12> styles{};
     std::map<std::string, ItemTime> objects;
+    gl::profile::Totals nativeStages{};
 };
 
 inline thread_local Frame* frame = nullptr;

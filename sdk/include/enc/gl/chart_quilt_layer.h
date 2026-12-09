@@ -7,7 +7,7 @@
 namespace enc::gl {
 struct ChartQuiltOwnership;
 // 第一项为最先命中的实际笔迹。源单元名和 S-57 记录共同标识对象。
-struct QuiltFeature { std::string cellId; FeatureInfo feature; };
+struct QuiltFeature { std::string cellId; FeatureInfo feature; std::optional<double> soundingDepth; };
 
 // 只读帧可以从串行准备队列移交给同一个图层的渲染线程。
 class ChartQuiltFrame {
@@ -19,6 +19,8 @@ public:
     const std::string& referenceCell() const { return referenceCell_; }
     // 查询此帧覆盖掩膜的源单元。经纬度位于无覆盖区时返回空字符串。
     std::string cellAt(GeoPoint point) const;
+    // 可见单元所用安全等深线，次序与 visibleCells 相同。
+    std::vector<std::optional<double>> effectiveSafetyContours(double safety,double deep) const;
     int referenceScale() const { return referenceScale_; }
     bool overzoom() const { return isChartOverzoom(referenceScale_, view_.scaleDenominator); }
     const std::vector<std::string>& errors() const { return errors_; }

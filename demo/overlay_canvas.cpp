@@ -31,14 +31,6 @@ enc::DepthDisplaySettings OverlayCanvas::referenceSettings()
     return settings;
 }
 
-// 单幅场景的画布只持有不可变的已编译海图。
-OverlayCanvas::OverlayCanvas(std::shared_ptr<const enc::qt::ChartOverlay> overlay, enc::GeoPoint anchor, double scale,
-                             enc::qt::OverlayProjection projection, QLabel* hit, QWidget* parent)
-    : OverlayCanvas(OverlayBasemap(projection, anchor), scale, hit, parent)
-{
-    overlay_ = std::move(overlay);
-}
-
 // 多幅场景的请求和结果只属于本画布，离开后不可发布到新窗口。
 OverlayCanvas::OverlayCanvas(std::shared_ptr<const enc::Catalog> catalog, enc::GeoPoint anchor, double scale, QThreadPool& workers,
                              QLabel* hit, QLabel* status, QWidget* parent)
@@ -46,26 +38,26 @@ OverlayCanvas::OverlayCanvas(std::shared_ptr<const enc::Catalog> catalog, enc::G
                     scale, hit, parent)
 {
     quilt_ = new QuiltSceneLayer(std::move(catalog), workers, status, this);
+    native_ = new NativeGlCanvas(*this, {}, status, {}, {}, {});
+    native_->setGeometry(rect());
 }
 
-// 两个绘制后端读取相同帧和独立解码的源记录，点选复用 SDK 的空间查询。
-OverlayCanvas::OverlayCanvas(std::shared_ptr<const enc::qt::ChartOverlay> reference,
-                             std::shared_ptr<const enc::qt::NativeObjects> objects, enc::GeoPoint anchor,
-                             double scale, QLabel* hit, QLabel* status, QWidget* parent,
-                             std::shared_ptr<const enc::gl::ChartBase> base, std::shared_ptr<enc::gl::ChartLayer> layer,
-                             std::shared_ptr<const enc::gl::HazardSymbols> symbols, std::string cellId)
-    : OverlayCanvas(OverlayBasemap(enc::qt::OverlayProjection::WebMercator, anchor, OverlayBasemap::Marks::Wreck),
-                    scale, hit, parent)
+// 原生海图独占图形提交，宿主保留控制点、图例和地图手势。
+OverlayCanvas::OverlayCanvas(enc::GeoPoint anchor, double scale, OverlayBasemap::Marks marks, bool grid, bool fullSettings,
+                             QLabel* hit, QLabel* status, QWidget* parent, std::shared_ptr<const enc::gl::ChartBase> base,
+                             std::shared_ptr<enc::gl::ChartLayer> layer, std::shared_ptr<const enc::gl::HazardSymbols> symbols,
+                             std::string cellId)
+    : OverlayCanvas(OverlayBasemap(enc::qt::OverlayProjection::WebMercator, anchor, marks),scale,hit,parent)
 {
-    overlay_ = std::move(reference);
-    if (layer) {
+    grid_ = grid;
+    if (fullSettings) {
         settings_.textGroups={-1};
         settings_.declutterText=true;
         settings_.symbolizedBoundaries=true;
         settings_.showAtonText=false;
         settings_.showAnchorInfo=false;
     }
-    native_ = new NativeGlCanvas(*this, std::move(objects), std::move(base), status,
+    native_ = new NativeGlCanvas(*this, std::move(base), status,
                                  std::move(layer), std::move(symbols), std::move(cellId));
     native_->setGeometry(rect());
 }
@@ -98,15 +90,6 @@ void OverlayCanvas::setSafety(double contour, double depth)
     settings_.safetyContour=contour;
     settings_.safetyDepth=depth;
     changed();
-}
-
-// 切换仅替换显示表面；宿主持有的相机和当前图层状态可直接复用。
-void OverlayCanvas::setNativeBackend(bool enabled)
-{
-    native_->setVisible(enabled);
-    native_->updateStatus(enabled);
-    if (enabled) native_->update();
-    update();
 }
 
 // 关闭图层同时取消挂起的海图请求及点选。
@@ -146,25 +129,6 @@ void OverlayCanvas::resizeEvent(QResizeEvent*)
         changed();
 }
 
-// 先绘制宿主底图，再调用 SDK 在可绘区域合成透明海图。
-void OverlayCanvas::paintEvent(QPaintEvent*)
-{
-    if (native_ && !native_->isHidden())
-        return;
-    const auto view = frame();
-    QPainter painter(this);
-    if (native_)
-        native_->paintReferenceBase(painter, view);
-    else
-        basemap_.paint(painter, rect(), view);
-    if (layerVisible_) {
-        if (quilt_)
-            quilt_->paint(painter, view, settings_);
-        else
-            overlay_->paint(painter, view, settings_, scheme_);
-    }
-}
-
 // 记录按下时的相机和手势原点，用于稳定的拖动。
 void OverlayCanvas::mousePressEvent(QMouseEvent* event)
 {
@@ -200,10 +164,8 @@ void OverlayCanvas::mouseReleaseEvent(QMouseEvent* event)
 // 对当前发布的图层查询与点击位置对应的源单元和记录。
 void OverlayCanvas::showPick(const QPointF& screen)
 {
-    const auto view = frame();
-    const auto displayed = native_ ? native_->featuresAt(screen) : std::nullopt;
-    const auto hits = displayed ? *displayed : quilt_ ? quilt_->featuresAt(screen, view, logicalDpiX(), settings_)
-                             : overlay_->featuresAt(screen, view, logicalDpiX(), settings_);
+    if (!native_) return;
+    const auto hits = native_->featuresAt(screen);
     QStringList records;
     for (const auto& hit : hits) {
         auto record = QStringLiteral("%1 #%2").arg(QString::fromStdString(hit.feature.objectClass)).arg(hit.feature.recordId);
@@ -217,6 +179,7 @@ void OverlayCanvas::showPick(const QPointF& screen)
 // 用户可以在后台选图期间点击已画出的缓冲区域，新帧到达后用最新归属更新记录。
 void OverlayCanvas::quiltFramePublished()
 {
+    if (native_) native_->repaint();
     if (picked_)
         showPick(*picked_);
     update();
@@ -248,13 +211,22 @@ enc::qt::OverlayFrame OverlayCanvas::frame() const
     return {transform, plotRect(), basemap_.scaleAt(center_.y(), logicalDpiX()) / pixelsPerUnit_,devicePixelRatioF()};
 }
 
+// 准备帧和实际绘制共享同一组四舍五入后的设备像素尺寸。
+enc::gl::ChartBaseView OverlayCanvas::nativeView() const
+{
+    const auto view = frame();
+    const double ratio = devicePixelRatioF();
+    return {center_.x(), center_.y(), pixelsPerUnit_*ratio, double(qRound(width()*ratio)),
+            double(qRound(height()*ratio)), view.scaleDenominator};
+}
+
 // 图层或相机变化时原点选作废；普通重绘不触发后台请求。
 void OverlayCanvas::changed()
 {
     picked_.reset();
     hit_->clear();
     if (quilt_ && layerVisible_ && isVisible())
-        quilt_->request(frame());
+        quilt_->request(nativeView());
     if (native_ && !native_->isHidden())
         native_->update();
     update();

@@ -5,6 +5,7 @@
 #include <enc/depth_display.h>
 #include <enc/gl/overlay_renderer.h>
 #include <enc/portrayal_style.h>
+#include <optional>
 
 namespace enc::gl
 {
@@ -34,6 +35,13 @@ struct ChartDrawRange {
     std::size_t strokeFirst=0,strokeEnd=0;
     float strokeWidth=0;
     bool screenCoverage=false; // 在片元着色器中按有效覆盖裁剪符号与文字。
+    std::optional<double> soundingDepth; // 本段数字或附记所属测点的原始米制深度。
+};
+
+// 同一 SOUNDG 记录可有多个测点，命中值取自当前实际覆盖点击位置的图元。
+struct ChartObjectHit {
+    int objectIndex;
+    std::optional<double> soundingDepth;
 };
 
 // 保存裁剪后的显示几何。点选沿本帧真正提交的三角形逆序检查，覆盖孔洞自然保留。
@@ -42,6 +50,7 @@ struct ChartBaseMesh {
     std::vector<ChartDrawRange> ranges;
     std::vector<Vertex> strokes; // 成对的真实 GL_LINES 端点，拾取和窄线设备复用对应三角形。
     // x、y 为相对相机中心、向东向南的归一化世界坐标。
+    std::vector<ChartObjectHit> objectHitsAt(double x, double y, int priority = -1, double worldPixels = 1., bool covered = true) const;
     std::vector<int> objectsAt(double x, double y, int priority = -1, double worldPixels = 1., bool covered = true) const;
 };
 
@@ -73,6 +82,8 @@ public:
     std::vector<Vertex> fillArea(const ChartBaseView&, const std::vector<Polygon>&, std::array<std::uint8_t,3> color) const;
     const FeatureInfo* feature(int objectIndex) const;
     const std::string& cellId() const;
+    // 使用与实际绘制共享的单元等深线档位。
+    std::optional<double> effectiveSafetyContour(double safety,double deep) const;
     // 墨卡托世界坐标下的有效覆盖，按世界副本处理孔洞与排除区。
     bool covers(double worldX, double worldY) const;
     // 将点符号的实际三角形裁到覆盖区，沿新切边插值纹理坐标。dx/dy 为物理像素。

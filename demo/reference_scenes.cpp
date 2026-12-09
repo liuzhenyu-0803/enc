@@ -180,19 +180,17 @@ bool MainWindow::replayReferenceScene(const QString& id, bool locateSample)
     const bool fullChart = id == QLatin1String("native-gl-chart");
     const bool native = fullChart || hazards || harborBase || id == QLatin1String("native-gl-wreck352");
     if (native || quilt || id == QLatin1String("overlay-wreck352") || id == QLatin1String("mercator-wreck352")) {
-        const auto projection = id == QLatin1String("overlay-wreck352") ? enc::qt::OverlayProjection::Geographic
-                                                                        : enc::qt::OverlayProjection::WebMercator;
-        const auto kind = fullChart ? OverlayScene::Kind::NativeChart : hazards ? OverlayScene::Kind::NativeHazards : harborBase ? OverlayScene::Kind::NativeBase : native ? OverlayScene::Kind::Native :
-                          quilt ? OverlayScene::Kind::Quilt : OverlayScene::Kind::Single;
-        if (overlayScene_ && (!overlayScene_->isVisible() || overlayScene_->projection() != projection || overlayScene_->kind() != kind))
+        const auto kind = fullChart ? OverlayScene::Kind::NativeChart : hazards ? OverlayScene::Kind::NativeHazards :
+                          harborBase ? OverlayScene::Kind::NativeBase : native ? OverlayScene::Kind::Native :
+                          quilt ? OverlayScene::Kind::Quilt : id == "mercator-wreck352" ? OverlayScene::Kind::ThreeControls :
+                          OverlayScene::Kind::Single;
+        if (overlayScene_ && (!overlayScene_->isVisible() || overlayScene_->kind() != kind))
             delete overlayScene_.data();
         if (!overlayScene_) {
-            if (native)
-                overlayScene_ = new OverlayScene(catalog_->cells[index], scene->center, scene->scale, overlayWorkers_, this, kind);
-            else if (quilt)
+            if (quilt)
                 overlayScene_ = new OverlayScene(catalog_, scene->center, scene->scale, overlayWorkers_, this);
             else
-                overlayScene_ = new OverlayScene(catalog_->cells[index], scene->center, scene->scale, projection, workers_, this);
+                overlayScene_ = new OverlayScene(catalog_->cells[index], scene->center, scene->scale, overlayWorkers_, this, kind);
         }
         overlayScene_->resetView();
         overlayScene_->show();

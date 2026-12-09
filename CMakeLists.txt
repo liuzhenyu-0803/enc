@@ -56,7 +56,7 @@ find_path(ENC_S52_DATA_DIR chartsymbols.xml HINTS ENV ENC_S52_DATA_DIR
     DOC "OpenCPN S-52 查找表与三套图集所在目录" REQUIRED)
 
 # 可复用的 Qt 视口适配层与无 Qt 依赖的目录读取分别提供。
-add_library(enc_qt STATIC sdk/qt/map_view.cpp sdk/qt/gpu_map_canvas.cpp sdk/qt/gpu_text.cpp sdk/qt/native_sounding_font.cpp sdk/qt/geo_path.cpp sdk/qt/chart_quilt.cpp
+add_library(enc_qt STATIC sdk/qt/map_view.cpp sdk/qt/native_map_canvas.cpp sdk/qt/gpu_map_canvas.cpp sdk/qt/gpu_text.cpp sdk/qt/native_sounding_font.cpp sdk/qt/geo_path.cpp sdk/qt/chart_quilt.cpp
     sdk/qt/chart_cache.cpp sdk/qt/viewport_charts.cpp sdk/qt/chart_overlay.cpp sdk/qt/quilt_overlay.cpp sdk/qt/native_objects.cpp sdk/qt/native_resources.cpp
     sdk/qt/day_portrayal.cpp sdk/qt/depth_symbols.cpp sdk/qt/nav_symbols.cpp sdk/qt/nav_lights.cpp sdk/qt/nav_flare.cpp sdk/qt/nav_text.cpp
     sdk/qt/feature_query.cpp sdk/qt/hazard_items.cpp sdk/qt/hazard_symbols.cpp sdk/qt/boundary_marks.cpp
@@ -168,6 +168,13 @@ if(BUILD_TESTING)
         --expected "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/quilt/opencpn-quilt-reference.json")
     list(APPEND enc_test_suites quilt_route_reference)
 
+    add_executable(native_main_window_test tests/native_main_window_test.cpp)
+    set_target_properties(native_main_window_test PROPERTIES AUTOMOC ON)
+    target_link_libraries(native_main_window_test PRIVATE enc_ui Qt5::Test)
+    target_compile_definitions(native_main_window_test PRIVATE ENC_QUILT_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures")
+    add_test(NAME native_main_window COMMAND native_main_window_test normalNavigation missingSymbols unavailableOpenGl -o -,txt)
+    list(APPEND enc_test_suites native_main_window)
+
     add_executable(native_quilt_test tests/native_quilt_test.cpp)
     set_target_properties(native_quilt_test PROPERTIES AUTOMOC ON)
     target_link_libraries(native_quilt_test PRIVATE enc_qt Qt5::Test)
@@ -237,7 +244,8 @@ if(BUILD_TESTING)
         add_test(NAME opencpn_frame COMMAND ${enc_frame_check} ${enc_east_seam})
         add_test(NAME opencpn_east_seam COMMAND ${enc_frame_check} ${enc_east_seam} --require-probes-only)
         add_test(NAME opencpn_harbor_native COMMAND ${enc_frame_check} --native ${enc_east_seam})
-        set(enc_pixel_tests opencpn_frame opencpn_east_seam opencpn_harbor_native)
+        add_test(NAME opencpn_main_window_native COMMAND native_main_window_test ordinaryFramebuffer -o -,txt)
+        set(enc_pixel_tests opencpn_frame opencpn_east_seam opencpn_harbor_native opencpn_main_window_native)
         add_executable(check_overzoom tools/check_overzoom.cpp)
         target_link_libraries(check_overzoom PRIVATE enc_qt)
         set(scale_reference "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/portrayal-reference/scale")
@@ -332,13 +340,13 @@ if(BUILD_TESTING)
         set_tests_properties(${enc_test_suites} PROPERTIES ENVIRONMENT_MODIFICATION
             "QT_QPA_FONTDIR=set:$ENV{SystemRoot}/Fonts;PATH=path_list_prepend:${gdal_root}/bin;PATH=path_list_prepend:${qt_bin};OSGEO4W_ROOT=set:${gdal_root};GDAL_DATA=set:${enc_gdal_data};S57_CSV=set:${enc_gdal_data};PROJ_DATA=set:${enc_proj_data};PROJ_LIB=set:${enc_proj_data}")
         # 字形度量和真实 GL 帧缓冲都需要 Windows 窗口系统。
-        set_property(TEST native_overlay native_scene native_marks native_quilt depth_portrayal lookup_engine APPEND PROPERTY ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=set:windows")
+        set_property(TEST native_main_window native_overlay native_scene native_marks native_quilt overlay_scene mercator_overlay mercator_quilt viewport_ui depth_ui nav_ui update_ui viewport_residency coverage reference_scene display_reference obstruction_reference nav_portrayal depth_portrayal lookup_engine APPEND PROPERTY ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=set:windows")
         if(ENC_TEST_OPENCPN_PIXELS)
             set_property(TEST ${enc_pixel_tests} APPEND PROPERTY ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=set:windows" "QT_OPENGL=set:desktop")
         endif()
     elseif(APPLE OR DEFINED ENV{DISPLAY} OR DEFINED ENV{WAYLAND_DISPLAY})
         # 桌面会话或 Xvfb 下，使用宿主选择的 Qt 平台以便创建真实 GL 上下文。
-        set_tests_properties(native_overlay native_scene native_marks native_quilt depth_portrayal lookup_engine PROPERTIES ENVIRONMENT
+        set_tests_properties(native_main_window native_overlay native_scene native_marks native_quilt overlay_scene mercator_overlay mercator_quilt viewport_ui depth_ui nav_ui update_ui viewport_residency coverage reference_scene display_reference obstruction_reference nav_portrayal depth_portrayal lookup_engine PROPERTIES ENVIRONMENT
             "QT_FORCE_STDERR_LOGGING=1;ENC_CATALOG_CACHE_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/Testing/catalog-cache")
     endif()
 endif()

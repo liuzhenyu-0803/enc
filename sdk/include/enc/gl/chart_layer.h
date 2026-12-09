@@ -6,6 +6,12 @@
 namespace enc::gl {
 struct LightRulesCache;
 
+// 被点中的源记录，以及同一组 SOUNDG 中落在该笔迹上的原始米制深度。
+struct ChartFeatureHit {
+    FeatureInfo feature;
+    std::optional<double> soundingDepth;
+};
+
 // 字体由平台宿主提供。返回的字形包含原始定位点、物理避让尺寸和直通道纹理。
 using ChartTextRasterizer=std::function<std::shared_ptr<const WreckLabelImage>(const ChartTextRequest&,ColorScheme,double)>;
 
@@ -18,6 +24,7 @@ public:
     ~ChartLayer();
     // 准备线程可读取此原子快照。计入编译几何和已提交帧的 CPU 副本，共用符号资源由宿主计费。
     std::size_t estimatedCpuBytes() const;
+    std::optional<double> effectiveSafetyContour(double safety,double deep) const;
     bool initialize(const ResolveProc&, bool openGles, std::string& error);
     // 显示独立测深点时必须提供设备字形，缺少则返回明确错误。
     void setSoundingFontProvider(SoundingFontProvider provider);
@@ -32,6 +39,7 @@ public:
                       std::string& error);
     void drawText(const std::array<int,4>& scissor);
     // 查询相对于当前 viewport 左上角的物理像素，第一条是最后实际绘出的可见笔迹。
+    std::vector<ChartFeatureHit> featureHitsAt(double x, double y) const;
     std::vector<FeatureInfo> featuresAt(double x, double y) const;
     void release();
     void contextLost();
