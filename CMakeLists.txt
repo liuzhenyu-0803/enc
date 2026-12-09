@@ -68,7 +68,7 @@ set_target_properties(enc_qt PROPERTIES AUTOMOC ON)
 target_link_libraries(enc_qt PUBLIC enc_sdk enc_gl Qt5::Widgets PRIVATE GDAL::GDAL enc_tess2)
 target_compile_definitions(enc_qt PRIVATE ENC_S52_DEFAULT_DATA_DIR="${ENC_S52_DATA_DIR}")
 
-add_library(enc_ui STATIC demo/main_window.cpp demo/viewport_charts.cpp demo/depth_controls.cpp
+add_library(enc_ui STATIC demo/main_window.cpp demo/tablet_interface.cpp demo/viewport_charts.cpp demo/depth_controls.cpp
     demo/feature_inspector.cpp demo/reference_scenes.cpp demo/display_controls.cpp demo/overlay_scene.cpp
     demo/overlay_basemap.cpp demo/overlay_canvas.cpp demo/quilt_scene_layer.cpp demo/native_gl_canvas.cpp)
 target_include_directories(enc_ui PUBLIC demo)
@@ -172,7 +172,7 @@ if(BUILD_TESTING)
     set_target_properties(native_main_window_test PROPERTIES AUTOMOC ON)
     target_link_libraries(native_main_window_test PRIVATE enc_ui Qt5::Test)
     target_compile_definitions(native_main_window_test PRIVATE ENC_QUILT_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures")
-    add_test(NAME native_main_window COMMAND native_main_window_test coastalOverviewDefaults normalNavigation missingSymbols unavailableOpenGl -o -,txt)
+    add_test(NAME native_main_window COMMAND native_main_window_test tabletProductShell coastalOverviewDefaults normalNavigation missingSymbols unavailableOpenGl -o -,txt)
     list(APPEND enc_test_suites native_main_window)
 
     add_executable(native_quilt_test tests/native_quilt_test.cpp)

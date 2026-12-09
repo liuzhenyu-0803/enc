@@ -1,4 +1,4 @@
-// Qt 海图视口，根据单元的有效覆盖多边形绘制并处理鼠标交互。
+// Qt 海图视口，根据单元的有效覆盖多边形绘制并处理鼠标和触屏操作。
 #pragma once
 
 #include <enc/qt/chart_quilt.h>
@@ -12,6 +12,8 @@
 #include <optional>
 #include <utility>
 #include <vector>
+
+class QTouchEvent;
 
 namespace enc {
 struct Catalog;
@@ -65,6 +67,10 @@ public:
     void focusCell(int index, bool keepManualView = false);
     // 调整中心和缩放以展示目录的整体范围。
     void fitAll();
+    // 允许单指拖动、双指捏合及通过轻触或长按查询海图。
+    void enableTabletInteraction();
+    // 用与滚轮相同的档位绕视口中心缩放。
+    void zoomBySteps(int steps);
     // 切换同一视口的绘图设备，保留相机、已加载的单元和点选状态。
     void setGpuRenderingEnabled(bool enabled);
     // 日常 Demo 用同一窗口承载原生 GL，海图相机采用北向墨卡托。
@@ -84,7 +90,7 @@ public:
 signals:
     // 返回点选单元的目录下标，空白区域返回 -1。
     void cellPicked(int index);
-    // 用户点击了地图；宿主可将此屏幕位置传给 featuresAt，拖动不会触发。
+    // 鼠标点击、轻触和长按都报告逻辑像素；拖动不会触发查询。
     void mapClicked(QPointF screen);
     // 目录设置后，首个带覆盖几何的绘制事件完成。
     void coverageFramePainted();
@@ -98,6 +104,8 @@ signals:
     void chartFramePainted();
 
 protected:
+    // 仅启用触屏时接管触摸事件，其他事件交由 Qt 正常分派。
+    bool event(QEvent* event) override;
     // 根据当前视野裁剪并绘制覆盖边界。
     void paintEvent(QPaintEvent* event) override;
     // 保持自适应视图或用户已选择的缩放与中心。
@@ -132,9 +140,21 @@ private:
     void rebuildScaleGuides();
     // 以屏幕坐标寻找处于当前绘制次序最上方的命中单元。
     int pickCell(const QPointF& screen) const;
+    // 将鼠标和触摸查询通过同一个入口提交给宿主。
+    void pickAt(const QPointF& screen);
+    // 更新相机时共用经度循环、纬度限制和重绘通知。
+    void moveCamera(QPointF center, double pixelsPerDegree);
+    // 原生画布使用物理像素的整数中心，触控和滚轮沿用同一投影。
+    QPointF cameraCenterOnScreen() const;
+    void zoomAt(QPointF world, QPointF screen, double pixelsPerDegree);
+    // 单指与双指之间切换时从当前相机重新建立锚点。
+    void handleTouch(const QTouchEvent& event);
+
+    struct TouchInteraction;
 
     std::unique_ptr<DayPortrayal> dayChart_;
     std::unique_ptr<CoveragePortrayal> coveragePortrayal_;
+    std::unique_ptr<TouchInteraction> touch_;
     GpuMapCanvas* gpuCanvas_ = nullptr;
     NativeMapCanvas* nativeCanvas_ = nullptr;
     double nativeScale_=0;

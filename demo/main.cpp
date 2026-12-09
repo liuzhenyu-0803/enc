@@ -4,10 +4,14 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDir>
+#include <QScreen>
 
 // 启动 Qt 窗口；命令行打开目录与工具栏使用同一条读取路径。
 int main(int argc, char** argv)
 {
+    // 触控目标使用逻辑像素，海图宿主按显示器倍率提交实际 GL 像素。
+    QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+    QApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
     QApplication app(argc, argv);
     QApplication::setApplicationName("EncDemo");
     QCommandLineParser parser;
@@ -23,6 +27,10 @@ int main(int argc, char** argv)
     if (parser.isSet(sceneOption) && !scenes.contains(scene))
         parser.showHelp(2);
     MainWindow window;
+    if (const auto* screen=window.screen()) {
+        const auto available=screen->availableGeometry().size()-QSize(24,48);
+        window.resize(window.size().boundedTo(available));
+    }
     window.show();
     if (!directory.isEmpty())
         window.openDirectory(QDir(directory.first()).absolutePath(), scene);

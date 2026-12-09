@@ -10,12 +10,8 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFileInfo>
-#include <QMenu>
 #include <QSignalBlocker>
 #include <QStatusBar>
-#include <QTabWidget>
-#include <QToolBar>
-#include <QToolButton>
 #include <algorithm>
 #include <iterator>
 
@@ -114,22 +110,15 @@ QStringList MainWindow::referenceSceneIds()
     return ids;
 }
 
-// 每次选择都执行一次定位，因此手动平移后也可以重复选择同一项。
-void MainWindow::addReferenceScenes(QToolBar* bar)
+// 自动验收可触发固定场景，普通窗口不安装场景菜单或测试按钮。
+void MainWindow::installReferenceActions()
 {
-    auto* button = new QToolButton(bar);
-    button->setText(tr("参考场景"));
-    button->setObjectName("referenceScenes");
-    button->setPopupMode(QToolButton::InstantPopup);
-    auto* menu = new QMenu(button);
-    for (const auto& scene : scenes) {
-        auto* action = menu->addAction(QString::fromUtf8(scene.title));
-        const auto id = QString::fromLatin1(scene.id);
+    for (const auto& scene:scenes) {
+        auto* action=new QAction(QString::fromUtf8(scene.title),this);
+        const auto id=QString::fromLatin1(scene.id);
         action->setObjectName(id);
-        connect(action, &QAction::triggered, this, [this, id] { replayReferenceScene(id, true); });
+        connect(action,&QAction::triggered,this,[this,id]{replayReferenceScene(id,true);});
     }
-    button->setMenu(menu);
-    bar->addWidget(button);
 }
 
 // 仅在样本版本吻合时恢复相机与设置，普通目录浏览继续使用原有的自动选图和加载路径。
@@ -199,7 +188,7 @@ bool MainWindow::replayReferenceScene(const QString& id, bool locateSample)
         return true;
     }
     delete overlayScene_.data();
-    sidebar_->setCurrentIndex(0);
+    showPanel(nullptr);
     selectCell(index, false);
     // 恢复详图时由最后的相机定位统一请求一帧，避免短暂提交旧相机的请求。
     const QSignalBlocker blockLayer(dayAction_);

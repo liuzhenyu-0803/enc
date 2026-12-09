@@ -8,23 +8,15 @@
 #include <enc/qt/map_view.h>
 
 #include <QAction>
-#include <QApplication>
-#include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
-#include <QFileDialog>
 #include <QFutureWatcher>
-#include <QHeaderView>
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QSignalBlocker>
-#include <QSplitter>
 #include <QStatusBar>
 #include <QStandardPaths>
-#include <QStyle>
-#include <QTabWidget>
-#include <QToolBar>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
@@ -44,157 +36,64 @@ static QString usageName(int usage)
 // 构建浏览工具栏、单元列表和地图视口，绑定双向点选。
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 {
-    setWindowTitle(tr("海图单元浏览器"));
-    resize(1100, 720);
+    setWindowTitle(tr("海图"));
+    resize(1220,800);
+    setMinimumSize(460,380);
     workers_.setMaxThreadCount(1);
-    // 拼图参考窗口与主地图有独立的串行队列；换场景时旧任务仍可安全收尾。
+    // 参考场景的读取与普通窗口的视口队列相互独立。
     overlayWorkers_.setMaxThreadCount(1);
-    auto* bar = addToolBar(tr("海图"));
-    bar->setMovable(false);
-    auto* open = bar->addAction(style()->standardIcon(QStyle::SP_DirOpenIcon), tr("打开海图目录"));
-    open->setShortcut(QKeySequence::Open);
-    refreshAction_ = bar->addAction(tr("刷新目录"));
-    refreshAction_->setObjectName("refreshDirectoryAction");
-    refreshAction_->setShortcut(Qt::Key_F5);
-    refreshAction_->setEnabled(false);
-    auto* fit = bar->addAction(tr("显示全部"));
-    dayAction_ = bar->addAction(tr("显示海图"));
-    dayAction_->setObjectName("dayChartAction");
-    dayAction_->setCheckable(true);
-    dayAction_->setChecked(true);
-    dayAction_->setToolTip(tr("随视口和比例尺自动选图，显示海图并支持要素点选"));
-    auto* schemeLabel = new QLabel(tr("配色"), bar);
-    schemes_ = new QComboBox(bar);
-    schemes_->setObjectName("chartColorScheme");
-    schemes_->setAccessibleName(schemeLabel->text());
-    schemes_->addItem(tr("日间"), static_cast<int>(enc::ColorScheme::Day));
-    schemes_->addItem(tr("黄昏"), static_cast<int>(enc::ColorScheme::Dusk));
-    schemes_->addItem(tr("夜间"), static_cast<int>(enc::ColorScheme::Night));
-    schemeLabel->setBuddy(schemes_);
-    bar->addWidget(schemeLabel);
-    bar->addWidget(schemes_);
-    addReferenceScenes(bar);
-    errorsAction_ = bar->addAction(tr("查看读取问题"));
-    errorsAction_->setObjectName("catalogErrorsAction");
-    errorsAction_->setEnabled(false);
+    buildInterface();
+    installReferenceActions();
 
-    auto* splitter = new QSplitter(this);
-    sidebar_ = new QTabWidget(splitter);
-    auto* side = new QWidget(sidebar_);
-    auto* panel = new QVBoxLayout(side);
-    panel->setContentsMargins(10, 10, 10, 10);
-    list_ = new QTreeWidget(side);
-    list_->setHeaderLabels({tr("海图单元"), tr("编图比例尺")});
-    list_->setRootIsDecorated(false);
-    list_->setUniformRowHeights(true);
-    list_->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-    panel->addWidget(list_, 1);
-    details_ = new QLabel(tr("点选覆盖区域或列表中的单元，查看属性。"), side);
-    details_->setObjectName("cellDetails");
-    details_->setTextFormat(Qt::PlainText);
-    details_->setWordWrap(true);
-    details_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    panel->addWidget(details_);
-    map_ = new MapView(splitter);
-    map_->enableNativeRendering();
-    // 普通浏览先显示标准图示，并避让互相重叠的海图文字。
-    auto display = map_->depthDisplaySettings();
-    display.displayCategory = 1;
-    display.declutterText = true;
-    map_->setDepthDisplaySettings(display);
-    addDisplayControls(bar);
-    connect(schemes_, qOverload<int>(&QComboBox::currentIndexChanged), map_, [this](int index) {
-        map_->setColorScheme(static_cast<enc::ColorScheme>(schemes_->itemData(index).toInt()));
+    connect(refreshAction_,&QAction::triggered,this,[this]{openDirectory(currentDirectory_);});
+    connect(dayAction_,&QAction::toggled,this,&MainWindow::requestViewport);
+    connect(errorsAction_,&QAction::triggered,this,&MainWindow::showErrors);
+    connect(list_,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem* item) {
+        if (item) selectCell(list_->indexOfTopLevelItem(item),false);
     });
-    addDepthControls(panel);
-    dayStatus_ = new QLabel(side);
-    dayStatus_->setObjectName("dayChartStatus");
-    dayStatus_->setTextFormat(Qt::PlainText);
-    dayStatus_->setWordWrap(true);
-    panel->addWidget(dayStatus_);
-    viewportStats_ = new QLabel(side);
-    viewportStats_->setObjectName("viewportStats");
-    viewportStats_->setWordWrap(true);
-    panel->addWidget(viewportStats_);
-    sidebar_->addTab(side, tr("海图单元"));
-    inspector_ = new FeatureInspector(sidebar_);
-    sidebar_->addTab(inspector_, tr("要素属性"));
-    splitter->addWidget(sidebar_);
-    splitter->addWidget(map_);
-    splitter->setSizes({285, 815});
-    splitter->setStretchFactor(1, 1);
-    setCentralWidget(splitter);
-
-    directory_ = new QLabel(this);
-    directory_->setTextFormat(Qt::PlainText);
-    directory_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    summary_ = new QLabel(tr("请选择海图目录"), this);
-    statusBar()->addWidget(directory_, 1);
-    statusBar()->addPermanentWidget(summary_);
-    connect(open, &QAction::triggered, this, [this] {
-        const auto path = QFileDialog::getExistingDirectory(this, tr("打开 S-57 海图目录"));
-        if (!path.isEmpty())
-            openDirectory(path);
-    });
-    connect(refreshAction_, &QAction::triggered, this, [this] { openDirectory(currentDirectory_); });
-    connect(fit, &QAction::triggered, this, [this] {
-        pendingScene_.clear();
-        selectCell(-1, false);
-        details_->setText(tr("点选覆盖区域或列表中的单元，查看属性。"));
-        map_->fitAll();
-    });
-    connect(dayAction_, &QAction::toggled, this, &MainWindow::requestViewport);
-    connect(errorsAction_, &QAction::triggered, this, &MainWindow::showErrors);
-    connect(list_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
-        if (item)
-            selectCell(list_->indexOfTopLevelItem(item), false);
-    });
-    // 已选行在手动拖动地图后仍可通过再次单击或按回车定位。
-    const auto locate = [this](QTreeWidgetItem* item) {
-        if (item)
-            selectCell(list_->indexOfTopLevelItem(item), true);
+    const auto locate=[this](QTreeWidgetItem* item) {
+        if (item) selectCell(list_->indexOfTopLevelItem(item),true);
     };
-    connect(list_, &QTreeWidget::itemClicked, this, locate);
-    connect(list_, &QTreeWidget::itemActivated, this, locate);
-    connect(map_, &MapView::cellPicked, this, [this](int index) { selectCell(index, false); });
-    connect(map_, &MapView::mapClicked, this, [this](QPointF screen) {
-        if (!dayAction_->isChecked()) {
-            sidebar_->setCurrentIndex(0);
-            return;
-        }
-        pickedPosition_ = screen;
-        inspector_->showHits(map_->featuresAt(screen), false);
-        sidebar_->setCurrentWidget(inspector_);
+    connect(list_,&QTreeWidget::itemClicked,this,locate);
+    connect(list_,&QTreeWidget::itemActivated,this,locate);
+    connect(map_,&MapView::cellPicked,this,[this](int index){selectCell(index,false);});
+    connect(map_,&MapView::mapClicked,this,[this](QPointF screen) {
+        if (!dayAction_->isChecked() || !catalog_ || catalog_->cells.empty()) return;
+        pickedPosition_=screen;
+        inspector_->showHits(map_->featuresAt(screen),false);
+        showPosition(screen);
+        showPanel(inspectionPanel_);
     });
-    connect(map_, &MapView::depthDisplayChanged, this, [this] {
-        if (pickedPosition_)
-            inspector_->showHits(map_->featuresAt(*pickedPosition_), true);
+    connect(map_,&MapView::depthDisplayChanged,this,[this] {
+        if (pickedPosition_) inspector_->showHits(map_->featuresAt(*pickedPosition_),true);
     });
-    connect(map_, &MapView::chartFramePainted, this, [this] {
-        if (!preparedStatus_.isEmpty() && map_->gpuRenderingEnabled())
+    connect(map_,&MapView::chartFramePainted,this,[this] {
+        if (!preparedStatus_.isEmpty() && map_->gpuRenderingEnabled()) {
             dayStatus_->setText(std::exchange(preparedStatus_,QString()));
+            if (dayStatus_->text().contains(tr("海图未显示：")))
+                showMapNotice(tr("部分海图读取失败。可刷新海图目录重试。"));
+        }
         showSafetyContours();
         if (pickedPosition_) inspector_->showHits(map_->featuresAt(*pickedPosition_),true);
     });
-    auto* renderer=new QLabel(statusBar());
-    renderer->setObjectName("nativeRenderer");
-    statusBar()->addPermanentWidget(renderer);
-    connect(map_, &MapView::gpuRenderingChanged, this, [this,renderer](bool ready,const QString& detail) {
-        if (ready) renderer->setText(tr("原生 OpenGL：%1").arg(detail));
+    connect(map_,&MapView::gpuRenderingChanged,this,[this](bool ready,const QString& detail) {
+        if (ready) showMapNotice({});
         else if (!detail.isEmpty()) {
-            renderer->clear();
             dayStatus_->setText(tr("原生 OpenGL 无法绘制海图：%1").arg(detail));
+            showMapNotice(tr("海图暂时无法显示。%1").arg(detail));
         }
     });
-    connect(map_, &MapView::coverageFramePainted, this, &MainWindow::recordFirstFrame);
-    connect(map_, &MapView::viewportChanged, this, &MainWindow::clearFeaturePick);
-    connect(map_, &MapView::viewportChanged, this, &MainWindow::requestViewport);
+    connect(map_,&MapView::coverageFramePainted,this,&MainWindow::recordFirstFrame);
+    connect(map_,&MapView::viewportChanged,this,&MainWindow::clearFeaturePick);
+    connect(map_,&MapView::viewportChanged,this,&MainWindow::updateScale);
+    connect(map_,&MapView::viewportChanged,this,&MainWindow::requestViewport);
 }
 
 void MainWindow::clearFeaturePick()
 {
     pickedPosition_.reset();
     inspector_->clear();
+    if (inspectionPanel_->isVisible()) showPanel(nullptr);
 }
 
 // 关闭时让扫描尽快退出，等待工作线程释放 GDAL 资源。
@@ -217,7 +116,8 @@ void MainWindow::openDirectory(const QString& path, const QString& scene)
     pendingSceneFromMenu_ = false;
     statusBar()->clearMessage();
     clearFeaturePick();
-    sidebar_->setCurrentIndex(0);
+    showPanel(nullptr);
+    showMapNotice({});
     const QDir requested(path);
     const bool sameDirectory = !currentDirectory_.isEmpty() && requested == QDir(currentDirectory_);
     if (!sameDirectory)
@@ -244,6 +144,10 @@ void MainWindow::openDirectory(const QString& path, const QString& scene)
     directory_->setText(QDir::toNativeSeparators(currentDirectory_));
     directory_->setToolTip(directory_->text());
     summary_->setText(tr("正在读取覆盖边界…"));
+    catalogTitle_->setText(requested.dirName());
+    emptyChartMessage_->setText(tr("正在读取海图…"));
+    emptyChartPanel_->show();
+    updateScale();
     errorsAction_->setEnabled(false);
     errorsAction_->setText(tr("查看读取问题"));
     const auto dir = std::filesystem::u8path(currentDirectory_.toUtf8().toStdString());
@@ -306,6 +210,13 @@ void MainWindow::showCatalog(std::shared_ptr<enc::Catalog> catalog,
     errorsAction_->setEnabled(errorCount > 0);
     errorsAction_->setText(errorCount ? tr("读取问题（%1）").arg(errorCount) : tr("查看读取问题"));
     awaitingFrame_ = !catalog_->cells.empty();
+    emptyChartPanel_->setVisible(!awaitingFrame_);
+    if (awaitingFrame_)
+        catalogTitle_->setText(tr("%1 幅海图").arg(catalog_->cells.size()));
+    else {
+        catalogTitle_->setText(tr("未加载海图"));
+        emptyChartMessage_->setText(errorCount ? tr("此目录的海图无法打开。") : tr("此目录中没有 S-57 海图。"));
+    }
     if (awaitingFrame_)
         summary_->setText(tr("%1 个单元已就绪   索引复用 %2 / 重建 %3")
                           .arg(catalog_->cells.size()).arg(catalog_->reusedCells).arg(catalog_->rebuiltCells));
@@ -328,6 +239,7 @@ void MainWindow::showCatalog(std::shared_ptr<enc::Catalog> catalog,
         details_->setText(tr("当前没有显示海图单元。"));
     }
     cameraSignals.unblock();
+    updateScale();
     // 同一目录扫描期间可以再选别的场景；只处理最后一次选择，新目录已清除旧请求。
     if (!pendingScene_.isEmpty()) {
         const auto scene = pendingScene_;
@@ -337,9 +249,10 @@ void MainWindow::showCatalog(std::shared_ptr<enc::Catalog> catalog,
     }
     if (!catalog_->cells.empty())
         requestViewport();
-    if (!nativeQuilt_ && !catalog_->cells.empty() && errorCount)
+    if (!nativeQuilt_ && !catalog_->cells.empty() && errorCount) {
         dayStatus_->setText(tr("无法准备原生海图：%1").arg(QString::fromStdString(catalog_->errors.back())));
-    else if (errorCount == 1 && !list_->currentItem())
+        showMapNotice(tr("无法显示海图。请在海图目录中查看读取问题。"));
+    } else if (errorCount == 1 && !list_->currentItem())
         dayStatus_->setText(QString::fromStdString(catalog_->errors.front()));
 }
 

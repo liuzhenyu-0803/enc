@@ -9,6 +9,7 @@
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QLabel>
+#include <QPushButton>
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QRegularExpression>
@@ -92,7 +93,12 @@ private slots:
         QCOMPARE(decodes(*stats), 1);
         const auto row = list->findItems(west, Qt::MatchExactly).value(0);
         QVERIFY(row);
+        auto* catalogButton=window.findChild<QPushButton*>("catalogButton");
+        QVERIFY(catalogButton);
+        QTest::mouseClick(catalogButton,Qt::LeftButton);
+        QVERIFY(list->isVisible());
         QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, list->visualItemRect(row).center());
+        QTest::mouseClick(catalogButton,Qt::LeftButton);
         zoom(*map, 4);
         QTRY_VERIFY_WITH_TIMEOUT(only(west), 15000);
         panTo(*map, -76.575, 39.224);

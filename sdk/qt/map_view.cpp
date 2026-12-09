@@ -14,6 +14,8 @@
 #include <QApplication>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QTimer>
+#include <QTouchEvent>
 #include <QVariant>
 #include <QWheelEvent>
 
@@ -113,6 +115,16 @@ QPointF mousePosition(const QMouseEvent* event)
 
 namespace enc::qt {
 
+// 每组触点共用一个相机锚点。切换手势时重新建立基线，抬手后不继承旧坐标。
+struct MapView::TouchInteraction {
+    enum class State { Idle, Pressed, Held, Panning, Pinching };
+    State state=State::Idle;
+    QTimer hold;
+    int first=-1, second=-1;
+    QPointF start, position, anchor;
+    double distance=0, pixels=0;
+};
+
 MapView::MapView(QWidget* parent) : QWidget(parent)
 {
     setMinimumSize(240, 180);
@@ -122,6 +134,20 @@ MapView::MapView(QWidget* parent) : QWidget(parent)
 
 // 绘制缓存独立于解码结果，目录变化或清除时立刻释放。
 MapView::~MapView() = default;
+
+// 控件接受触摸后，Qt 不会再把同一触点转换成一次额外的鼠标点击。
+void MapView::enableTabletInteraction()
+{
+    if (touch_) return;
+    touch_=std::make_unique<TouchInteraction>();
+    setAttribute(Qt::WA_AcceptTouchEvents);
+    touch_->hold.setSingleShot(true);
+    connect(&touch_->hold,&QTimer::timeout,this,[this] {
+        if (touch_->state!=TouchInteraction::State::Pressed) return;
+        touch_->state=TouchInteraction::State::Held;
+        pickAt(touch_->position);
+    });
+}
 
 // 保留同一个 MapView 和帧数据，只在启用时创建可接收硬件绘图指令的子视口。
 void MapView::setGpuRenderingEnabled(bool enabled)
@@ -712,6 +738,125 @@ void MapView::resizeEvent(QResizeEvent* event)
     }
 }
 
+// 接管从落指到释放或取消的整个触屏序列，保留鼠标、滚轮和键盘的原有事件路径。
+bool MapView::event(QEvent* event)
+{
+    if (touch_ && (event->type()==QEvent::TouchBegin || event->type()==QEvent::TouchUpdate ||
+                   event->type()==QEvent::TouchEnd || event->type()==QEvent::TouchCancel)) {
+        handleTouch(*static_cast<QTouchEvent*>(event));
+        event->accept();
+        return true;
+    }
+    return QWidget::event(event);
+}
+
+// 单指拖动固定落指位置，双指将初始中点下的地理位置映射到移动后的中点。
+void MapView::handleTouch(const QTouchEvent& event)
+{
+    using State=TouchInteraction::State;
+    auto& t=*touch_;
+    const auto& points=event.touchPoints();
+    if (event.type()==QEvent::TouchEnd || event.type()==QEvent::TouchCancel) {
+        t.hold.stop();
+        const bool mayTap=event.type()==QEvent::TouchEnd && t.state==State::Pressed;
+        t.state=State::Idle;
+        if (!mayTap) return;
+        for (const auto& point:points)
+            if (point.id()==t.first) t.position=point.pos();
+        if (QRectF(rect()).contains(t.position) &&
+            (t.position-t.start).manhattanLength()<QApplication::startDragDistance()) pickAt(t.position);
+        return;
+    }
+
+    const QTouchEvent::TouchPoint* first=nullptr;
+    const QTouchEvent::TouchPoint* second=nullptr;
+    for (const auto& point:points) {
+        if (point.state()==Qt::TouchPointReleased) continue;
+        if (!first) first=&point;
+        else { second=&point; break; }
+    }
+    if (!first) return;
+    if (second) {
+        if (second->id()<first->id()) std::swap(first,second);
+        const auto middle=(first->pos()+second->pos())*.5;
+        const auto between=second->pos()-first->pos();
+        const auto distance=std::hypot(between.x(),between.y());
+        t.hold.stop();
+        if (t.state!=State::Pinching || t.first!=first->id() || t.second!=second->id() || t.distance<1.) {
+            t.state=State::Pinching;
+            t.first=first->id();
+            t.second=second->id();
+            t.anchor=center_+(middle-cameraCenterOnScreen())/pixelsPerDegree_;
+            t.distance=distance;
+            t.pixels=pixelsPerDegree_;
+        } else if (distance>=1.) {
+            zoomAt(t.anchor,middle,t.pixels*distance/t.distance);
+        }
+        return;
+    }
+
+    t.position=first->pos();
+    if (t.state==State::Idle || t.state==State::Pinching || t.first!=first->id()) {
+        const bool newPress=event.type()==QEvent::TouchBegin;
+        t.hold.stop();
+        t.state=newPress ? State::Pressed : State::Panning;
+        t.start=t.position;
+        t.first=first->id();
+        t.anchor=center_;
+        if (newPress) t.hold.start(500);
+        return;
+    }
+    const auto delta=t.position-t.start;
+    if (t.state!=State::Panning && delta.manhattanLength()<QApplication::startDragDistance()) return;
+    t.hold.stop();
+    t.state=State::Panning;
+    moveCamera(t.anchor-delta/pixelsPerDegree_,pixelsPerDegree_);
+}
+
+// 逻辑像素与原生图面像素对齐，兼顾高 DPI 和附件的奇数宽高。
+QPointF MapView::cameraCenterOnScreen() const
+{
+    if (!nativeCanvas_) return QPointF(width()*.5,height()*.5);
+    const auto ratio=devicePixelRatioF();
+    return QPointF(qRound(width()*ratio)/2,qRound(height()*ratio)/2)/ratio;
+}
+
+// 滚轮、手势和屏幕缩放按钮共用缩放边界与锚点公式。
+void MapView::zoomAt(QPointF world, QPointF screen, double pixelsPerDegree)
+{
+    const auto zoom=std::clamp(pixelsPerDegree,width()/geo::maxViewportDegrees,geo::maxPixelsPerDegree);
+    moveCamera(world-(screen-cameraCenterOnScreen())/zoom,zoom);
+}
+
+void MapView::zoomBySteps(int steps)
+{
+    if (steps) zoomAt(center_,cameraCenterOnScreen(),pixelsPerDegree_*std::pow(1.35,steps));
+}
+
+// 只有真实的视口变化才提交工作，避免在缩放或纬度边界反复排队。
+void MapView::moveCamera(QPointF center, double pixelsPerDegree)
+{
+    center.setX(std::remainder(center.x(),period));
+    const auto limit=nativeCanvas_ ? 180. : 90.;
+    center.setY(std::clamp(center.y(),-limit,limit));
+    if (center==center_ && pixelsPerDegree==pixelsPerDegree_) return;
+    autoFit_=false;
+    nativeScale_=0;
+    center_=center;
+    pixelsPerDegree_=pixelsPerDegree;
+    scheduleFrame();
+    emit viewportChanged();
+}
+
+// 点选图幅与要素共用同一屏幕位置。
+void MapView::pickAt(const QPointF& screen)
+{
+    selected_=pickCell(screen);
+    scheduleFrame();
+    emit cellPicked(selected_);
+    emit mapClicked(screen);
+}
+
 void MapView::mousePressEvent(QMouseEvent* event)
 {
     if (event->button() != Qt::LeftButton) {
@@ -732,14 +877,7 @@ void MapView::mouseMoveEvent(QMouseEvent* event)
     if (!dragging_ && delta.manhattanLength() < QApplication::startDragDistance())
         return;
     dragging_ = true;
-    autoFit_ = false;
-    nativeScale_=0;
-    center_ = pressCenter_ - delta / pixelsPerDegree_;
-    center_.setX(std::remainder(center_.x(), period));
-    const auto limit=nativeCanvas_ ? 180. : 90.;
-    center_.setY(std::clamp(center_.y(),-limit,limit));
-    scheduleFrame();
-    emit viewportChanged();
+    moveCamera(pressCenter_-delta/pixelsPerDegree_,pixelsPerDegree_);
 }
 
 void MapView::mouseReleaseEvent(QMouseEvent* event)
@@ -749,13 +887,7 @@ void MapView::mouseReleaseEvent(QMouseEvent* event)
         return;
     }
     setCursor(Qt::OpenHandCursor);
-    if (!dragging_) {
-        const auto screen = mousePosition(event);
-        selected_ = pickCell(screen);
-        scheduleFrame();
-        emit cellPicked(selected_);
-        emit mapClicked(screen);
-    }
+    if (!dragging_) pickAt(mousePosition(event));
     dragging_ = false;
 }
 
@@ -766,17 +898,8 @@ void MapView::wheelEvent(QWheelEvent* event)
     if (steps == 0)
         return;
     const QPointF screen = event->position();
-    const QPointF anchor = mapTransform().inverted().map(screen);
-    autoFit_ = false;
-    nativeScale_=0;
-    pixelsPerDegree_ = std::clamp(pixelsPerDegree_ * std::pow(1.35, steps),
-                                  width() / geo::maxViewportDegrees, geo::maxPixelsPerDegree);
-    center_ = anchor - (screen - QPointF(width() * 0.5, height() * 0.5)) / pixelsPerDegree_;
-    center_.setX(std::remainder(center_.x(), period));
-    const auto limit=nativeCanvas_ ? 180. : 90.;
-    center_.setY(std::clamp(center_.y(),-limit,limit));
-    scheduleFrame();
-    emit viewportChanged();
+    const auto anchor=center_+(screen-cameraCenterOnScreen())/pixelsPerDegree_;
+    zoomAt(anchor,screen,pixelsPerDegree_*std::pow(1.35,steps));
     event->accept();
 }
 

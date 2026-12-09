@@ -14,13 +14,16 @@
 #include <QImage>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTouchEvent>
 #include <QTreeWidget>
 #include <QWheelEvent>
 #include <QtTest>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <utility>
 
@@ -63,6 +66,16 @@ void openView(MapView& view, const enc::Catalog& catalog)
     view.setCatalog(&catalog);
     view.fitAll();
     QApplication::processEvents();
+}
+
+// 平板界面按需弹出目录；集成用例点选图幅前走同一个入口。
+void openCatalogDrawer(MainWindow& window, const QTreeWidget& list)
+{
+    if (list.isVisible()) return;
+    auto* button=window.findChild<QPushButton*>("catalogButton");
+    QVERIFY(button);
+    QTest::mouseClick(button,Qt::LeftButton);
+    QTRY_VERIFY(list.isVisible());
 }
 
 // 将用户选择的目录转为文件系统原生路径，保留 Windows 中文目录名。
@@ -169,6 +182,82 @@ private slots:
         QApplication::sendEvent(&view, &wheel);
         QVERIFY(before != view.grab().toImage());
         QCOMPARE(clickMap(view, dragged), -1);
+    }
+
+    // 验证原生画布子控件与传统画布的触点都能交给地图宿主。
+    void tabletGestures_data()
+    {
+        QTest::addColumn<bool>("native");
+        QTest::newRow("coverage") << false;
+        QTest::newRow("native") << true;
+    }
+
+    // 用 Qt 触屏事件序列覆盖轻触、长按、拖动、捏合和系统取消。
+    void tabletGestures()
+    {
+        QFETCH(bool,native);
+        enc::Catalog catalog;
+        catalog.cells.push_back(cell("TOUCH",rectangle(-10,10,-8,8)));
+        MapView view;
+        if (native) view.enableNativeRendering();
+        view.enableTabletInteraction();
+        openView(view,catalog);
+        auto* device=QTest::createTouchDevice(QTouchDevice::TouchScreen);
+        auto touch=QTest::touchEvent(&view,device,false);
+        QSignalSpy picks(&view,&MapView::mapClicked);
+        const QPoint middle(400,300);
+
+        touch.press(0,middle,&view).commit();
+        QCOMPARE(picks.count(),0);
+        touch.release(0,middle,&view).commit();
+        QCOMPARE(picks.count(),1);
+        QCOMPARE(picks.takeFirst().first().toPointF(),QPointF(middle));
+
+        touch.press(0,middle,&view).commit();
+        QTRY_COMPARE(picks.count(),1);
+        touch.release(0,middle,&view).commit();
+        QCOMPARE(picks.count(),1);
+        picks.clear();
+
+        const auto beforeDrag=view.viewport();
+        const auto dragged=middle+QPoint(90,30);
+        touch.press(0,middle,&view).commit();
+        touch.move(0,dragged,&view).commit();
+        touch.release(0,dragged,&view).commit();
+        QCOMPARE(picks.count(),0);
+        QVERIFY(view.viewport().bounds.center().x()<beforeDrag.bounds.center().x());
+        QCOMPARE(view.viewport().pixelsPerDegree,beforeDrag.pixelsPerDegree);
+
+        const auto worldAt=[&](QPointF pixel) {
+            const auto camera=view.viewport();
+            return camera.bounds.topLeft()+pixel/camera.pixelsPerDegree;
+        };
+        const QPoint pinchStart(380,240),pinchEnd(414,269);
+        const auto worldAnchor=worldAt(pinchStart);
+        touch.press(0,pinchStart-QPoint(40,0),&view).press(1,pinchStart+QPoint(40,0),&view).commit();
+        touch.move(0,pinchEnd-QPoint(80,0),&view).move(1,pinchEnd+QPoint(80,0),&view).commit();
+        QCOMPARE(view.viewport().pixelsPerDegree,2*beforeDrag.pixelsPerDegree);
+        QVERIFY((worldAt(pinchEnd)-worldAnchor).manhattanLength()<1e-9);
+        touch.release(1,pinchEnd+QPoint(80,0),&view).stationary(0).commit();
+        const auto beforeFollowingFinger=view.viewport();
+        touch.move(0,pinchEnd,&view).commit();
+        const auto moved=view.viewport().bounds.center().x()-beforeFollowingFinger.bounds.center().x();
+        QVERIFY(std::abs(moved+80/beforeFollowingFinger.pixelsPerDegree)<1e-9);
+        touch.release(0,pinchEnd,&view).commit();
+        QCOMPARE(picks.count(),0);
+
+        touch.press(0,middle,&view).commit();
+        QTouchEvent cancel(QEvent::TouchCancel,device);
+        QApplication::sendEvent(&view,&cancel);
+        touch.release(0,middle,&view).commit();
+        QTest::qWait(550);
+        QCOMPARE(picks.count(),0);
+
+        const auto beforeButton=view.viewport();
+        view.zoomBySteps(-1);
+        QVERIFY(view.viewport().pixelsPerDegree<beforeButton.pixelsPerDegree);
+        QVERIFY((view.viewport().bounds.center()-beforeButton.bounds.center()).manhattanLength()<1e-9);
+        QCOMPARE(clickMap(view,middle),0);
     }
 
     // 可选的集成用例用真实目录读取元数据，并等待同一个地图控件完成绘制。
@@ -315,7 +404,8 @@ private slots:
         QVERIFY(list && map && toggle && status);
         QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 2, 15000);
         // 按名字命中真实行，使用与用户单击列表相同的路径。
-        const auto choose = [list](const QString& id) {
+        const auto choose = [&window,list](const QString& id) {
+            openCatalogDrawer(window,*list);
             const auto found = list->findItems(id, Qt::MatchExactly);
             QCOMPARE(found.size(), 1);
             QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier,
@@ -375,6 +465,7 @@ private slots:
         QCOMPARE(item->text(0), chosen);
         QCOMPARE(item->text(1), QStringLiteral("1:1500000"));
 
+        openCatalogDrawer(window,*list);
         QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier,
                           list->visualItemRect(item).center());
         const auto labels = window.findChildren<QLabel*>();

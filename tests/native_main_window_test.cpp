@@ -5,6 +5,7 @@
 #include <enc/qt/map_view.h>
 #include <enc/chart_palette.h>
 #include <enc/gl/chart_base.h>
+#include <QAbstractButton>
 #include <QAction>
 #include <QComboBox>
 #include <QFile>
@@ -21,6 +22,7 @@
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTreeWidget>
+#include <QToolBar>
 #include <QtTest>
 #include <algorithm>
 #include <cmath>
@@ -139,6 +141,84 @@ void runChild(const QString& method, const QProcessEnvironment& env)
 class NativeMainWindowTest final : public QObject {
     Q_OBJECT
 private slots:
+    // 从空态打开真图，用相同窗口验收控制区、抽屉和逐级点选。
+    void tabletProductShell()
+    {
+        MainWindow window;
+        auto* map=window.findChild<MapView*>();
+        auto* catalog=window.findChild<QWidget*>("catalogPanel");
+        auto* settings=window.findChild<QWidget*>("settingsPanel");
+        auto* inspection=window.findChild<QWidget*>("inspectionPanel");
+        const auto* empty=window.findChild<QWidget*>("emptyChartPanel");
+        auto* catalogButton=window.findChild<QAbstractButton*>("catalogButton");
+        auto* settingsButton=window.findChild<QAbstractButton*>("settingsButton");
+        auto* zoomIn=window.findChild<QAbstractButton*>("zoomInButton");
+        auto* zoomOut=window.findChild<QAbstractButton*>("zoomOutButton");
+        auto* overview=window.findChild<QAbstractButton*>("overviewButton");
+        QVERIFY(map && catalog && settings && inspection && empty);
+        QVERIFY(catalogButton && settingsButton && zoomIn && zoomOut && overview);
+        window.resize(1000,700);
+        window.show();
+        QTRY_VERIFY(empty->isVisible());
+        QVERIFY(map->testAttribute(Qt::WA_AcceptTouchEvents));
+        QVERIFY(!catalog->isVisible() && !settings->isVisible() && !inspection->isVisible());
+        for (auto* toolbar:window.findChildren<QToolBar*>()) QVERIFY(!toolbar->isVisible());
+        for (auto name:{"viewportStats","nativeRenderer"})
+            if (auto* diagnostic=window.findChild<QLabel*>(name)) QVERIFY(!diagnostic->isVisible());
+
+        const auto mapSize=map->size();
+        QTest::mouseClick(catalogButton,Qt::LeftButton);
+        QTRY_VERIFY(catalog->isVisible());
+        QCOMPARE(map->size(),mapSize);
+        QTest::mouseClick(settingsButton,Qt::LeftButton);
+        QTRY_VERIFY(settings->isVisible() && !catalog->isVisible());
+        QTest::mouseClick(settingsButton,Qt::LeftButton);
+        QTRY_VERIFY(!settings->isVisible());
+        QCOMPARE(map->size(),mapSize);
+
+        const auto directory=QDir(QStringLiteral(ENC_QUILT_FIXTURE_DIR)).filePath("ENC_ROOT/US5BALBA");
+        window.openDirectory(directory);
+        auto* gl=map->findChild<QOpenGLWidget*>("nativeChartCanvas");
+        QTRY_VERIFY_WITH_TIMEOUT(published(gl,{west}) && !empty->isVisible(),30000);
+        QCOMPARE(map->size(),mapSize);
+        const auto initial=map->nativeView();
+        QTest::mouseClick(zoomIn,Qt::LeftButton);
+        const auto zoomed=map->nativeView();
+        QVERIFY(zoomed.worldPixels>initial.worldPixels);
+        QTest::mouseClick(zoomOut,Qt::LeftButton);
+        QVERIFY(map->nativeView().worldPixels<zoomed.worldPixels);
+        QTest::mouseClick(overview,Qt::LeftButton);
+        QVERIFY(std::abs(map->nativeView().worldPixels-initial.worldPixels)<0.001);
+
+        auto* other=window.findChild<QAction*>("displayCategory2");
+        auto* objects=window.findChild<QComboBox*>("pickedObjects");
+        auto* properties=window.findChild<QTableWidget*>("featureProperties");
+        auto* technical=window.findChild<QAbstractButton*>("featureTechnicalDetails");
+        QVERIFY(other && objects && properties && technical);
+        other->trigger();
+        map->setView({-76.5779364,39.2159234},6000.);
+        const QPoint anchor(map->width()/2,map->height()/2);
+        QTRY_VERIFY_WITH_TIMEOUT(wreckAt(*map,anchor),30000);
+        QTest::mouseClick(map,Qt::LeftButton,Qt::NoModifier,anchor);
+        QTRY_VERIFY(inspection->isVisible());
+        QCOMPARE(map->size(),mapSize);
+        const int wreck=objects->findText(QStringLiteral("^WRECKS.*#352$"),Qt::MatchRegularExpression);
+        QVERIFY(wreck>=0);
+        objects->setCurrentIndex(wreck);
+        QCOMPARE(propertyRow(*properties,tr("来源单元")),west);
+        QCOMPARE(propertyRow(*properties,tr("记录号 RCID")),QStringLiteral("352"));
+        const auto record=properties->findItems(tr("记录号 RCID"),Qt::MatchExactly);
+        QCOMPARE(record.size(),1);
+        QVERIFY(properties->isRowHidden(record.front()->row()));
+        QTest::mouseClick(technical,Qt::LeftButton);
+        QVERIFY(!properties->isRowHidden(record.front()->row()));
+        QTest::mouseClick(technical,Qt::LeftButton);
+        QVERIFY(properties->isRowHidden(record.front()->row()));
+        QTest::mouseClick(zoomIn,Qt::LeftButton);
+        QTRY_VERIFY(!inspection->isVisible());
+        QCOMPARE(map->size(),mapSize);
+    }
+
     // 用截图中的沿岸单元验证启动菜单，并在同一相机比较全量文字与避让后的实际画面。
     void coastalOverviewDefaults()
     {

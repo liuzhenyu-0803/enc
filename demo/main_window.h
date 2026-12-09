@@ -16,11 +16,11 @@ class QListWidget;
 class QVBoxLayout;
 class QTreeWidget;
 class QAction;
-class QToolBar;
+class QPushButton;
+class ChartWorkspace;
 class QComboBox;
 class QCheckBox;
 class QDoubleSpinBox;
-class QTabWidget;
 class FeatureInspector;
 class OverlayScene;
 namespace enc::qt { class MapView; class ChartQuilt; }
@@ -33,9 +33,9 @@ public:
     ~MainWindow() override;
     // 打开目录；可在此目录发布后立即重放一个指定的验收场景。
     void openDirectory(const QString& directory, const QString& scene = {});
-    // 命令行与工具栏使用同一组场景标识。
+    // 命令行诊断使用固定的场景标识。
     static QStringList referenceSceneIds();
-    // 可从命令行或菜单定位场景；未指定目录时可查找构建内的样本。
+    // 从命令行或验收调用定位场景；未指定目录时可查找构建内的样本。
     bool replayReferenceScene(const QString& id, bool locateSample = false);
 
 private:
@@ -49,10 +49,15 @@ private:
     // 在侧栏安装水深设置，显示当前各图幅实际采用的等深线。
     void addDepthControls(QVBoxLayout* panel);
     void showSafetyContours();
-    // 在工具栏加入固定场景菜单，并用正常的视口路径重放选中的场景。
-    void addReferenceScenes(QToolBar* bar);
-    // 从工具栏按独立开关选择图示表、显示类别和文字组。
-    void addDisplayControls(QToolBar* bar);
+    // 产品界面和程序化验收入口共用原生视口。
+    void buildInterface();
+    void installReferenceActions();
+    void addDisplayControls(QVBoxLayout* panel);
+    void chooseDirectory();
+    void showPanel(QWidget* panel);
+    void showMapNotice(const QString& text);
+    void showPosition(QPointF position);
+    void updateScale();
     // 切换视口或目录后撤下原点击位置的属性。
     void clearFeaturePick();
     void showCacheStats(double scale, const enc::gl::QuiltCacheStats& stats);
@@ -74,7 +79,17 @@ private:
     QDoubleSpinBox* depthInput_;
     QCheckBox* soundings_;
     QListWidget* safetyContours_;
-    QTabWidget* sidebar_;
+    ChartWorkspace* workspace_;
+    QWidget* catalogPanel_;
+    QWidget* settingsPanel_;
+    QWidget* inspectionPanel_;
+    QWidget* emptyChartPanel_;
+    QPushButton* catalogButton_;
+    QPushButton* settingsButton_;
+    QLabel* catalogTitle_;
+    QLabel* emptyChartMessage_;
+    QLabel* positionLabel_;
+    QLabel* scaleLabel_;
     FeatureInspector* inspector_;
     std::optional<QPointF> pickedPosition_;
     QString currentDirectory_;

@@ -35,8 +35,10 @@ void MainWindow::requestViewport()
     if (!catalog_ || !nativeQuilt_) return;
     if (!dayAction_->isChecked()) {
         clearDayChart();
+        showMapNotice(tr("海图图层已隐藏"));
         return;
     }
+    showMapNotice({});
     if (dayCancellation_) dayCancellation_->store(true);
     dayCancellation_=std::make_shared<std::atomic_bool>(false);
     preparedStatus_.clear();
@@ -65,6 +67,7 @@ void MainWindow::startViewport()
         if (!ready.frame) {
             map_->clearQuiltFrame();
             dayStatus_->setText(ready.error);
+            showMapNotice(tr("无法显示此处的海图。请刷新海图目录。"));
             return;
         }
         QStringList ids,errors;
@@ -75,11 +78,16 @@ void MainWindow::startViewport()
                                       : tr("正在显示 %1 的海图。").arg(ids.join(QStringLiteral("、")));
         if (!errors.isEmpty()) description+="\n"+errors.join("\n")+tr("\n可按 F5 刷新目录重试。");
         // 非空帧要等原生提交完成才显示「正在显示」。解码成功无法证明 GL 已绘制。
-        if (ids.isEmpty()) dayStatus_->setText(description);
-        else preparedStatus_=description;
+        if (ids.isEmpty()) {
+            dayStatus_->setText(description);
+            showMapNotice(errors.isEmpty() ? tr("当前视口没有可显示的海图") : tr("无法显示此处的海图。请刷新海图目录。"));
+        } else preparedStatus_=description;
         map_->setNativeFrame(layer,ready.frame);
         const auto contextError=map_->nativeRenderError();
-        if (!contextError.isEmpty()) dayStatus_->setText(tr("原生 OpenGL 无法绘制海图：%1").arg(contextError));
+        if (!contextError.isEmpty()) {
+            dayStatus_->setText(tr("原生 OpenGL 无法绘制海图：%1").arg(contextError));
+            showMapNotice(tr("海图暂时无法显示。%1").arg(contextError));
+        }
         showCacheStats(camera.scaleDenominator,ready.stats);
         if (timing && enc::qt::profile::frame) {
             enc::qt::profile::frame->read=*timing;

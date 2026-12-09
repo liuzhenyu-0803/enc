@@ -7,9 +7,10 @@
 
 class QComboBox;
 class QLabel;
+class QPushButton;
 class QTableWidget;
 
-// 按 SDK 返回的显示顺序列出点选对象，并原样展示所选对象的源属性。
+// 按海图显示顺序列出点选对象，先显示常用信息，按需展开 S-57 源属性。
 class FeatureInspector final : public QWidget {
 public:
     explicit FeatureInspector(QWidget* parent = nullptr);
@@ -21,8 +22,12 @@ public:
 private:
     // 从当前结果中取出指定对象的类别、名称、来源和原始字段。
     void showObject(int index);
+    void updateTechnicalRows();
+    QLabel* title_;
     QLabel* status_;
     QComboBox* objects_;
     QTableWidget* table_;
+    QPushButton* technical_;
+    int summaryRows_=0;
     std::vector<enc::qt::FeatureHit> hits_;
 };
