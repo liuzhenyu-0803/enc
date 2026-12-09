@@ -150,6 +150,7 @@ DayChart selectNativeObjects(const DayChart& chart, int areaId, int wreckId)
     const int waterIndex = objectIndex(chart, "DEPARE", areaId);
     const int shipIndex = objectIndex(chart, "WRECKS", wreckId);
     DayChart result;
+    result.compilationScale=chart.compilationScale;
     result.objects = {chart.objects[waterIndex], chart.objects[shipIndex]};
     for (const auto& feature : chart.features) {
         if (feature.objectIndex == waterIndex && feature.object == DayObject::DepthArea && !feature.areas.empty()) {
@@ -178,12 +179,16 @@ NativeObjects buildNativeObjects(const Cell& cell, const DayChart& chart, int ar
     const auto coverage = geo::coveragePath(cell, mercator);
     const auto anchor = geo::projectAnchor(wreck.position, coverage.boundingRect().center().x(), mercator);
     NativeObjects result;
+    result.display=settings;
+    result.compilationScale=selected.compilationScale;
+    result.areaPeriod=FeaturePeriod::from(selected.objects[0]);
+    result.wreckPeriod=FeaturePeriod::from(selected.objects[1]);
     result.origin = anchor / geo::period + QPointF(.5, .5);
     for (const auto& feature : selected.features) {
         const auto water = prepareDepthArea(feature);
-        if (water.unsurveyed || feature.scaleMinimum > 0)
-            throw std::runtime_error("Expected a surveyed depth area without SCAMIN");
-        const auto color = chartColor(scheme, depthAreaStyle(water.lower, water.upper, settings.safetyContour).color);
+        if (water.unsurveyed)
+            throw std::runtime_error("Expected a surveyed depth area");
+        const auto color = chartColor(scheme, depthAreaStyle(water.lower, water.upper, settings).color);
         for (const auto& area : feature.areas) {
             const auto shape = geo::alignTo(geo::projectPolygon(area, mercator), anchor.x());
             const auto clipped = shape.intersected(coverage);
@@ -195,8 +200,11 @@ NativeObjects buildNativeObjects(const Cell& cell, const DayChart& chart, int ar
 
     const auto rules = prepareHazard(wreck);
     const auto style = hazardStyle(rules, settings);
-    result.wreckScaleMinimum = style.ignoreScaleMinimum ? 0 : wreck.scaleMinimum;
-    if (!coverage.contains(anchor) || (settings.displayCategory < 2 && !style.displayBase))
+    result.wreckScaleMinimum = wreck.scaleMinimum;
+    result.wreckLookupCategory=style.ignoreScaleMinimum ? 0 : 2;
+    result.wreckCategory=style.displayBase ? 0 : 2;
+    if (!coverage.contains(anchor) || !featureScale(settings,"WRECKS",result.wreckLookupCategory,4,result.wreckCategory,
+                                                   wreck.scaleMinimum,1,result.compilationScale))
         return result;
     AtlasBuilder atlas;
     const auto addVector = [&](const NavSymbol& symbol) {
@@ -213,14 +221,16 @@ NativeObjects buildNativeObjects(const Cell& cell, const DayChart& chart, int ar
     };
     // 按上游指令叠放中心符号、文字、净空线、测深和位置质量标志。
     addMark(style.glyph);
+    result.labelFirst=result.vertices.size();
     if (style.showWreckLabel && (settings.textGroups.count(-1) || settings.textGroups.count(21))) {
         const auto run = wreckLabel(96,1,scheme,true);
         if (!run.image.isNull()) atlas.add(result,run.image,run.bounds);
     }
+    result.labelCount=result.vertices.size()-result.labelFirst;
     if (style.showSafeClearance)
         addMark(HazardGlyph::WRECKS07);
     if (style.showDepth && rules.depth) {
-        for (const auto* digit : wreckSoundingGlyphs(*rules.depth, settings.safetyDepth, rules.swept, rules.unreliable, scheme)) {
+        for (const auto* digit : wreckSoundingGlyphs(*rules.depth, settings.safetyDepth, rules.swept, rules.unreliable, scheme, settings.depthUnit)) {
             if (digit->image.isNull()) addVector(digit->vector);
             else atlas.add(result,lookupEngine().symbolAtlas(scheme),digit->bounds96,digit->atlasRect);
         }

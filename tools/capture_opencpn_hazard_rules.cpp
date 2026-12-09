@@ -82,7 +82,13 @@ int main(int argc, char** argv) {
         if (attribute == "--category") { reportCategory = true; continue; }
         const auto split = attribute.find('=');
         if (split == std::string::npos) return 2;
-        point.attributes[attribute.substr(0,split)] = attribute.substr(split+1);
+        if (attribute.substr(0,split) == "UNIT")
+            ps52plib->m_nDepthUnitDisplay = std::stoi(attribute.substr(split+1));
+        else point.attributes[attribute.substr(0,split)] = attribute.substr(split+1);
+    }
+    if (std::string(point.FeatureName) == "SOUNDG") {
+        std::cout << SNDFRM02(&point, std::stod(point.attributes.at("VALSOU"))).mb_str();
+        return 0;
     }
     ObjRazRules rules{&point};
     auto* drawn = static_cast<char*>(point.FeatureName == std::string("WRECKS") ? WRECKS02(&rules) : OBSTRN04(&rules));

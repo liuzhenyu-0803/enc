@@ -38,7 +38,7 @@ add_library(enc_tess2 STATIC ${tess_source}/bucketalloc.c ${tess_source}/dict.c 
     ${tess_source}/mesh.c ${tess_source}/priorityq.c ${tess_source}/sweep.c ${tess_source}/tess.c)
 target_include_directories(enc_tess2 PUBLIC third_party/libtess2/Include)
 add_subdirectory(third_party/opencpn/glu)
-add_library(enc_sdk STATIC sdk/src/catalog.cpp sdk/src/catalog_index.cpp sdk/src/day_chart.cpp sdk/src/feature_info.cpp
+add_library(enc_sdk STATIC sdk/src/senc_edge_priorities.cpp sdk/src/feature_visibility.cpp sdk/src/catalog.cpp sdk/src/catalog_index.cpp sdk/src/day_chart.cpp sdk/src/feature_info.cpp
     sdk/src/update_chain.cpp sdk/src/update_records.cpp sdk/src/hazard_reader.cpp sdk/src/senc_area_mesh.cpp
     sdk/src/s52_source.cpp sdk/src/light_procedure.cpp sdk/src/depth_portrayal.cpp sdk/src/hazard_portrayal.cpp sdk/src/obstruction_portrayal.cpp
     sdk/src/lookup_reader.cpp sdk/src/lookup_rules.cpp sdk/src/area_procedure.cpp sdk/src/seabed_edges.cpp
@@ -192,6 +192,16 @@ if(BUILD_TESTING)
     target_link_libraries(area_condition_reference_test PRIVATE enc_sdk)
     add_test(NAME area_condition_reference COMMAND area_condition_reference_test)
     list(APPEND enc_test_suites area_condition_reference)
+    add_executable(senc_edge_priority_test tests/senc_edge_priority_test.cpp)
+    target_link_libraries(senc_edge_priority_test PRIVATE enc_sdk)
+    add_test(NAME senc_edge_priority COMMAND senc_edge_priority_test "${ENC_S52_DATA_DIR}/chartsymbols.xml")
+    list(APPEND enc_test_suites senc_edge_priority)
+
+    add_executable(feature_visibility_test tests/feature_visibility_test.cpp)
+    target_link_libraries(feature_visibility_test PRIVATE enc_sdk)
+    add_test(NAME feature_visibility COMMAND feature_visibility_test)
+    list(APPEND enc_test_suites feature_visibility)
+
     add_executable(senc_area_mesh_test tests/senc_area_mesh_test.cpp)
     target_link_libraries(senc_area_mesh_test PRIVATE enc_sdk GDAL::GDAL)
     add_test(NAME senc_area_mesh COMMAND senc_area_mesh_test "${CMAKE_CURRENT_BINARY_DIR}/fixtures/ENC_ROOT/US5BALBA/US5BALBA.000")

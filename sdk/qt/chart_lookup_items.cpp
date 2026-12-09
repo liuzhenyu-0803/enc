@@ -54,9 +54,8 @@ void DayPortrayal::addLookups(const DayChart& chart, double longitude, OverlayPr
 {
     const auto& engine = lookupEngine();
     if (!engine.ready()) return;
-    std::array<senc::CoverageBlockers,2> coverage;
-    for (bool symbolized:{false,true})
-        coverage[symbolized]=senc::coverageBlockers(chart.sencEdgeUses,chart.objects,*engine.sourceRules(),symbolized);
+    std::set<int> shared;
+    for (const auto& use:chart.sencEdgeUses) shared.insert(use.edge);
     QHash<int,QString> lightText;
     for (const auto& item : items_) {
         if (item.style != Style::Navigation) continue;
@@ -102,6 +101,7 @@ void DayPortrayal::addLookups(const DayChart& chart, double longitude, OverlayPr
                 const auto op = command.trimmed();
                 if (op.startsWith("TX(") || op.startsWith("TE(")) labels.append(op);
                 else {
+                    if (!labels.empty() && !op.startsWith("AC(") && !op.startsWith("AP(")) mode.interleaved=mode.commands;
                     shapes.append(op);
                     if (op.startsWith("AC(") || op.startsWith("AP(")) mode.hasAreaFill = true;
                     else mode.hasDetails = true;
@@ -116,10 +116,14 @@ void DayPortrayal::addLookups(const DayChart& chart, double longitude, OverlayPr
         };
         data.normal = compile(false);
         data.alternate = src.primitive == 2 ? data.normal : compile(true);
-        if (!src.visibleEdges.empty() && (data.normal.commands.contains("LC(") || data.alternate.commands.contains("LC(")))
-            data.separateBoundary = true;
-        const bool shapes = !data.normal.commands.isEmpty() || !data.alternate.commands.isEmpty();
-        const bool labels = !data.normal.text.isEmpty() || !data.alternate.text.isEmpty();
+        const bool sharedBoundary=std::any_of(src.visibleEdgeIds.begin(),src.visibleEdgeIds.end(),[&](int edge) {
+            return shared.count(edge)>0;
+        });
+        if (!src.visibleEdges.empty() && (data.normal.commands.contains("LC(") || data.alternate.commands.contains("LC(") ||
+            (sharedBoundary && (data.normal.commands.contains("LS(") || data.alternate.commands.contains("LS(")))))
+            data.separateBoundary=true;
+        const bool shapes=!data.normal.commands.isEmpty() || !data.alternate.commands.isEmpty();
+        const bool labels=!data.normal.text.isEmpty() || !data.alternate.text.isEmpty();
         if (!shapes && !labels) return;
         Item item;
         item.style = Style::Lookup;
@@ -140,20 +144,17 @@ void DayPortrayal::addLookups(const DayChart& chart, double longitude, OverlayPr
             if(hasSimple && src.visibleEdges[i].size()>=2)
                 data.sencEdges.push_back(sencLines_->addEdge(
                     src.visibleEdges[i],src.visibleEdgeReversed[i],i<src.visibleEdgeIds.size()?src.visibleEdgeIds[i]:0));
-            if (data.separateBoundary) {
+            const int edge=i<src.visibleEdgeIds.size()?src.visibleEdgeIds[i]:0;
+            const bool reversed=i<src.visibleEdgeReversed.size() && src.visibleEdgeReversed[i];
+            if (sharedBoundary) {
                 auto path=geo::alignTo(geo::projectLine(src.visibleEdges[i],projection),x);
-                if ((object.objectClass=="M_COVR" || object.objectClass=="M_CSCL") && i<src.visibleEdgeIds.size()) {
-                    std::array<unsigned,2> blockers{};
-                    for (bool symbolized:{false,true}) {
-                        const auto hit=coverage[symbolized].find(src.visibleEdgeIds[i]);
-                        if (hit!=coverage[symbolized].end()) blockers[symbolized]=hit->second;
-                    }
-                    data.coverageEdges.push_back({std::move(path),blockers});
-                } else data.edges.addPath(path);
+                QPainterPath dash;
+                if (data.hasDashEdges) geo::appendDashEdge(dash,src.visibleEdges[i],reversed,projection,x);
+                data.sharedEdges.push_back({std::move(path),std::move(dash),edge,reversed});
+            } else {
+                if (data.separateBoundary) data.edges.addPath(geo::alignTo(geo::projectLine(src.visibleEdges[i],projection),x));
+                if (data.hasDashEdges) geo::appendDashEdge(data.dashEdges,src.visibleEdges[i],reversed,projection,x);
             }
-            if (data.hasDashEdges)
-                geo::appendDashEdge(data.dashEdges, src.visibleEdges[i],
-                                    src.visibleEdgeReversed[i], projection, x);
         }
         item.bounds = item.path.isEmpty() ? QRectF(data.anchor, QSizeF(0,0)) : item.path.boundingRect();
         // OpenCPN RenderSY 与 RenderT_All 共用 S57Obj 的完整几何中心。
@@ -312,7 +313,7 @@ DayPortrayal::TextLayout DayPortrayal::placeLabels(const std::vector<Candidate>&
             const auto anchor = projection.map(item.bounds.topLeft()+shift);
             QStringList visible;
             for (const auto& op : currentText(item,lookupMode(item,settings)).split(';',Qt::SkipEmptyParts)) {
-                const auto rect = lookupEngine().textBounds(op,objects_[item.objectIndex],anchor,dpi,ratio,groups);
+                const auto rect = lookupEngine().textBounds(op,objects_[item.objectIndex],anchor,dpi,ratio,groups,settings.text);
                 if (accept(rect)) visible.append(op);
             }
             selection.commands = visible.join(';');
@@ -335,38 +336,82 @@ DayPortrayal::TextLayout DayPortrayal::placeLabels(const std::vector<Candidate>&
     return result;
 }
 
+std::shared_ptr<const senc::EdgePriorities> DayPortrayal::edgeOwners(const DepthDisplaySettings& settings) const
+{
+    const auto* rules=lookupEngine().sourceRules();
+    return rules ? edgePriorities_.get(objects_,*rules,settings) : nullptr;
+}
+QPainterPath DayPortrayal::visibleEdgePath(const QPainterPath& path,unsigned mask,bool reverseDash)
+{
+    if (mask==senc::Full && !reverseDash) return path;
+    QPainterPath output;
+    if (path.elementCount()<2 || !mask) return output;
+    const auto last=std::size_t(path.elementCount()-1);
+    senc::visibleRuns(0,last,mask,[&](auto lo,auto hi) {
+        if (reverseDash) {
+            for (auto i=lo+1;i<=hi;++i) {
+                const bool interior=i>1 && i<last;
+                output.moveTo(path.elementAt(int(interior?i:i-1)));
+                output.lineTo(path.elementAt(int(interior?i-1:i)));
+            }
+        } else {
+            output.moveTo(path.elementAt(int(lo)));
+            for (auto i=lo+1;i<=hi;++i) output.lineTo(path.elementAt(int(i)));
+        }
+    });
+    return output;
+}
+QPainterPath DayPortrayal::lookupEdges(const CompiledLookup& data,const LookupMode& mode,
+                                        const DepthDisplaySettings& settings,bool dash) const
+{
+    auto path=dash ? data.dashEdges : data.edges;
+    if (data.sharedEdges.empty()) return path;
+    const auto owners=edgeOwners(settings);
+    for (const auto& edge:data.sharedEdges) {
+        const auto mask=owners ? owners->mask(edge.id,edge.reversed,mode.priority) : unsigned(senc::Full);
+        path.addPath(mask==senc::Full ? (dash ? edge.dash : edge.path) : visibleEdgePath(edge.path,mask,dash && edge.reversed));
+    }
+    return path;
+}
+
 void DayPortrayal::drawLookup(QPainter& painter, const Item& item, const QTransform& transform, const QRectF& screen,
                               const QPainterPath& visibleScreen,
-                              const DepthDisplaySettings& settings, double dpi, ColorScheme scheme, PaintPass pass) const
+                              const DepthDisplaySettings& settings, double dpi, ColorScheme scheme, PaintPass pass,double symbolScale,const QString* selectedText) const
 {
     const auto& data = lookups_[item.symbolIndex];
     const auto& mode = lookupMode(item, settings);
     const QSet<int> groups(settings.textGroups.begin(), settings.textGroups.end());
     if (item.textOnly) {
-        lookupEngine().draw(painter,currentText(item,mode),objects_[item.objectIndex],{},transform.map(item.bounds.topLeft()),
-                            screen,dpi,scheme,groups);
+        lookupEngine().drawText(painter,currentText(item,mode),objects_[item.objectIndex],transform.map(item.bounds.topLeft()),
+                            screen,dpi,scheme,groups,settings.text);
         return;
     }
     QPainterPath edges;
-    if (pass!=PaintPass::AreaFill && data.separateBoundary) {
-        auto visible=data.edges;
-        for (const auto& edge:data.coverageEdges)
-            if (!senc::coverageBlocked(edge.blockers[settings.symbolizedBoundaries],settings)) visible.addPath(edge.path);
-        edges=transform.map(visible);
-    }
+    if (pass!=PaintPass::AreaFill && data.separateBoundary) edges=transform.map(lookupEdges(data,mode,settings));
     const bool glDash = pass != PaintPass::AreaFill && data.hasDashEdges && painter.paintEngine()->type() == QPaintEngine::OpenGL2;
-    const auto dashEdges = glDash ? transform.map(data.dashEdges) : QPainterPath();
+    const auto dashEdges = glDash ? transform.map(lookupEdges(data,mode,settings,true)) : QPainterPath();
     const bool glSimple=pass!=PaintPass::AreaFill && painter.paintEngine()->type()==QPaintEngine::OpenGL2 &&
                         !data.sencEdges.empty();
     const double ppmm=physicalPixelsPerMm(painter,settings.displayPixelsPerMm);
     const auto placement=sencLines_?sencLines_->placement(transform):std::nullopt;
-    const auto simple=glSimple?transform.map(sencLines_->path(data.sencEdges,ppmm,settings.symbolizedBoundaries)):QPainterPath();
+    const auto simple=glSimple?transform.map(sencLines_->path(data.sencEdges,ppmm,settings.symbolizedBoundaries,edgeOwners(settings).get(),mode.priority)):QPainterPath();
     const auto commands = lookupCommands(item, mode, settings);
     const auto anchor = lookupAnchor(item, transform);
-    lookupEngine().draw(painter, commands, objects_[item.objectIndex],
-                        transform.map(item.path), anchor, screen, dpi, scheme, groups,
-                        data.separateBoundary ? &edges : nullptr,settings.displayPixelsPerMm,
-                        data.patternAnchor ? std::optional<QPointF>(transform.map(*data.patternAnchor)) : std::nullopt,
-                        glDash ? &dashEdges : nullptr, pass,glSimple?&simple:nullptr,glSimple && placement ? &*placement : nullptr);
+    const auto drawGraphics=[&](const QString& program) {
+        lookupEngine().draw(painter, program, objects_[item.objectIndex],
+                            transform.map(item.path), anchor, screen, dpi, scheme, groups,
+                            data.separateBoundary ? &edges : nullptr,settings.displayPixelsPerMm,
+                            data.patternAnchor ? std::optional<QPointF>(transform.map(*data.patternAnchor)) : std::nullopt,
+                            glDash ? &dashEdges : nullptr, pass==PaintPass::Ordered ? PaintPass::Details : pass,glSimple?&simple:nullptr,glSimple && placement ? &*placement : nullptr,symbolScale,data.primitive==3,
+                            std::hypot(transform.m11(),transform.m12())*360.*painter.device()->devicePixelRatioF(),settings.displayWidthMm);
+    };
+    if (pass!=PaintPass::Ordered) { drawGraphics(commands);return; }
+    auto allowed=selectedText ? selectedText->split(';',Qt::SkipEmptyParts) : QStringList{};
+    for (const auto& command:mode.interleaved.split(';',Qt::SkipEmptyParts)) {
+        if (command.startsWith("TX(") || command.startsWith("TE(")) {
+            if (!selectedText || allowed.removeOne(command))
+                lookupEngine().drawText(painter,command,objects_[item.objectIndex],anchor,screen,dpi,scheme,groups,settings.text);
+        } else if (!command.startsWith("AC(") && !command.startsWith("AP(")) drawGraphics(command);
+    }
 }
 }

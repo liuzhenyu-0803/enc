@@ -1,16 +1,20 @@
-// TX/TE 参数中的带引号字段可包含逗号。所有数值直接转换，格式模板不交给 printf。
+// TX/TE 参数求值和格式化；上游产品字典与字体请求独立于窗口系统。
 #include "point_instructions.h"
+#include "../src/rule_program.h"
 #include <enc/area_procedure.h>
 #include "../src/portrayal_number.h"
 #include "../src/s52_source.h"
 #include <algorithm>
-#include <array>
+#include <enc/light_procedure.h>
+#include <cpl_string.h>
 #include <charconv>
+#include <cstdlib>
 #include <cmath>
 #include <iomanip>
 #include <locale>
 #include <regex>
 #include <sstream>
+#include <unordered_map>
 
 namespace enc::gl {
 namespace {
@@ -36,58 +40,125 @@ std::vector<std::string> list(std::string text)
     while (std::getline(stream,text,',')) result.push_back(trim(text));
     return result;
 }
-// 解析常量、属性及缺省表达式；底质使用显示库指定的英文短名。
-std::string attribute(const FeatureInfo& feature,const std::string& key)
+#include "../../third_party/opencpn/portrayal/text_numeric_attributes.inc"
+
+struct s52plib {
+    std::unordered_map<int,std::string> m_natsur_hash;
+    void InitializeNatsurHash();
+};
+#include "../../third_party/opencpn/portrayal/text_natsur.inc"
+// S57Obj::GetAttrValueAsString 以 %g 输出 SENC double，保留六个有效数。GDAL 的源属性继续供查询使用。
+std::string numericText(double value)
 {
-    if (key.size()>=2 && key.front()==39 && key.back()==39) return key.substr(1,key.size()-2);
-    const auto split=key.find('=');
-    const auto name=key.substr(0,split);
-    std::string value(feature.attribute(name));
-    if (value.empty() && split!=key.npos) value=key.substr(split+1);
-    if (name!="NATSUR") return value;
-    static const std::map<int,std::string> names{{1,"mud"},{2,"clay"},{3,"silt"},{4,"sand"},{5,"stone"},{6,"gravel"},
-        {7,"pebbles"},{8,"cobbles"},{9,"rock"},{11,"lava"},{14,"coral"},{17,"shells"},{18,"boulder"},{51,"Wd"},{56,"Bo"}};
+    std::ostringstream stream;
+    stream.imbue(std::locale::classic());
+    stream << std::defaultfloat << std::setprecision(6) << value;
+    return stream.str();
+}
+
+// _getParamVal 复制最多 511 字节；若截断多字节字符，随后的 wxString(UTF8) 转换失败。
+std::string clippedText(std::string_view value)
+{
+    constexpr std::size_t limit=511;
+    const auto end=std::min(value.size(),limit);
+    if (end<value.size() && (static_cast<unsigned char>(value[end])&0xc0)==0x80) return {};
+    return std::string(value.substr(0,end));
+}
+
+// 固定版 _getParamVal 将六字符字段解释为源属性，短项为常量，缺省值按相同规则再次解析。
+std::string attribute(const FeatureInfo& feature, std::string_view key, ChartTextSettings settings)
+{
+    if (key.size()>=2 && key.front()==39 && key.back()==39) return clippedText(key.substr(1,key.size()-2));
+    if (key.size()<6) return std::string(key);
+    if (key=="LITDSN01" && feature.objectClass=="LIGHTS") return lightChartDescription(feature,settings);
+    const bool hasDefault=key.size()>6 && key[6]=='=';
+    const auto name=key.substr(0,6); // GetAttributeIndex 只比较前六个字节。
+    const auto raw=feature.attribute(name);
+    if (raw.empty()) return hasDefault ? attribute(feature,key.substr(7),settings) : std::string{};
+    if (name=="NATSUR") {
+        static const auto names=[] {
+            s52plib library;
+            library.InitializeNatsurHash();
+            return std::move(library.m_natsur_hash);
+        }();
+        std::string result;
+        for (const auto& entry:list(std::string(raw))) {
+            const auto it=names.find(number<int>(entry).value_or(-1));
+            if (!result.empty()) result+=',';
+            result+=it==names.end()?"unk":it->second;
+        }
+        return clippedText(result);
+    }
+    if (raw=="2147483641") return std::string(raw);
+    if (std::binary_search(std::begin(textRealKeys),std::end(textRealKeys),name)) {
+        const auto numeric=portrayalNumber(raw);
+        if (!numeric) return {};
+        const auto value=numericText(*numeric);
+        // VERCSA 是安全垂直净空；原版只对下列五种高度转换到英尺。
+        if (settings.heightInFeet && (name=="VERCLR" || name=="VERCCL" || name=="VERCOP" || name=="ELEVAT" || name=="HEIGHT")) {
+            const auto metres=portrayalNumber(value);
+            if (!metres) return {};
+            std::ostringstream feet;
+            feet.imbue(std::locale::classic());
+            feet << std::fixed << std::setw(4) << std::setprecision(1) << *metres*3.280839895013123;
+            return feet.str();
+        }
+        return value;
+    }
+    if (std::binary_search(std::begin(textIntegerKeys),std::end(textIntegerKeys),name)) {
+        const auto numeric=number<int>(raw);
+        return numeric ? std::to_string(*numeric) : std::string{};
+    }
+    return clippedText(raw);
+}
+
+// S52_PL_parseTE 使用 C 的数字格式（包含符号、域宽、精度）。先验证转换再传类型匹配的值。
+std::string formatted(const PointCommand& cmd,const FeatureInfo& obj,ChartTextSettings settings)
+{
+    auto value=attribute(obj,cmd.args[0],settings);
+    if (value.empty()) return {};
+    if (cmd.op=="TX") {
+        if (settings.nationalNames && cmd.args[0].find("OBJNAM")!=std::string::npos) {
+            const auto local=obj.attribute("NOBJNM");
+            if (!local.empty() && local!="NOBJNM") return clippedText(local);
+        }
+        return value;
+    }
+    const auto keys=list(attribute(obj,cmd.args[1],settings));
+    static const std::regex conversion("%([-+ #0]*)([0-9]{0,3})(?:\\.([0-9]{0,3}))?l?([sdfi])");
     std::string result;
-    for (const auto& entry:list(value)) {
-        const auto it=names.find(number<int>(entry).value_or(-1));
-        if (!result.empty()) result+=',';
-        result+=it==names.end()?"unk":it->second;
+    auto at=value.cbegin();
+    for (std::size_t i=0; at!=value.cend();) {
+        const auto start=std::find(at,value.cend(),'%');
+        result.append(at,start);
+        if (start==value.cend()) break;
+        std::smatch match;
+        if (!std::regex_search(start,value.cend(),match,conversion,std::regex_constants::match_continuous) ||
+            i>=keys.size()) return {};
+        auto arg=attribute(obj,keys[i++],settings);
+        if (arg.empty() || arg=="2147483641") return {};
+        auto spec=match[0].str();
+        const auto type=spec.back();
+        // 改用 int 的 %d/%i，%s 不允许宽字符串；固定显示表的 l 只出现于 %lf。
+        if (spec.size()>2 && spec[spec.size()-2]=='l' && type!='f') return {};
+        char buffer[512];
+        int written=0;
+        if (type=='s') written=CPLsnprintf(buffer,sizeof(buffer),spec.c_str(),arg.c_str());
+        else if (type=='f') {
+            // 高度转换按 %4.1f 可能有补白；再次格式化时 atof 会跳过它。
+            const auto n=portrayalNumber(trim(arg));
+            if (!n) return {};
+            written=CPLsnprintf(buffer,sizeof(buffer),spec.c_str(),*n);
+        } else {
+            const auto n=number<int>(arg);
+            if (!n) return {};
+            written=CPLsnprintf(buffer,sizeof(buffer),spec.c_str(),*n);
+        }
+        if (written<0 || std::size_t(written)>=sizeof(buffer) || result.size()+written>=sizeof(buffer)) return {};
+        result.append(buffer,std::size_t(written));
+        at=match[0].second;
     }
     return result;
-}
-// 把 TE 的模板占位符依次与实际属性配对，任一必需属性缺失便省略该项。
-std::string formatted(const PointCommand& cmd,const FeatureInfo& obj)
-{
-    if (cmd.op=="TX") return attribute(obj,cmd.args[0]);
-    const auto pattern=attribute(obj,cmd.args[0]);
-    const auto keys=list(attribute(obj,cmd.args[1]));
-    static const std::regex conversion("%(0?)([0-9]*)(?:\\.([0-9]+))?l?([sdf])");
-    std::size_t cursor=0,index=0;
-    std::string result;
-    for (std::sregex_iterator it(pattern.begin(),pattern.end(),conversion),end;it!=end;++it) {
-        if (index>=keys.size()) return {};
-        const auto& match=*it;
-        auto val=attribute(obj,keys[index++]);
-        // S52_PL_parseTE 省略带 GDAL 空数值标记的整条注记，避免显示虚假的净空或水深。
-        if (val.empty() || val=="2147483641") return {};
-        if (match[4]=="f") {
-            const auto v=portrayalNumber(val);
-            if (!v) return {};
-            std::ostringstream out;
-            out.imbue(std::locale::classic());
-            out<<std::fixed<<std::setprecision(std::clamp(number<int>(match[3].str()).value_or(0),0,12))<<*v;
-            val=out.str();
-        } else if (match[4]=="d") {
-            const auto v=number<long long>(val);
-            if (!v) return {};
-            val=std::to_string(*v);
-        }
-        const auto width=std::size_t(std::clamp(number<int>(match[2].str()).value_or(0),0,64));
-        if (width>val.size()) val.insert(0,width-val.size(),match[1].length()?'0':' ');
-        result+=pattern.substr(cursor,match.position()-cursor)+val;
-        cursor=match.position()+match.length();
-    }
-    return index==keys.size()?result+pattern.substr(cursor):std::string{};
 }
 }
 
@@ -95,13 +166,9 @@ std::string formatted(const PointCommand& cmd,const FeatureInfo& obj)
 std::vector<PointCommand> parsePointCommands(std::string_view str)
 {
     std::vector<PointCommand> out;
-    std::size_t i=0;
-    while (i<str.size()) {
-        const auto end=str.find(';',i);
-        const auto part=trim(str.substr(i,end==str.npos ? str.size()-i : end-i));
-        i=end==str.npos?str.size():end+1;
-        if (part.size()<4 || part[2]!='(') continue;
-        PointCommand cmd{part.substr(0,2),{}};
+    s52::visitRuleSource(str,[&](s52::RuleSlice slice) {
+        const auto part=slice.text;
+        PointCommand cmd{std::string(slice.opcode()),{}};
         bool quoted=false;
         std::string field;
         for (std::size_t j=3;j<part.size();++j) {
@@ -112,30 +179,40 @@ std::vector<PointCommand> parsePointCommands(std::string_view str)
             else field+=c;
         }
         cmd.args.push_back(trim(field));
-        if (cmd.op=="SY" || cmd.op=="LC" || cmd.op=="AP") cmd.args[0]=part.substr(3,8);
+        const auto operands=part.substr(3);
+        if (cmd.op=="AC") {
+            cmd.args.front()=operands.substr(0,5);
+        } else if (cmd.op=="LS" && operands.size()>=7) {
+            // RenderGLLS / RenderLS_Dash_GLSL 读取固定字节偏移，用 atoi 解释宽度。
+            const auto prefix=operands.substr(0,4);
+            const auto width=std::strtol(std::string(operands.substr(5)).c_str(),nullptr,10);
+            cmd.args={prefix=="DASH" || prefix=="DOTT" ? std::string(prefix) : "SOLD",
+                      std::to_string(width),std::string(operands.substr(7,5))};
+        }
+        if (cmd.op=="SY" || cmd.op=="LC" || cmd.op=="AP" || cmd.op=="CS") cmd.args[0]=slice.key;
         out.push_back(std::move(cmd));
-    }
+    });
     return out;
 }
 
 // 将 S-52 字体规格、偏移和显示组与真实源文字一起交给宿主字体服务。
-std::optional<ChartTextRequest> pointText(const PointCommand& cmd,const FeatureInfo& feature)
+std::optional<ChartTextRequest> pointText(const PointCommand& cmd,const FeatureInfo& feature,ChartTextSettings settings)
 {
     const std::size_t pos=cmd.op=="TE"?2:1;
     if ((cmd.op!="TE" && cmd.op!="TX") || cmd.args.size()<pos+8) return {};
     const auto n=[&](std::size_t i,int fallback) {
         const auto& key=cmd.args[pos+i];
-        return number<int>(key).value_or(number<int>(attribute(feature,key)).value_or(fallback));
+        return number<int>(key).value_or(number<int>(attribute(feature,key,settings)).value_or(fallback));
     };
-    const auto face=attribute(feature,cmd.args[pos+3]);
+    const auto face=attribute(feature,cmd.args[pos+3],settings);
     if (face.size()<4) return {};
     ChartTextRequest text;
-    text.text=formatted(cmd,feature);
+    text.text=formatted(cmd,feature,settings);
     if (text.text.empty()) return {};
     text.bodyPoints=std::clamp(number<int>(face.substr(3)).value_or(0),1,100);
     text.weight=face[1]-'0';
     text.horizontal=n(0,3); text.vertical=n(1,1); text.xOffset=n(4,0); text.yOffset=n(5,0);
-    text.group=n(7,0); text.colorName=cmd.args[pos+6];
+    text.group=n(7,0); text.colorName=attribute(feature,cmd.args[pos+6],settings);
     return text;
 }
 

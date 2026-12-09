@@ -59,7 +59,12 @@ int main(int argc, char** argv)
         const std::string field = argv[i];
         const auto split = field.find('=');
         if (split == std::string::npos) return 2;
-        obj.values[field.substr(0,split)] = field.substr(split+1);
+        const auto key = field.substr(0,split);
+        const auto value = field.substr(split+1);
+        if (key == "TWO") parameters[S52_MAR_TWO_SHADES] = std::stoi(value);
+        else if (key == "SHALLOW") parameters[S52_MAR_SHALLOW_CONTOUR] = std::stod(value);
+        else if (key == "DEEP") parameters[S52_MAR_DEEP_CONTOUR] = std::stod(value);
+        else obj.values[key] = value;
     }
     LUPrec lookup{obj.FeatureName, {}};
     ObjRazRules rules{&obj, &lookup};

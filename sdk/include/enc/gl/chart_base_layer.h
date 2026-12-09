@@ -1,5 +1,6 @@
 // 从宿主相机直接绘制完整单元的水深面、陆面、岸线和等深线；接口无需窗口框架。
 #pragma once
+#include <cstdint>
 #include <enc/color_scheme.h>
 #include <enc/gl/chart_base.h>
 #include <optional>
@@ -26,9 +27,8 @@ private:
     std::optional<ChartBaseView> lastView_;
     ChartBaseMesh mesh_;
     std::array<int,4> clip_{};
-    double lastContour_ = 0.;
-    double lastPixelsPerMm_ = 0.;
-    int lastCategory_ = 0;
+    DepthDisplaySettings lastSettings_;
+    std::int64_t lastDate_ = 0;
     ColorScheme lastScheme_ = ColorScheme::Day;
 };
 }

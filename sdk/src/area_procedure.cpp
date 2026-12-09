@@ -91,7 +91,7 @@ std::optional<std::string> chartAreaProcedure(std::string_view name,const Featur
                                               const DepthDisplaySettings& display,int&,int primitive,int quality)
 {
     if (name=="DEPARE01" || name=="DEPARE02")
-        return depthAreaCommands(feature,display.safetyContour);
+        return depthAreaCommands(feature,display);
     if (name=="RESARE01") return std::string{};
     using Entry=void*(*)(void*);
     struct Condition { std::string_view name; Entry run; };

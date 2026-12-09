@@ -38,7 +38,7 @@ SENC 对仅有连接节点的边省略中间点记录。其余 740 条边的 47,
 python tools/audit_senc_edges.py tests/data/portrayal-reference/us5balba-352-opencpn-gl.json <US5BALBA.000路径> <生成的S57缓存路径> --ogrinfo <ogrinfo路径>
 ```
 
-SDK 导入时保有原始空间边、引用方向和掩蔽标志，输出 DayFeature 时将同质量且连通的边合并，供绘制和拾取共用。桌面 GL 已按空间边及引用方向复用 SENC 显示几何，在校准密度改变时更新缓存。面填充另有三角化和边界选点，本次数字只覆盖 DEPCNT 与 COALNE 的线。源海图坐标保留供读取和查询。[审计工具](../../tools/audit_senc_edges.py)
+固定版 S57Reader 把 MASK 复制到 GDAL 属性，Osenc 通过 NAME_RCID 与 ORNT 生成绘图边索引。SDK 按相同规则保留所有空间边引用和方向，输出 DayFeature 时将同质量且连通的边合并，供绘制和拾取共用。桌面 GL 已按空间边及引用方向复用 SENC 显示几何，在校准密度改变时更新缓存。面填充另有三角化和边界选点，本次数字只覆盖 DEPCNT 与 COALNE 的线。源海图坐标保留供读取和查询。[审计工具](../../tools/audit_senc_edges.py)
 
 ## 实线 GPU 顶点变换
 

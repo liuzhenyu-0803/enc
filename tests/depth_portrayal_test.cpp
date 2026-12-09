@@ -1,6 +1,7 @@
 // 可重复验证逐单元安全等深线、测深码位、三种配色、比例尺及覆盖裁剪。
 #include "../sdk/qt/day_portrayal.h"
 #include "../sdk/qt/lookup_engine.h"
+#include "../sdk/src/s52_source.h"
 #include <enc/day_chart.h>
 #include <enc/gl/color.h>
 #include <enc/gl/line_style.h>
@@ -499,7 +500,14 @@ private slots:
     {
         using namespace enc;
         QVERIFY(!selectSafetyContour({5,40},10));
-        QCOMPARE(selectSafetyContour({5,40},40).value(),40.);
+        QVERIFY(!selectSafetyContour({5,40},40));
+        QCOMPARE(selectSafetyContour({5,40},40,40).value(),40.);
+        QVERIFY(depthContourStyle({40,40,false,false},40,{}).safety);
+        DayChart chart;
+        chart.features = {contour(0,20),contour(0,25),contour(5,30)};
+        QCOMPARE(selectSafetyContour(chartContourLevels(chart),0).value(),5.);
+        chart.features.push_back(contour(0,35));
+        QCOMPARE(selectSafetyContour(chartContourLevels(chart),0).value(),0.);
         QVERIFY(depthContourStyle({20.00005,20.00005,false,false},12,20).safety);
         QVERIFY(!depthContourStyle({20.0002,20.0002,false,false},12,20).safety);
         const auto hidden=depthContourStyle({10,10,false,false,1},10,{});
@@ -512,6 +520,51 @@ private slots:
     }
 
     // 从独立的 x86 wx 原函数采集完整指令及类别，同时检查 SDK 可见性和线型。
+    void marinerSettingsFromSource()
+    {
+        using namespace enc;
+        QFile file(QFINDTESTDATA("data/portrayal-reference/depth-mariner-settings.tsv"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        file.readLine();
+        int rows = 0;
+        while (!file.atEnd()) {
+            const auto row = file.readLine().trimmed().split('\t');
+            QCOMPARE(row.size(),11);
+            DepthDisplaySettings display;
+            display.safetyContour = display.safetyDepth = row[3].toDouble();
+            display.shallowContour = row[4].toDouble();
+            display.deepContour = row[5].toDouble();
+            display.twoDepthShades = row[6].toInt();
+            display.depthUnit = static_cast<DepthUnit>(row[7].toInt());
+            const double depth = row[1].toDouble();
+            const bool swept = row[8].toInt(), unreliable = row[9].toInt();
+            std::string instructions;
+            if (row[0] == "DEPARE" || row[0] == "DRGARE") {
+                FeatureInfo f;
+                f.objectClass = row[0].toStdString();
+                f.attributes = {{"DRVAL1",row[1].toStdString()},{"DRVAL2",row[2].toStdString()}};
+                instructions = depthAreaCommands(f,display);
+                if (row[0] == "DEPARE")
+                    QCOMPARE(std::string(depthAreaStyle(depth,row[2].toDouble(),display).fillInstruction),instructions);
+            } else if (row[0] == "SOUNDG") {
+                for (const auto& glyph : soundingSymbolNames(depth,display.safetyDepth,swept,unreliable,display.depthUnit)) {
+                    if (!instructions.empty()) instructions += ';';
+                    instructions += "SY(" + glyph + ")";
+                }
+            } else {
+                HazardRules h;
+                h.kind = row[0] == "WRECKS" ? HazardKind::Wreck : HazardKind::Obstruction;
+                h.depth = depth;
+                h.swept = swept;
+                h.unreliable = unreliable;
+                instructions = s52::hazardCommands(h,display).text;
+            }
+            QVERIFY2(instructions == row[10].toStdString(),(row.join('\t')+" => "+QByteArray::fromStdString(instructions)).constData());
+            ++rows;
+        }
+        QCOMPARE(rows,234);
+    }
+
     void upstreamDepthMatrix()
     {
         QFile file(QFINDTESTDATA("data/portrayal-reference/depth-conditions.tsv"));

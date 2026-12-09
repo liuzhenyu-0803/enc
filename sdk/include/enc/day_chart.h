@@ -71,6 +71,7 @@ struct WreckEdge {
     int positionQuality = 0;
     bool reversed = false; // ORNT=2，points 仍按要素方向保存。
     int recordId = 0, startNode = 0, endNode = 0; // 空间边及其沿要素方向的连接节点。
+    int sourceOrder = 0; // FSPT 序号，独立于拓扑边的读取顺序。
 };
 
 using HazardWater = WreckWater;
@@ -128,6 +129,8 @@ struct SencEdgeUse {
     int edge, object, primitive;
     bool reversed;
     bool closed = false, coverageBoundary = false;
+    int startNode=0,endNode=0; // 沿物标方向。无内部顶点时按有向 CC 键复用。
+    bool direct=false;
 };
 
 // 完整的已解码单元。读取失败只返回错误，不发布部分数据。
@@ -142,7 +145,7 @@ struct DayChart {
     std::vector<ChartGeometry> lookupFeatures;
     std::vector<SeabedEdge> seabedEdges;
     int compilationScale = 0; // 编图比例尺，用于空间边显示简化。
-    std::vector<SencEdgeUse> sencEdgeUses; // 只保留闭合边和涉及 DATCVR01 的空间边。
+    std::vector<SencEdgeUse> sencEdgeUses; // 闭合边、共享边及连接节点对，保留 SENC 画线优先级。
 };
 
 // 固定版建库参数，显示密度用显示器物理像素宽度除以物理毫米宽度。未提供密度时保留完整源边。

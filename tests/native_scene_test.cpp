@@ -156,7 +156,8 @@ private slots:
             QCOMPARE(repeated[i].y, mesh[i].y);
         }
         view.scaleDenominator = 20001;
-        QVERIFY(base.vertices(view, {}, palette).empty());
+        // DEPARE 属于 DisplayBase 和 Group 1，超过编码 SCAMIN 仍应绘制。
+        QVERIFY(!base.vertices(view, {}, palette).empty());
         view.scaleDenominator = 20000;
         view.centerX = .5;
         QVERIFY(base.vertices(view, {}, palette).empty());

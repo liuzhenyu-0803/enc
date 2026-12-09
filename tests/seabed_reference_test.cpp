@@ -201,7 +201,7 @@ private slots:
         OGRFeature feature(layer.GetLayerDefn());
         feature.SetField("RCID",8);
         feature.SetField("PRIM",2);
-        int ids[]{112,113}, kinds[]{130,130}, masks[]{2,2}, directions[]{2,1};
+        int ids[]{112,113}, kinds[]{130,130}, masks[]{1,1}, directions[]{2,1};
         feature.SetField("NAME_RCID",2,ids);
         feature.SetField("NAME_RCNM",2,kinds);
         feature.SetField("MASK",2,masks);

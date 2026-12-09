@@ -60,11 +60,11 @@ const QHash<QString,WreckSoundingGlyph>& soundingAlphabet(ColorScheme scheme)
 } // namespace
 
 QVector<const WreckSoundingGlyph*> wreckSoundingGlyphs(double depth, double safetyDepth, bool swept,
-                                                       bool unreliable, ColorScheme scheme)
+                                                       bool unreliable, ColorScheme scheme, DepthUnit unit)
 {
     QVector<const WreckSoundingGlyph*> result;
     const auto& glyphs = soundingAlphabet(scheme);
-    for (const auto& name : soundingSymbolNames(depth,safetyDepth,swept,unreliable)) {
+    for (const auto& name : soundingSymbolNames(depth,safetyDepth,swept,unreliable,unit)) {
         const auto it = glyphs.constFind(QString::fromStdString(name));
         if (it != glyphs.cend()) result.append(&it.value());
     }
@@ -95,7 +95,7 @@ static const QImage& digitAtlas(const std::shared_ptr<const gl::SoundingFont>& f
 
 // 数字使用设备字库及原版定位组，扫测、干出与可靠度记号使用同版图集或矢量符号。
 void drawSounding(QPainter& painter, QPointF anchor, double depth, double safetyDepth,
-                  bool swept, bool unreliable, double dpi, double pixelsPerMm, ColorScheme scheme)
+                  bool swept, bool unreliable, double dpi, double pixelsPerMm, ColorScheme scheme, DepthUnit unit)
 {
     const double ratio = painter.device()->devicePixelRatioF();
     const auto font = nativeSoundingFont(dpi * ratio, pixelsPerMm);
@@ -104,7 +104,7 @@ void drawSounding(QPainter& painter, QPointF anchor, double depth, double safety
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
     QVector<GlDigit> digits;
     QColor ink;
-    for (const auto* glyph : wreckSoundingGlyphs(depth, safetyDepth, swept, unreliable, scheme)) {
+    for (const auto* glyph : wreckSoundingGlyphs(depth, safetyDepth, swept, unreliable, scheme, unit)) {
         const auto slot = glyph->name[6].digitValue(), digit = glyph->name[7].digitValue();
         if (slot >= 0 && slot <= 5 && digit >= 0) {
             const auto color = glyph->name[5] == QLatin1Char('G') ? ChartColor::SNDG1 : ChartColor::SNDG2;

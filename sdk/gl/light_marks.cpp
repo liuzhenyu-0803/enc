@@ -18,9 +18,10 @@ double canonicalLon(double lon) {return lon>180. ? lon-360. : lon< -180. ? lon+3
 // GenerateStateHash 纳入航海员参数及全局显示开关。换相机和配色均可复用 CS。
 auto stateKey(const DepthDisplaySettings& d)
 {
-    return std::make_tuple(d.safetyContour,d.safetyDepth,d.displayCategory,d.simplifiedPoints,
+    return std::tie(d.safetyContour,d.safetyDepth,d.displayCategory,d.simplifiedPoints,
         d.symbolizedBoundaries,d.showSoundings,d.showAtonText,d.showLightDescriptions,d.declutterText,
-        d.textGroups.empty(),d.showAnchorInfo);
+        d.showAnchorInfo,d.shallowContour,d.deepContour,d.twoDepthShades,d.depthUnit,
+        d.text.heightInFeet,d.text.nationalNames,d.visibility);
 }
 // 原版 BBox 按经纬度（含日期线副本）比较，未绘过的点由 SetPointGeometry 给出一分余量。
 double latitude(double y) { return std::atan(std::sinh((.5-y)*360.*senc::radians))/senc::radians; }
@@ -28,10 +29,15 @@ double worldY(double lat) { return .5-senc::northing(lat)/(360.*senc::radius*sen
 
 // 未通过源图类和 SCAMIN 的灯不触发条件过程。
 const LookupRule* visibleRule(const FeatureInfo& object,int scamin,double scale,const DepthDisplaySettings& settings,
-                                const LookupRules& source,LookupTable table)
+                                const LookupRules& source,LookupTable table,const FeaturePeriod& period,int compilationScale,
+                                double* symbolScale=nullptr)
 {
     const auto* rule=source.find(object,table);
-    if (!rule || rule->category>settings.displayCategory || (rule->category && scamin>0 && scale>scamin)) return nullptr;
+    if (!rule || !period.allows(settings.visibility)) return nullptr;
+    const auto factor=featureScale(settings,object.objectClass,rule->category,rule->priority,rule->category,
+                                   scamin,scale,compilationScale);
+    if (!factor) return nullptr;
+    if (symbolScale) *symbolScale=factor;
     return rule;
 }
 // 真实灯芒纹理从定位点延伸到完整 POT 边界，保留末端半个纹素的环绕采样。
@@ -50,20 +56,19 @@ void populate(PointMark& mark,const LightGraphic& graphic,int scamin,const Chart
               const HazardSymbols& symbols,double dpi,double density,double displayMm)
 {
     if (graphic.symbol) {
-        if (graphic.bearing != 0)
-            texturedFlare(mark,lights::flare(symbols,graphic.name,density,graphic.bearing));
+        if (!graphic.flare)
+            symbols.appendSymbol(mark.graphics.vertices,mark.localX,mark.localY,graphic.name,dpi,graphic.bearing);
         else
-            symbols.appendSymbol(mark.graphics.vertices,mark.localX,mark.localY,graphic.name,dpi);
+            texturedFlare(mark,lights::flare(symbols,graphic.name,density,graphic.bearing));
         return;
     }
-    const double sweep = graphic.end > graphic.start ? graphic.end - graphic.start : graphic.end + 360 - graphic.start;
-    lights::arc(mark,symbols,view,density,displayMm,scamin,graphic.start,sweep,graphic.radiusMm,graphic.legsMm,
-                graphic.name.c_str(),graphic.faint);
+    lights::arc(mark,symbols,view,density,displayMm,scamin,{"CHBLK",graphic.name,4,graphic.faint ? 1 : 2,
+        graphic.start,graphic.end,int(graphic.radiusMm),int(graphic.legsMm)});
 }
 }
 
 LightMarks::LightMarks(const DayChart& chart,std::shared_ptr<LightRulesCache> cache)
-    : cache_(cache ? std::move(cache) : std::make_shared<LightRulesCache>())
+    : compilationScale_(chart.compilationScale),cache_(cache ? std::move(cache) : std::make_shared<LightRulesCache>())
 {
     const auto origin=senc::cellOrigin(chart);
     const double north=origin?senc::northing(origin->lat):0;
@@ -78,7 +83,7 @@ LightMarks::LightMarks(const DayChart& chart,std::shared_ptr<LightRulesCache> ca
         maxProjectionOffsetY_=std::max(maxProjectionOffsetY_,std::abs(worldY(nav.position.lat)-(.5+xy.second/360.)));
         slotByObject_.emplace(nav.objectIndex,lights_.size());
         lights_.push_back({info,nav.objectIndex,nav.scaleMinimum,lights_.size(),nav.position,
-                           .5+xy.first/360.,.5+xy.second/360.});
+                           .5+xy.first/360.,.5+xy.second/360.,FeaturePeriod::from(info)});
     }
     std::stable_sort(lights_.begin(),lights_.end(),[](const Light& a,const Light& b){return a.position.lat>b.position.lat;});
 }
@@ -107,10 +112,12 @@ ChartTextRequest lightTextRequest(const LightRule& rule) { return {rule.text,"CH
 
 void LightMarks::prepareVisible(double centerLon,double widthDegrees,double south,double north,double worldPixels,
                                 double scale,const DepthDisplaySettings& settings,const LookupRules& source,
-                                const LightMeasurement& measure) const
+                                const LightMeasurement& measure,bool renderGlSymbols) const
 {
     auto& cache=*cache_;
-    const bool changed=cache.display && stateKey(*cache.display)!=stateKey(settings);
+    const auto displayDate=settings.visibility.effectiveDateKey();
+    const bool changed=cache.display && (stateKey(*cache.display)!=stateKey(settings) ||
+        cache.display->textGroups.empty()!=settings.textGroups.empty() || cache.displayDate!=displayDate);
     if (cache.lastWorldPixels>0 && (changed || cache.lastWorldPixels!=worldPixels)) {
         // ResetPointBBoxes 只缩放有效框，再标为无效。ObjectRenderCheckPos 仍检查原有坐标。
         const double ratio=cache.lastWorldPixels/worldPixels;
@@ -131,6 +138,7 @@ void LightMarks::prepareVisible(double centerLon,double widthDegrees,double sout
         cache.ready=0;
         cache.maxTextWidth96=0;
         cache.display=settings;
+        cache.displayDate=displayDate;
         cache.bytes.store(cache.rules.capacity()*sizeof(LightRule)+cache.drawnBounds.size()*
                           (sizeof(std::pair<const std::size_t,LightBounds>)+3*sizeof(void*)),std::memory_order_relaxed);
     }
@@ -144,7 +152,7 @@ void LightMarks::prepareVisible(double centerLon,double widthDegrees,double sout
         const auto& b=drawn==cache.drawnBounds.end() ? cache.initial : drawn->second;
         const double x=std::remainder(it->position.lon+(b.west+b.east)*.5-centerLon,360.);
         if (it->position.lat+b.south>north || it->position.lat+b.north<south ||
-            std::abs(x)>(widthDegrees+b.east-b.west)*.5 || !visibleRule(it->info,it->scamin,scale,settings,source,table))
+            std::abs(x)>(widthDegrees+b.east-b.west)*.5 || !visibleRule(it->info,it->scamin,scale,settings,source,table,it->period,compilationScale_))
             continue;
         if (cache.rules[it->slot].graphic.name.empty()) pending.push_back(&*it);
         if (measure) visible.push_back(&*it);
@@ -154,10 +162,21 @@ void LightMarks::prepareVisible(double centerLon,double widthDegrees,double sout
     });
     for (auto light:pending) {
         auto& result=cache.rules[light->slot];
-        result=evaluateLight(light->info,light->position,*cache.sequence);
+        result=evaluateLight(light->info,light->position,*cache.sequence,settings.text);
         cache.maxTextWidth96=std::max(cache.maxTextWidth96,double(result.text.size())*20.);
         cache.bytes.fetch_add(result.graphic.name.capacity()+result.text.capacity(),std::memory_order_relaxed);
         ++cache.ready;
+    }
+    // RenderCachedVectorSymbol 在首个绘制对象上生成有方向的纹理。同一查找行按 SENC 顺序绘制。
+    if (renderGlSymbols) {
+        std::stable_sort(visible.begin(),visible.end(),[](const Light* a,const Light* b) {
+            return a->info.drawOrder()<b->info.drawOrder();
+        });
+        for (auto light:visible) {
+            const auto& symbol=cache.rules[light->slot].graphic;
+            if (symbol.flare || symbol.name=="LIGHTS82")
+                glBearing(source.find(light->info,table)->rcid,symbol,true);
+        }
     }
     for (auto light:visible) {
         const auto& rule=cache.rules[light->slot];
@@ -193,7 +212,7 @@ std::vector<PointMark> LightMarks::layout(const ChartBaseView& view,const DepthD
     const bool descriptions=groups.count(-1) || groups.count(23);
     const auto measure=[&](const LightRule& rule,GeoPoint point,int,int scamin)->LightDrawnBounds {
         std::optional<RasterSymbolBox> raster;
-        if (rule.graphic.symbol && rule.graphic.bearing==0) {
+        if (rule.graphic.symbol && !rule.graphic.flare) {
             if (const auto* bitmap=symbols.selectedRaster(rule.graphic.name))
                 raster=rasterSymbolBox(bitmap->source.width,bitmap->source.height,bitmap->pivotX,bitmap->pivotY,dpi/96.);
         }
@@ -218,7 +237,7 @@ std::vector<PointMark> LightMarks::layout(const ChartBaseView& view,const DepthD
         return {bounds(graphic),bounds(label)};
     };
     prepareVisible((view.centerX-.5)*360.,view.width*360./view.worldPixels,latitude(view.centerY+verticalSpan),
-                   latitude(view.centerY-verticalSpan),view.worldPixels,view.scaleDenominator,settings,symbols.rules(),measure);
+                   latitude(view.centerY-verticalSpan),view.worldPixels,view.scaleDenominator,settings,symbols.rules(),measure,true);
     const auto& cache=*cache_;
     const auto table=settings.simplifiedPoints?LookupTable::Simplified:LookupTable::Paper;
     const auto lower=[&](double lat) {
@@ -231,7 +250,9 @@ std::vector<PointMark> LightMarks::layout(const ChartBaseView& view,const DepthD
     for(auto it=lower(top);it!=lights_.end() && it->position.lat>=bottom;++it) {
         const auto& condition=cache.rules[it->slot];
         if (condition.graphic.name.empty()) continue;
-        const auto* rule=visibleRule(it->info,it->scamin,view.scaleDenominator,settings,symbols.rules(),table);
+        double symbolScale=1;
+        const auto* rule=visibleRule(it->info,it->scamin,view.scaleDenominator,settings,symbols.rules(),table,
+                                     it->period,compilationScale_,&symbolScale);
         if (!rule) continue;
         const double nx=std::remainder(it->x-view.centerX,1.),dy=it->y-view.centerY;
         for(double copy=std::ceil(-rx-nx);copy<=std::floor(rx-nx);++copy) {
@@ -240,7 +261,9 @@ std::vector<PointMark> LightMarks::layout(const ChartBaseView& view,const DepthD
             auto& obj=mark.graphics;
             obj.objectIndex=it->index;obj.order=it->info.drawOrder();obj.priority=rule->priority;
             obj.screenX=view.width*.5+(nx+copy)*view.worldPixels;obj.screenY=view.height*.5+dy*view.worldPixels;
-            populate(mark,condition.graphic,it->scamin,view,symbols,dpi,density,displayMm);
+            auto graphic=condition.graphic;
+            graphic.bearing=glBearing(rule->rcid,graphic,false);
+            populate(mark,graphic,it->scamin,view,symbols,dpi*symbolScale,condition.graphic.symbol ? density*symbolScale : density,displayMm);
             if (condition.row>=0 && !condition.text.empty() && (groups.count(-1) || groups.count(23)))
                 mark.labels.push_back(lightTextRequest(condition));
             if (!obj.vertices.empty() || !mark.labels.empty()) out.push_back(std::move(mark));

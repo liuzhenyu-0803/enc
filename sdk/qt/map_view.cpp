@@ -263,21 +263,12 @@ void MapView::setDepthDisplaySettings(const DepthDisplaySettings& settings)
 {
     if (!std::isfinite(settings.safetyContour) || settings.safetyContour < 0 || !std::isfinite(settings.safetyDepth) ||
         settings.safetyDepth < 0 || !std::isfinite(settings.displayPixelsPerMm) || settings.displayPixelsPerMm < 0 ||
-        settings.displayCategory < 0 || settings.displayCategory > 2)
+        !std::isfinite(settings.shallowContour) || settings.shallowContour < 0 ||
+        !std::isfinite(settings.deepContour) || settings.deepContour < 0 ||
+        settings.depthUnit < DepthUnit::Feet || settings.depthUnit > DepthUnit::Fathoms ||
+        settings.displayCategory < 0 || settings.displayCategory > 3)
         return;
-    if (settings.safetyContour == depthSettings_.safetyContour && settings.safetyDepth == depthSettings_.safetyDepth &&
-        settings.showSoundings == depthSettings_.showSoundings &&
-        settings.displayCategory == depthSettings_.displayCategory &&
-        settings.symbolizedBoundaries == depthSettings_.symbolizedBoundaries &&
-        settings.simplifiedPoints == depthSettings_.simplifiedPoints &&
-        settings.textGroups == depthSettings_.textGroups && settings.showQuality == depthSettings_.showQuality &&
-        settings.showMeta == depthSettings_.showMeta &&
-        settings.showAtonText == depthSettings_.showAtonText &&
-        settings.showAnchorInfo == depthSettings_.showAnchorInfo &&
-        settings.displayPixelsPerMm == depthSettings_.displayPixelsPerMm &&
-        settings.declutterText == depthSettings_.declutterText &&
-        settings.showLightDescriptions == depthSettings_.showLightDescriptions)
-        return;
+    if (settings == depthSettings_) return;
     depthSettings_ = settings;
     emit depthDisplayChanged();
     scheduleFrame();
@@ -290,10 +281,10 @@ std::vector<std::pair<int, std::optional<double>>> MapView::frameSafetyContours(
     if (quiltFrame_ && !frameScaleMatches())
         return result;
     if (dayChart_)
-        result.emplace_back(dayIndex_, dayChart_->effectiveSafetyContour(depthSettings_.safetyContour));
+        result.emplace_back(dayIndex_, dayChart_->effectiveSafetyContour(depthSettings_.safetyContour,depthSettings_.deepContour));
     for (const auto& layer : layers_) {
         if (layer.portrayal)
-            result.emplace_back(layer.patch.index, layer.portrayal->effectiveSafetyContour(depthSettings_.safetyContour));
+            result.emplace_back(layer.patch.index, layer.portrayal->effectiveSafetyContour(depthSettings_.safetyContour,depthSettings_.deepContour));
     }
     return result;
 }

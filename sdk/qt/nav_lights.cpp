@@ -45,7 +45,10 @@ void leg(NavSymbol& symbol, double angle, double lengthMm)
 void lightSymbol(NavSymbol& symbol, const char* name, double bearing = 0)
 {
     const auto* graphic = lookupEngine().symbolGraphic(QString::fromLatin1(name));
-    if (graphic && graphic->vectorPivot.isNull()) symbol.lightSymbolCommand="SY("+QString::fromLatin1(name)+")";
+    if (graphic && graphic->vectorPivot.isNull()) {
+        symbol.lightSymbolCommand="SY("+QString::fromLatin1(name)+")";
+        if (graphic->raster.isEmpty()) symbol.vectorLightRotation=bearing;
+    }
     if (graphic && !graphic->raster.isEmpty()) {
         // 原版 SY 优先使用位图。原像素轮廓供拾取，实际绘图取当前配色的同一图集矩形。
         const auto& atlas=lookupEngine().symbolAtlas(ColorScheme::Day);

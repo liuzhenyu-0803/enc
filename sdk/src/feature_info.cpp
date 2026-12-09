@@ -81,15 +81,9 @@ int appendFeatureInfo(const OGRFeature& feature, DayChart& chart)
     return static_cast<int>(chart.objects.size() - 1);
 }
 
-// GDAL 已根据 FSPT 解析单个点的坐标。掩蔽检查使用同一条空间引用。
+// GDAL 已根据 FSPT 解析单个点的坐标。SENC 接受有效点几何的全部空间引用。
 void appendNavPoint(const OGRFeature& feature, DayChart& chart)
 {
-    int count = 0;
-    const int* masks = feature.GetFieldAsIntegerList("MASK", &count);
-    if (count != 1 || !masks)
-        throw std::runtime_error("点状航标或灯光的空间引用无效");
-    if (*masks == 1)
-        return;
     const auto* geometry = feature.GetGeometryRef();
     if (!geometry || geometry->IsEmpty() || wkbFlatten(geometry->getGeometryType()) != wkbPoint)
         throw std::runtime_error("点状航标或灯光缺少点坐标");

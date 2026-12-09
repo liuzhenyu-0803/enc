@@ -35,8 +35,9 @@ bool ChartBaseLayer::draw(const ChartBaseView& view, const std::array<int,4>& sc
         error = "Invalid host camera";
         return false;
     }
-    if (!lastView_ || !sameCamera(*lastView_,view) || lastCategory_ != settings.displayCategory ||
-        lastContour_ != settings.safetyContour || lastPixelsPerMm_ != settings.displayPixelsPerMm || lastScheme_ != scheme) {
+    const auto displayDate = settings.visibility.effectiveDateKey();
+    if (!lastView_ || !sameCamera(*lastView_,view) || lastSettings_ != settings ||
+        lastDate_ != displayDate || lastScheme_ != scheme) {
         ChartPalette palette{};
         for (std::size_t i = 0; i < palette.size(); ++i) {
             auto rgb = colorRgb(scheme, static_cast<ChartColor>(i));
@@ -52,9 +53,8 @@ bool ChartBaseLayer::draw(const ChartBaseView& view, const std::array<int,4>& sc
             return false;
         }
         lastView_ = view;
-        lastCategory_ = settings.displayCategory;
-        lastContour_ = settings.safetyContour;
-        lastPixelsPerMm_ = settings.displayPixelsPerMm;
+        lastSettings_ = settings;
+        lastDate_ = displayDate;
         lastScheme_ = scheme;
     }
     Frame frame;

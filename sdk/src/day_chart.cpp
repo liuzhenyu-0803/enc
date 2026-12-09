@@ -106,17 +106,14 @@ LinkedLine readLinkedLine(const OGRFeature& feature, DayObject object,
         line.depthMax = s57::depthField(feature, "DRVAL2");
         line.scaleMinimum = feature.GetFieldAsInteger("SCAMIN");
     }
-    int count = 0, kindCount = 0, maskCount = 0, orientationCount = 0;
+    int count = 0, kindCount = 0, orientationCount = 0;
     const int* ids = feature.GetFieldAsIntegerList("NAME_RCID", &count);
     const int* kinds = feature.GetFieldAsIntegerList("NAME_RCNM", &kindCount);
     const int* orientations = feature.GetFieldAsIntegerList("ORNT", &orientationCount);
-    const int* masks = feature.GetFieldAsIntegerList("MASK", &maskCount);
-    if (!ids || !kinds || !orientations || !masks || count == 0 ||
-        kindCount != count || maskCount != count || orientationCount != count)
+    if (!ids || !kinds || !orientations || count == 0 ||
+        kindCount != count || orientationCount != count)
         throw std::runtime_error("线要素的空间边引用缺失或长度不一致");
     for (int i = 0; i < count; ++i) {
-        if (masks[i] == 1)
-            continue;
         if (kinds[i] != 130 || (orientations[i] != 1 && orientations[i] != 2))
             throw std::runtime_error("线要素的空间边类型或方向无效");
         line.links.push_back({ids[i], orientations[i] == 2});
@@ -268,6 +265,7 @@ void readAreasAndLines(GDALDataset& dataset, DayChart& result, s57::HazardReader
     std::unordered_map<int, std::optional<GeoPoint>> nodes;
     for (const auto& entry : lookup.edges)
         edges.try_emplace(entry.first);
+    for (const auto& use:result.sencEdgeUses) edges.try_emplace(use.edge);
     if (!edges.empty())
         readEdgeTopology(dataset, edges, nodes, cancelled);
     std::set<int> coverageEdges;
@@ -276,14 +274,25 @@ void readAreasAndLines(GDALDataset& dataset, DayChart& result, s57::HazardReader
         const auto& name=result.objects[use.object].objectClass;
         if (name=="M_COVR" || name=="M_CSCL") coverageEdges.insert(use.edge);
     }
+    std::map<int,unsigned> edgeRefs;
+    std::map<std::pair<int,int>,unsigned> directRefs;
     for (auto& use:uses) {
         const auto pos=edges.find(use.edge);
+        ++edgeRefs[use.edge];
+        if (pos!=edges.end()) {
+            const auto& e=pos->second;
+            use.startNode=use.reversed ? e.lastNode : e.firstNode;
+            use.endNode=use.reversed ? e.firstNode : e.lastNode;
+            use.direct=e.interior.empty();
+            if (use.direct) ++directRefs[{use.startNode,use.endNode}];
+        }
         use.closed=pos!=edges.end() && pos->second.firstNode && pos->second.firstNode==pos->second.lastNode &&
                    pos->second.interior.size()>=2;
         use.coverageBoundary=coverageEdges.count(use.edge)!=0;
     }
-    uses.erase(std::remove_if(uses.begin(),uses.end(),[](const SencEdgeUse& use) {
-        return !use.closed && !use.coverageBoundary;
+    uses.erase(std::remove_if(uses.begin(),uses.end(),[&](const SencEdgeUse& use) {
+        return !use.closed && !use.coverageBoundary && edgeRefs[use.edge]<2 &&
+               !(use.direct && directRefs[{use.startNode,use.endNode}]>1);
     }),uses.end());
     uses.shrink_to_fit();
     if (!nodes.empty() || hazards.hasPendingPoints(s57::PointNode::Connected) || lookup.needsNodes(120))
@@ -315,6 +324,7 @@ void readAreasAndLines(GDALDataset& dataset, DayChart& result, s57::HazardReader
             hazards.appendEdge(entry.first, points, edge.quality, edge.firstNode, edge.lastNode);
         lookup.attachEdge(entry.first, points, edge.quality);
     }
+    hazards.finishEdges();
     for (const auto& line : lines) {
         if (cancelled && cancelled())
             throw Cancelled{};
@@ -336,16 +346,13 @@ void readSoundings(GDALDataset& dataset, DayChart& result, s57::HazardReader& ha
 {
     std::unordered_map<int, std::vector<std::size_t>> groupsByNode;
     visitLayer(dataset, "SOUNDG", cancelled, [&](const OGRFeature& feature) {
-        int count = 0, kindCount = 0, maskCount = 0;
+        int count = 0, kindCount = 0;
         const int* ids = feature.GetFieldAsIntegerList("NAME_RCID", &count);
         const int* kinds = feature.GetFieldAsIntegerList("NAME_RCNM", &kindCount);
-        const int* masks = feature.GetFieldAsIntegerList("MASK", &maskCount);
-        if (!ids || !kinds || !masks || count == 0 || kindCount != count || maskCount != count)
+        if (!ids || !kinds || count == 0 || kindCount != count)
             throw std::runtime_error("SOUNDG 的空间节点引用缺失或长度不一致");
         int objectIndex = -1;
         for (int i = 0; i < count; ++i) {
-            if (masks[i] == 1)
-                continue;
             if (kinds[i] != 110)
                 throw std::runtime_error("SOUNDG 没有引用孤立节点");
             if (objectIndex < 0)
@@ -440,7 +447,6 @@ DayChart readChart(const std::filesystem::path& file, const Cell* indexed, const
         hazards.index(dataset.get()); // M_COVR 已就绪，危险物的 SENC 参考点使用原图幅投影原点。
         readAreasAndLines(*dataset, result, hazards, lookup, cancelled);
         readSoundings(*dataset, result, hazards, lookup, cancelled);
-        hazards.discardMaskedLines();
         // 浮标、立标及其附属灯光、顶标分别登记，可在一个位置核对多个不同要素。
         for (const char* layer : {"BOYCAR", "BOYINB", "BOYISD", "BOYLAT", "BOYSAW", "BOYSPP",
                                   "BCNCAR", "BCNISD", "BCNLAT", "BCNSAW", "BCNSPP",

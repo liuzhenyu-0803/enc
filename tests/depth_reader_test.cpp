@@ -135,6 +135,12 @@ private slots:
         attrs += QByteArray(originalSource.size() - attrs.size() - 1, 'X') + char(0x1f);
         QCOMPARE(bytes.count(prefix + originalSource), 1);
         bytes.replace(prefix + originalSource, prefix + attrs);
+        // SENC keeps the geometry for MASK=1, including a depth point and a contour with a single edge.
+        for (const auto& fspt : {QByteArray::fromHex("6e7c000000ffffff1e"),
+                                 QByteArray::fromHex("82be02000002ff021e")}) {
+            QCOMPARE(bytes.count(fspt), 1);
+            bytes[bytes.indexOf(fspt) + fspt.size() - 2] = 1;
+        }
         QTemporaryDir copy;
         QVERIFY(copy.isValid());
         QFile file(copy.filePath(QStringLiteral("US5BALBA.000")));
@@ -143,6 +149,11 @@ private slots:
         file.close();
         const auto chart = enc::readDayChart(std::filesystem::path(file.fileName().toStdWString()));
         QVERIFY2(chart.error.empty(), chart.error.c_str());
+        const auto contour = std::find_if(chart.features.begin(),chart.features.end(),[&](const enc::DayFeature& f) {
+            return f.object == enc::DayObject::DepthContour && f.objectIndex >= 0 &&
+                   chart.objects[f.objectIndex].recordId == 572;
+        });
+        QVERIFY(contour != chart.features.end() && !contour->lines.empty());
         const auto* group = sounding1854(chart);
         QVERIFY(group);
         QCOMPARE(group->points[0].depth, -1.2);

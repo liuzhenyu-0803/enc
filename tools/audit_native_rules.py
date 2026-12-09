@@ -162,6 +162,25 @@ def evaluate(row, request, instruction, expected, output):
     return "missing", "no output from nonempty rule"
 
 
+def check_land_quality(cases,probe,symbols):
+    """原版 LNDARE 点的 QUAPOS01 在低精度时以完整规则链替换后续地名。"""
+    inputs=[]
+    for row,req,program,rcid in cases:
+        if row["object"]!="LNDARE" or row["geometry"]!="Point" or "CS(QUAPOS01" not in program:
+            continue
+        for quality in (0,2):
+            attrs=dict(req["attributes"],OBJNAM="LAND")
+            inputs.append(dict(req,attributes=attrs,spatialQuality=quality,
+                               symbols=["LNDARE01"]+(["LOWACC03"] if quality else [])))
+    if len(inputs)!=4: raise ValueError(f"LNDARE point lookup count {len(inputs)}")
+    output=json.loads(subprocess.check_output([str(probe.resolve()),str(symbols.resolve())],
+                                              input=json.dumps(inputs).encode()))
+    for item,result in zip(inputs,output):
+        if result["missingSymbols"] or result["text"]!=([] if item["spatialQuality"] else ["LAND"]):
+            raise ValueError(f"LNDARE CS suffix: {item} -> {result}")
+    print("LNDARE QUAPOS01 symbol and conditional label:",len(inputs))
+
+
 def check_hazard_branches(cases, probe, symbols):
     """从固定版源码采集表取有墨和无墨的属性组合，同一 RCID 下双向核对原生出图。"""
     fixtures = Path(__file__).resolve().parents[1] / "tests/data/portrayal-reference"
@@ -252,6 +271,7 @@ def main():
         raise SystemExit("\n".join(failures))
     if args.verify_topmarks_from:
         verify_reference(args.verify_topmarks_from)
+    check_land_quality(cases,args.probe,args.symbols)
     check_hazard_branches(cases, args.probe, args.symbols)
     check_topmarks(args.probe, args.symbols)
 

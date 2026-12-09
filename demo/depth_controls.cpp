@@ -3,6 +3,8 @@
 #include <enc/qt/map_view.h>
 
 #include <QCheckBox>
+#include <QComboBox>
+#include <QSignalBlocker>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -30,8 +32,19 @@ void MainWindow::addDepthControls(QVBoxLayout* panel)
     const auto initial = map_->depthDisplaySettings();
     contourInput_ = addInput(tr("安全等深线"), "safetyContourInput", initial.safetyContour);
     depthInput_ = addInput(tr("安全水深"), "safetyDepthInput", initial.safetyDepth);
-    contourInput_->setToolTip(tr("每幅图取等于设定值的线，缺少时取下一条更深的线。"));
-    depthInput_->setToolTip(tr("等于或浅于此值的测深数字加深显示。"));
+    auto* shallow = addInput(tr("浅水等深线"), "shallowContourInput", initial.shallowContour);
+    auto* deep = addInput(tr("深水等深线"), "deepContourInput", initial.deepContour);
+    auto* twoShades = new QCheckBox(tr("两档水色"), group);
+    twoShades->setObjectName("twoDepthShades");
+    twoShades->setChecked(initial.twoDepthShades);
+    form->addRow(twoShades);
+    auto* units = new QComboBox(group);
+    units->setObjectName("soundingDepthUnit");
+    units->addItems({tr("英尺"), tr("米"), tr("英寻")});
+    units->setCurrentIndex(static_cast<int>(initial.depthUnit));
+    form->addRow(tr("测深标注单位"), units);
+    contourInput_->setToolTip(tr("每幅图在深水等深线以内选取达到设定值的最浅一档。"));
+    depthInput_->setToolTip(tr("原版在所选单位中修正 0.01 后比较安全水深，修正值不超过阈值时用深色显示。"));
     soundings_ = new QCheckBox(tr("显示测深值"), group);
     soundings_->setObjectName("showSoundings");
     soundings_->setChecked(initial.showSoundings);
@@ -47,13 +60,32 @@ void MainWindow::addDepthControls(QVBoxLayout* panel)
     form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     panel->addWidget(group);
 
-    const auto apply = [this] {
+    const auto apply = [this, shallow, deep, twoShades, units] {
         auto settings = map_->depthDisplaySettings();
+        settings.shallowContour = shallow->value();
+        settings.deepContour = deep->value();
+        settings.depthUnit = static_cast<enc::DepthUnit>(units->currentIndex());
+        settings.twoDepthShades = twoShades->isChecked();
         settings.safetyContour = contourInput_->value();
         settings.safetyDepth = depthInput_->value();
         settings.showSoundings = soundings_->isChecked();
         map_->setDepthDisplaySettings(settings);
     };
+    connect(shallow, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply);
+    connect(deep, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply);
+    connect(units, qOverload<int>(&QComboBox::currentIndexChanged), this, apply);
+    connect(twoShades, &QCheckBox::toggled, this, apply);
+    connect(map_, &enc::qt::MapView::depthDisplayChanged, this, [this, shallow, deep, twoShades, units] {
+        const auto& settings = map_->depthDisplaySettings();
+        const QSignalBlocker a(shallow), b(deep), c(twoShades), d(units), e(contourInput_), f(depthInput_), g(soundings_);
+        shallow->setValue(settings.shallowContour);
+        deep->setValue(settings.deepContour);
+        units->setCurrentIndex(static_cast<int>(settings.depthUnit));
+        twoShades->setChecked(settings.twoDepthShades);
+        contourInput_->setValue(settings.safetyContour);
+        depthInput_->setValue(settings.safetyDepth);
+        soundings_->setChecked(settings.showSoundings);
+    });
     connect(contourInput_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply);
     connect(depthInput_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply);
     connect(soundings_, &QCheckBox::toggled, this, apply);
@@ -68,7 +100,7 @@ void MainWindow::showSafetyContours()
         return;
     for (const auto& [index, actual] : map_->frameSafetyContours()) {
         const auto id = QString::fromStdString(catalog_->cells.at(index).id);
-        QString value = tr("无足够深的线");
+        QString value = tr("深水分界以内无足够深的线");
         if (actual) {
             value = tr("%1 米").arg(*actual);
             if (*actual > map_->depthDisplaySettings().safetyContour)

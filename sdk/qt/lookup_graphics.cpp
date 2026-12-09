@@ -359,7 +359,7 @@ static QPainterPath glHpglStroke(const QPainterPath& line, const QTransform& pla
 }
 
 void paintComplexLine(QPainter& painter, const Graphic& graphic, const Palette& palette,
-                      const QPainterPath& source, const QRectF& clip, double pixelsPerMm, const QPainterPath* visibleSource)
+                      const QPainterPath& source, const QRectF& clip, double pixelsPerMm, const QPainterPath* visibleSource,double symbolScale)
 {
     // RenderLC 从 pivot 起排，周期是宽度加 origin.x - pivot.x。
     const double step = graphic.bounds.right() * pixelsPerMm;
@@ -427,7 +427,7 @@ void paintComplexLine(QPainter& painter, const Graphic& graphic, const Palette& 
             QTransform placement;
             placement.translate(anchor.x(),anchor.y());
             placement.rotate(angle);
-            placement.scale(pixelsPerMm,pixelsPerMm);
+            placement.scale(pixelsPerMm*symbolScale,pixelsPerMm*symbolScale);
             for (const auto& ink : graphic.ink) {
                 if (visibleSource) {
                     if (!ink.boundaryMarkX) continue;
@@ -451,7 +451,7 @@ void paintComplexLine(QPainter& painter, const Graphic& graphic, const Palette& 
                             color.setAlphaF(255./256.);
                         } else color = QColor::fromRgbF(color.red()/256.,color.green()/256.,color.blue()/256.,
                                                        (4-ink.transparency)/4.);
-                        stroke(glHpglStroke(ink.centerline,placement,anchor,radians,pixelsPerMm),color,pixelWidth,
+                        stroke(glHpglStroke(ink.centerline,placement,anchor,radians,pixelsPerMm*symbolScale),color,pixelWidth,
                                ink.transparency == 0);
                     } else {
                         stroke(placement.map(ink.centerline),color,pixelWidth);

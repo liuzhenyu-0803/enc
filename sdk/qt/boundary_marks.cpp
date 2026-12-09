@@ -61,11 +61,10 @@ void DayPortrayal::visitBoundaryEdges(const QTransform& projection, const QRectF
         const auto& mode = lookupMode(item, settings);
         const auto& object = objects_[item.objectIndex];
         const bool dash = gl && object.objectClass == "FAIRWY" && mode.commands.contains("LS(DASH,");
-        if (mode.category > settings.displayCategory || !settings.showsMetadata(object.objectClass, mode.category) ||
-            (mode.category && item.scaleMinimum > 0 && scale > item.scaleMinimum) ||
+        if (!itemScale(item,settings,scale,{}) ||
             (!dash && !mode.commands.contains("LC(MARSYS51)")))
             continue;
-        const auto& edges = dash && data.hasDashEdges ? data.dashEdges : data.separateBoundary ? data.edges : item.path;
+        const auto edges = dash && data.hasDashEdges ? lookupEdges(data,mode,settings,true) : data.separateBoundary ? lookupEdges(data,mode,settings) : item.path;
         const auto box = edges.boundingRect();
         if (edges.isEmpty() || view.top() > box.bottom() || view.bottom() < box.top())
             continue;

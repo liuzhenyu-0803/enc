@@ -8,7 +8,7 @@ namespace enc::s57 {
 class LookupReader {
 public:
     explicit LookupReader(DayChart& chart) : chart_(chart) {}
-    // 保留 GDAL 的完整面几何，对掩蔽线或按空间质量绘制的边界另行装配。
+    // 保留 GDAL 的完整面几何，按原版 SENC 空间引用另行装配边界。
     void append(const OGRFeature& feature, int objectIndex = -1);
     // 将含首尾节点的完整空间边放回要素里原有的 FSPT 位置。
     void attachEdge(int id, const Ring& line, int quality);
@@ -16,7 +16,7 @@ public:
     void attachNode(int kind, int id, int quality);
     // 是否仍有图示点待解析指定类型的节点。
     bool needsNodes(int kind) const;
-    struct EdgeRef { std::size_t index, slot; bool reversed, anchorHere; };
+    struct EdgeRef { std::size_t index, slot; bool reversed; };
     std::unordered_map<int, std::vector<EdgeRef>> edges;
 private:
     DayChart& chart_;

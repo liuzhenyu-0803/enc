@@ -94,10 +94,9 @@ std::shared_ptr<const gl::WreckLabelImage> nativeChartText(const gl::ChartTextRe
     static thread_local std::map<ColorScheme,std::unique_ptr<gl::AreaGraphics>> resources;
     auto& table=resources[scheme];
     if (!table) table=std::make_unique<gl::AreaGraphics>(portrayalDataDirectory(),scheme);
-    const auto rgb=table->color(r.colorName);
-    if (!rgb) return {};
+    const auto rgb=table->instructionColor(r.colorName);
     const LookupTextSpec spec{r.bodyPoints,r.weight,r.horizontal,r.vertical,r.xOffset,r.yOffset};
-    const QColor color((*rgb)[0],(*rgb)[1],(*rgb)[2]);
+    const QColor color(rgb[0],rgb[1],rgb[2]);
     const auto measured=lookupTextImage(QString::fromStdString(r.text),spec,color,dpi,1,false);
     if (measured.bounds.isEmpty()) return {};
     auto layout=placement(measured,1);

@@ -59,6 +59,9 @@ std::optional<std::array<std::uint8_t,3>> AreaGraphics::color(std::string_view n
     const auto it=data_->colors.find(name);
     return it==data_->colors.end()?std::nullopt:std::optional(it->second);
 }
+std::array<std::uint8_t,3> AreaGraphics::instructionColor(std::string_view name) const {
+    return color(name.substr(0,5)).value_or(std::array<std::uint8_t,3>{});
+}
 const LineGraphic* AreaGraphics::line(std::string_view name) const {
     const auto it=data_->lines.find(name);
     return it==data_->lines.end()?nullptr:&it->second.line;
@@ -68,11 +71,12 @@ const LineGraphic* AreaGraphics::instructionLine(std::string_view name) const {
     return style ? style : &data_->missingLine;
 }
 std::shared_ptr<const SymbolAtlas> AreaGraphics::tile(std::string_view name,double density,const SymbolAtlas& atlas) const {
-    const auto it=data_->patterns.find(name);
+    auto it=data_->patterns.find(name.substr(0,8));
+    if (it==data_->patterns.end()) it=data_->patterns.find("QUESMRK1V");
     if (it==data_->patterns.end() || !std::isfinite(density) || density<=0 || density>65536) return {};
     std::lock_guard<std::mutex> lock(data_->mutex);
     const float physical=float(density);
-    auto cached=data_->cache.find(name);
+    auto cached=data_->cache.find(it->first);
     if (cached!=data_->cache.end() && cached->second.density==physical) return cached->second.texture;
     auto texture=hpgl::raster(it->second,physical,*this,atlas);
     if (texture) data_->cache[it->first]={physical,texture};

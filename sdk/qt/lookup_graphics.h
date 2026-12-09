@@ -48,7 +48,7 @@ void paintGraphic(QPainter& painter, const Graphic& graphic, const Palette& pale
 // 在每条连续边中重复具名线型，只绘制与屏幕裁剪相交的周期。
 void paintComplexLine(QPainter& painter, const Graphic& graphic, const Palette& palette,
                       const QPainterPath& path, const QRectF& clip, double pixelsPerMm,
-                      const QPainterPath* visibleSource = nullptr);
+                      const QPainterPath* visibleSource = nullptr,double symbolScale=1);
 // 将具名图案按间距和交错方式铺在面内，保留孔洞及稳定的地理相位。
 void paintPattern(QPainter& painter, const Graphic& graphic, const Palette& palette,
                   const QPainterPath& path, const QRectF& clip, double pixelsPerMm);

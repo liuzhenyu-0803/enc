@@ -12,6 +12,9 @@
 #include <enc/day_chart.h>
 
 #include <QPainter>
+#include <QOpenGLContext>
+#include <QVariant>
+#include <atomic>
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -62,8 +65,10 @@ void DayPortrayal::drawLowAccuracy(QPainter& painter, const QPainterPath& shape,
 
 DayPortrayal::DayPortrayal(const DayChart& chart, double longitude, OverlayProjection projection,
                            std::shared_ptr<gl::LightRulesCache> cache)
-    : objects_(chart.objects),projection_(projection)
+    : compilationScale_(chart.compilationScale),edgePriorities_(chart),objects_(chart.objects),projection_(projection)
 {
+    periods_.reserve(objects_.size());
+    for (const auto& object:objects_) periods_.push_back(FeaturePeriod::from(object));
     if (std::any_of(chart.objects.begin(),chart.objects.end(),[](const FeatureInfo& o){return o.objectClass=="LIGHTS";}))
         lights_=std::make_unique<gl::LightMarks>(chart,std::move(cache));
     const auto unknown = std::numeric_limits<double>::quiet_NaN();
@@ -109,7 +114,6 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude, OverlayProje
                                   feature.scaleMinimum, false, false, areaLine, feature.objectIndex});
                 items_.back().contourQuality=feature.positionQuality;
             };
-            const auto first = items_.size();
             for (const auto& area : feature.areas)
                 append(geo::projectPolygon(area, projection));
             for (std::size_t i=0;i<feature.lines.size();++i) {
@@ -118,13 +122,9 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude, OverlayProje
                 if(sencLines_ && items_.size()>count && i<feature.lineEdges.size() && !feature.lineEdges[i].empty())
                     items_.back().sencLine=sencLines_->add(feature.lines[i],feature.lineEdges[i]);
             }
-            if (type == DayObject::DepthContour && !areaLine && std::isfinite(depth)
-                && items_.size() > first)
-                contourLevels_.push_back(depth);
         }
     }
-    std::sort(contourLevels_.begin(), contourLevels_.end());
-    contourLevels_.erase(std::unique(contourLevels_.begin(), contourLevels_.end()), contourLevels_.end());
+    contourLevels_ = chartContourLevels(chart);
 
     const auto firstSounding = items_.size();
     for (const auto& group : chart.soundings) {
@@ -166,9 +166,9 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude, OverlayProje
         lookupRoot_ = buildNode(firstLookup, items_.size() - firstLookup);
 }
 
-std::optional<double> DayPortrayal::effectiveSafetyContour(double requested) const
+std::optional<double> DayPortrayal::effectiveSafetyContour(double requested, double deepContour) const
 {
-    return selectSafetyContour(contourLevels_, requested);
+    return selectSafetyContour(contourLevels_, requested, deepContour);
 }
 
 std::size_t DayPortrayal::buildNode(std::size_t first, std::size_t count)
@@ -234,7 +234,7 @@ std::size_t DayPortrayal::estimatedBytes() const
 {
     auto bytes = sizeof(*this) + items_.capacity() * sizeof(Item) +
                  nodes_.capacity() * sizeof(Node) + order_.capacity() * sizeof(std::size_t)
-                 + contourLevels_.capacity() * sizeof(double) + objects_.capacity() * sizeof(FeatureInfo)
+                 + periods_.capacity()*sizeof(FeaturePeriod) + contourLevels_.capacity() * sizeof(double) + objects_.capacity() * sizeof(FeatureInfo)
                  + navSymbols_.capacity() * sizeof(NavSymbol) + hazards_.capacity() * sizeof(CompiledHazard);
     for (const auto& hazard : hazards_) {
         bytes += hazard.edges.capacity() * sizeof(CompiledHazard::Edge);
@@ -266,14 +266,14 @@ std::size_t DayPortrayal::estimatedBytes() const
     for (const auto& area : scaleOverrides_) bytes += area.second.capacity() * sizeof(QPainterPath::Element);
     for (const auto& item : lookups_) {
         bytes += item.sencEdges.capacity() * sizeof(int);
-        bytes+=item.coverageEdges.capacity()*sizeof(CompiledLookup::CoverageEdge);
-        for (const auto& edge:item.coverageEdges) bytes+=edge.path.capacity()*sizeof(QPainterPath::Element);
+        bytes+=item.sharedEdges.capacity()*sizeof(CompiledLookup::SharedEdge);
+        for (const auto& edge:item.sharedEdges) bytes+=(edge.path.capacity()+edge.dash.capacity())*sizeof(QPainterPath::Element);
         bytes += (item.edges.capacity() + item.dashEdges.capacity()) * sizeof(QPainterPath::Element);
         for (const auto* mode : {&item.normal, &item.alternate})
-            bytes += (mode->commands.capacity() + mode->text.capacity()) * sizeof(QChar);
+            bytes += (mode->commands.capacity() + mode->text.capacity()+mode->interleaved.capacity()) * sizeof(QChar);
     }
     if (lights_) bytes+=lights_->estimatedCpuBytes()+lights_->cachedBytes();
-    return bytes;
+    return bytes+edgePriorities_.bytes();
 }
 
 // s57chart::DoRenderOnGL 分别遍历所有优先级的面积、面边界、线、点；拼接地图最后绘文字。
@@ -288,14 +288,11 @@ DayPortrayal::PaintOrder DayPortrayal::paintOrder(const std::vector<Candidate>& 
         return priorityOf(items_[id.first],settings,selected) > 3;
     }) : candidates.end();
     const auto append = [&](auto first, auto last) {
-        if (!gl) {
-            for (auto it = first; it != last; ++it) order.steps.push_back({*it,PaintPass::All});
-            return;
-        }
         std::array<std::vector<Candidate>,3> detail;
+        std::vector<Candidate> software;
         for (auto it = first; it != last; ++it) {
             const auto& item = items_[it->first];
-            if (item.textOnly) continue;
+            if (item.textOnly) { if (!gl) software.push_back(*it);continue; }
             bool fill = item.style <= Style::Land;
             bool hasDetails = !fill;
             int primitive = item.style == Style::Navigation || item.style == Style::Sounding ? 1 : 2;
@@ -310,7 +307,23 @@ DayPortrayal::PaintOrder DayPortrayal::paintOrder(const std::vector<Candidate>& 
                 fill = primitive == 3;
             }
             if (fill) order.steps.push_back({*it,PaintPass::AreaFill});
-            if (hasDetails) detail[primitive == 3 ? 0 : primitive == 1 ? 2 : 1].push_back(*it);
+            if (hasDetails) {
+                if (gl) detail[primitive == 3 ? 0 : primitive == 1 ? 2 : 1].push_back(*it);
+                else software.push_back(*it);
+            }
+        }
+        // DC 的物标按指令顺序执行。面查找行的文字可以被本行后续边线盖住。
+        std::set<Candidate> shapes,labels;
+        for (const auto& id:software) {
+            const auto& item=items_[id.first];
+            if (item.style==Style::Lookup && !lookupMode(item,settings).interleaved.isEmpty())
+                (item.textOnly ? labels : shapes).insert(id);
+        }
+        for (const auto& id:software) {
+            const auto& item=items_[id.first];
+            if (item.textOnly && id.first && shapes.count({id.first-1,id.second})) continue;
+            const bool combine=shapes.count(id) && labels.count({id.first+1,id.second});
+            order.steps.push_back({id,combine ? PaintPass::Ordered : PaintPass::DetailsAndText});
         }
         for (const auto& group : detail)
             for (const auto& id : group) order.steps.push_back({id,PaintPass::Details});
@@ -326,7 +339,7 @@ DayPortrayal::PaintOrder DayPortrayal::paintOrder(const std::vector<Candidate>& 
 }
 
 std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
-                                const QRectF& viewport, const DepthDisplaySettings& settings,
+                                const QRectF& viewport, const DepthDisplaySettings& requested,
                                 double displayScale, ColorScheme scheme,
                                 const std::function<void(QPainter&)>& priorityThree, bool basePainted, ChartPass pass) const
 {
@@ -335,6 +348,12 @@ std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
         return 0;
     painter.save();
     const QTransform projection = painter.worldTransform();
+    auto settings=requested;
+    if (settings.displayWidthMm<=0) {
+        const double ratio=painter.device()->devicePixelRatioF();
+        const double density=physicalPixelsPerMm(painter,settings.displayPixelsPerMm);
+        settings.displayWidthMm=projection.mapRect(viewport).width()*ratio/density;
+    }
     painter.resetTransform();
     painter.setClipRect(projection.mapRect(viewport), Qt::IntersectClip);
     // 在屏幕坐标中保留宿主裁剪；高倍海图的整个视口在世界坐标中可能不到一度。
@@ -350,14 +369,25 @@ std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
     const auto visibleScreen = projection.map(coverage.intersected(viewBox));
     auto* const timing = profile::frame;
     const auto prepareStart = timing ? profile::Clock::now() : profile::Time{};
-    prepareLightRules(viewport,projection,painter.device()->devicePixelRatioF(),dpi,displayScale,settings);
+    const bool gl = painter.paintEngine()->type() == QPaintEngine::OpenGL2;
+    if (gl && lights_) {
+        if (auto* context=QOpenGLContext::currentContext()) {
+            auto id=context->property("encLightContextId").toULongLong();
+            if (!id) {
+                static std::atomic<qulonglong> next{0};
+                id=++next;
+                context->setProperty("encLightContextId",id);
+            }
+            lights_->bindGlContext(id);
+        }
+    }
+    prepareLightRules(viewport,projection,painter.device()->devicePixelRatioF(),dpi,displayScale,settings,gl && pass!=ChartPass::Text);
     const auto candidates = visibleItems(target, projection, settings, displayScale, dpi, painter.device()->devicePixelRatioF(),
                                          painter.paintEngine()->type() == QPaintEngine::OpenGL2,pass);
-    const bool gl = painter.paintEngine()->type() == QPaintEngine::OpenGL2;
     const auto ordered = pass != ChartPass::Graphics && (gl || settings.declutterText || pass == ChartPass::Text)
         ? orderedLabels(candidates,settings) : std::vector<Candidate>{};
     const auto labels = placeLabels(ordered,projection,settings,dpi,painter.device()->devicePixelRatioF());
-    const auto selected = effectiveSafetyContour(settings.safetyContour);
+    const auto selected = effectiveSafetyContour(settings.safetyContour,settings.deepContour);
     const auto drawStart = timing ? profile::Clock::now() : profile::Time{};
     if (timing) timing->prepareMs += profile::milliseconds(prepareStart, drawStart);
     painter.resetTransform();
@@ -381,9 +411,10 @@ std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
             if (!coverage.contains(anchor)) return;
         }
         useSoundingClip(item.style == Style::Sounding);
-        const auto it = labels.find(candidate);
+        const auto it = labels.find(pass==PaintPass::Ordered ? Candidate{candidate.first+1,candidate.second} : candidate);
         drawItem(painter,item,transform,screen,settings,selected,dpi,scheme,visibleScreen,
-                 it == labels.end() ? nullptr : &it->second,pass);
+                 it == labels.end() ? nullptr : &it->second,pass,false,
+                 settings.visibility.zoomModifier>0 ? itemScale(item,settings,displayScale,selected) : 1.);
     };
     // 文字通路只遍历参加过避让的对象，图面通路不生成或提交标签纹理。
     PaintOrder order{{},std::numeric_limits<std::size_t>::max()};
@@ -432,10 +463,35 @@ std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
     return pass == ChartPass::Text ? ordered.size() : candidates.size();
 }
 
+// DC 使用当前对象的 ORIENT；GL 重放同一宿主首次绘制该查找行和色引用时的角度。
+const NavSymbol& DayPortrayal::displayNavSymbol(const Item& item,const DepthDisplaySettings& settings,bool gl,NavSymbol& rotated) const
+{
+    const auto& source=navSymbols_[item.symbolIndex];
+    if (!gl || !lights_) return source;
+    const auto* light=lights_->ruleForObject(item.objectIndex);
+    if (!light || (!light->graphic.flare && light->graphic.name!="LIGHTS82")) return source;
+    const auto table=settings.simplifiedPoints ? LookupTable::Simplified : LookupTable::Paper;
+    const auto* rule=lookupEngine().find(objects_[item.objectIndex],table);
+    if (!rule) return source;
+    const auto bearing=lights_->glBearing(rule->rcid,light->graphic,false);
+    if (bearing==light->graphic.bearing) return source;
+    rotated=source;
+    QTransform turn;
+    turn.rotate(bearing-light->graphic.bearing);
+    rotated.bounds={};
+    for (auto& part:rotated.parts) {
+        if (!part.textGroup) part.shape=turn.map(part.shape);
+        rotated.bounds=rotated.bounds.united(part.shape.boundingRect());
+    }
+    if (light->graphic.flare) rotated.flareBearing=bearing;
+    else rotated.vectorLightRotation=bearing;
+    return rotated;
+}
+
 void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransform& transform,
                             const QRectF& screen, const DepthDisplaySettings& settings,
                             std::optional<double> selected, double dpi, ColorScheme scheme, const QPainterPath& visibleScreen,
-                            const TextSelection* text, PaintPass pass, bool glHit) const
+                            const TextSelection* text, PaintPass pass, bool glHit,double symbolScale) const
 {
     const double mm = dpi / 25.4;
     const bool isArea = item.style <= Style::Land;
@@ -443,18 +499,19 @@ void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransfor
     if (item.style == Style::Lookup) {
         if (item.textOnly && text) {
             const QSet<int> groups(settings.textGroups.begin(),settings.textGroups.end());
-            lookupEngine().draw(painter,text->commands,objects_[item.objectIndex],{},transform.map(item.bounds.topLeft()),
-                                screen,dpi,scheme,groups);
+            lookupEngine().drawText(painter,text->commands,objects_[item.objectIndex],transform.map(item.bounds.topLeft()),
+                                screen,dpi,scheme,groups,settings.text);
             return;
         }
-        drawLookup(painter, item, transform, screen, visibleScreen, settings, dpi, scheme, pass);
+        drawLookup(painter, item, transform, screen, visibleScreen, settings, dpi, scheme, pass,symbolScale,text ? &text->commands : nullptr);
         return;
     }
     if (item.style == Style::Navigation) {
         static const std::set<int> noText;
         const auto& allowed = text ? text->groups : settings.navigationTextGroups(objects_[item.objectIndex].objectClass);
-        drawNavSymbol(painter, navSymbols_[item.symbolIndex], transform.map(item.bounds.topLeft()), dpi, scheme,
-                      pass == PaintPass::Details ? &noText : &allowed, settings.displayPixelsPerMm, pass == PaintPass::Labels);
+        NavSymbol rotated;
+        drawNavSymbol(painter, displayNavSymbol(item,settings,glHit || painter.paintEngine()->type()==QPaintEngine::OpenGL2,rotated), transform.map(item.bounds.topLeft()), dpi, scheme,
+                      pass == PaintPass::Details ? &noText : &allowed, settings.displayPixelsPerMm, pass == PaintPass::Labels,symbolScale);
         return;
     }
     if (item.style == Style::Hazard) {
@@ -462,25 +519,27 @@ void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransfor
             const auto& hazard = hazards_[item.symbolIndex];
             HazardStyle mark;
             mark.showWreckLabel = true;
-            drawHazardMark(painter,hazard.rules,mark,transform.map(hazard.anchor),dpi,settings.safetyDepth,scheme,
+            drawHazardMark(painter,hazard.rules,mark,transform.map(hazard.anchor),dpi,settings,scheme,
                            text ? &text->groups : &settings.textGroups);
         } else if (pass == PaintPass::Details || (text && !text->groups.count(21))) {
             auto withoutLabel = settings;
             withoutLabel.textGroups.clear();
-            drawHazard(painter,item,transform,screen,withoutLabel,dpi,scheme,pass,glHit);
-        } else drawHazard(painter,item,transform,screen,settings,dpi,scheme,pass,glHit);
+            drawHazard(painter,item,transform,screen,withoutLabel,dpi,scheme,pass,glHit,symbolScale);
+        } else drawHazard(painter,item,transform,screen,settings,dpi,scheme,pass,glHit,symbolScale);
         return;
     }
     if (item.style == Style::Sounding) {
         drawSounding(painter, transform.map(item.bounds.topLeft()), item.depth,
                      settings.safetyDepth, item.swept, item.unreliable, dpi,
-                     physicalPixelsPerMm(painter,settings.displayPixelsPerMm), scheme);
+                     physicalPixelsPerMm(painter,settings.displayPixelsPerMm), scheme, settings.depthUnit);
         return;
     }
-    const bool glSenc=item.sencLine>=0 && painter.paintEngine()->type()==QPaintEngine::OpenGL2;
+    const auto owners=item.sencLine>=0 ? edgeOwners(settings) : nullptr;
+    const bool glSenc=item.sencLine>=0 && (painter.paintEngine()->type()==QPaintEngine::OpenGL2 || (owners && !owners->owners.empty()));
     const auto placement=glSenc?sencLines_->placement(transform):std::nullopt;
     const auto path = transform.map(glSenc ?
-        sencLines_->path(item.sencLine,physicalPixelsPerMm(painter,settings.displayPixelsPerMm),settings.symbolizedBoundaries) : item.path);
+        sencLines_->path(item.sencLine,physicalPixelsPerMm(painter,settings.displayPixelsPerMm),settings.symbolizedBoundaries,
+                         owners.get(),priorityOf(item,settings,selected)) : item.path);
     const auto color = [&](ChartColor token) { return glChartColor(painter, chartColor(scheme, token)); };
     const bool openGl = painter.paintEngine()->type() == QPaintEngine::OpenGL2;
     const auto stroke = [&](ChartColor token, int width, Qt::PenStyle penStyle = Qt::SolidLine,
@@ -493,7 +552,7 @@ void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransfor
     };
     switch (item.style) {
         case Style::Water:
-            painter.fillPath(path,color(depthAreaStyle(item.depth,item.upper,settings.safetyContour).color));
+            painter.fillPath(path,color(depthAreaStyle(item.depth,item.upper,settings).color));
             break;
         case Style::Land:
             painter.fillPath(path,color(ChartColor::LANDA));

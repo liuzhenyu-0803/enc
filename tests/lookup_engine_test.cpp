@@ -486,9 +486,9 @@ private slots:
         QVERIFY(ink(render("TE('%03.0lf deg','ORIENT'"+tail)).isEmpty());
         QVERIFY(ink(render("TX(NATSUR"+tail,feature,{},ColorScheme::Day,96,{11})).isEmpty());
         QCOMPARE(render("TX(NATSUR"+tail,feature,{},ColorScheme::Day,96,{25}),actual);
-        QCOMPARE(expandLookupInstructions("SY(ABC);CS(TEST);TX(DEF)",[](QString name) {
-            return name == "TEST" ? "AP(A);LS(B)" : "";
-        }),QString("SY(ABC);AP(A);LS(B);TX(DEF)"));
+        QCOMPARE(expandLookupInstructions("SY(ABC);CS(TEST0001);TX(DEF)",[](QString name) {
+            return name == "TEST0001" ? "AP(A);LS(B)" : "";
+        }),QString("SY(ABC);AP(A);LS(B)"));
     }
 
     // 独立 wxScreenDC 实测的度量：192 DPI 上规格 X 宽 14，22 pt Wk 的 92×78 含下降部 16。
@@ -637,6 +637,42 @@ private slots:
     }
 
     // 两种平台全部 33 种编码均有真实查得到的符号，缺失形状和未列形状的图形不同。
+    void newObjectSectorPicking()
+    {
+        using namespace enc;
+        DepthDisplaySettings display;
+        display.displayPixelsPerMm=2; display.displayWidthMm=180; display.textGroups.clear();
+        const QRectF view(-1,-1,2,2);
+        QPainterPath coverage;
+        coverage.addRect(view);
+        QTransform transform;
+        transform.translate(100,100);
+        transform.scale(100,100);
+        for (const int primitive:{1,2,3}) {
+            DayChart chart;
+            chart.objects.push_back({"NEWOBJ","",primitive,{{"SYMINS","CA(CHGRN,4,LITRD,2,30,150,15,0)"},{"SCAMIN","90000"}}});
+            ChartGeometry g;
+            g.primitive=primitive; g.objectIndex=0; g.scaleMinimum=90000;
+            if (primitive==2) g.lines.push_back({{-.01,0},{.01,0}});
+            if (primitive==3) g.areas.push_back({{{-.01,-.01},{.01,-.01},{.01,.01},{-.01,.01}},{}});
+            chart.lookupFeatures.push_back(g);
+            enc::qt::DayPortrayal portrayal(chart,0);
+            const auto pick=[&](QPointF p) {
+                return portrayal.hitTest(p,transform,coverage,view,display,3000,96);
+            };
+            const auto hits=pick({130,100});
+            QCOMPARE(hits.size(),std::size_t(1));
+            QCOMPARE(hits.front().feature.recordId,primitive);
+            QVERIFY(pick({70,100}).empty()); // the same radius outside the chosen bearings
+            QVERIFY(pick({100,100}).empty()); // 没有扇腿时圆心透明。
+            chart.objects[0].attributes[0].second="CA(CHGRN,4,LITRD,2,90,180,15,25)";
+            enc::qt::DayPortrayal withLegs(chart,0);
+            // 第 6 个实段位于距中心 40 至 44 像素，超出半径 30 像素的灯弧。
+            QCOMPARE(withLegs.hitTest({142,100},transform,coverage,view,display,3000,96).size(),std::size_t(1));
+            QVERIFY(withLegs.hitTest({58,100},transform,coverage,view,display,3000,96).empty());
+        }
+    }
+
     void topmarkAndNewObject()
     {
         for (int i=1; i<=33; ++i) {

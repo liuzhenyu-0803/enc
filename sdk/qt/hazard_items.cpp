@@ -65,30 +65,6 @@ struct CoastSegments {
     }
 };
 
-// FOULAR01 的两个斜叉组成固定尺寸的重复图案。相位相对面固定，只枚举屏内的平铺单元。
-void drawFoulPattern(QPainter& painter, const QPainterPath& area, QRectF screen, double mm, ColorScheme scheme)
-{
-    const QRectF bounds = area.boundingRect();
-    const QRectF visible = screen.intersected(bounds);
-    if (visible.isEmpty())
-        return;
-    const double dx = 7.20 * mm, dy = 8.34 * mm;
-    const double firstX = bounds.left() + dx * std::floor((visible.left() - bounds.left()) / dx);
-    const double firstY = bounds.top() + dy * std::floor((visible.top() - bounds.top()) / dy);
-    painter.save();
-    painter.setClipPath(area, Qt::IntersectClip);
-    painter.setPen(QPen(chartColor(scheme, ChartColor::CHGRD), 0.30 * mm, Qt::SolidLine, Qt::FlatCap));
-    for (double y = firstY; y <= visible.bottom(); y += dy) {
-        for (double x = firstX; x <= visible.right(); x += dx) {
-            for (QPointF offset : {QPointF(), QPointF(3.90 * mm, 4.44 * mm)}) {
-                const QPointF start = QPointF(x, y) + offset;
-                painter.drawLine(start, start + QPointF(1.8 * mm, 2.4 * mm));
-                painter.drawLine(start + QPointF(1.8 * mm, 0), start + QPointF(0, 2.4 * mm));
-            }
-        }
-    }
-    painter.restore();
-}
 }
 
 // 面锚点及边以同一经度副本投影，保留填充内环和掩蔽边的区别。
@@ -127,8 +103,8 @@ void DayPortrayal::addHazards(const DayChart& chart, double longitude, OverlayPr
             QPainterPath glDashPath;
             if (edge.reversed && edge.points.size() > 3)
                 geo::appendDashEdge(glDashPath, edge.points, true, projection, anchor.x());
-            compiled.edges.push_back({std::move(path), edge.positionQuality >= 2 && edge.positionQuality <= 9,
-                                      std::move(glDashPath), coast.remaining(edge,projection,anchor.x())});
+            compiled.edges.push_back({std::move(path),
+                                      std::move(glDashPath), coast.remaining(edge,projection,anchor.x()),edge.recordId,edge.reversed});
         }
         hazards_.push_back(std::move(compiled));
         items_.push_back(std::move(item));
@@ -146,8 +122,7 @@ bool DayPortrayal::visibleHazard(const Item& item, int copy, const QTransform& p
     const auto& hazard = hazards_[item.symbolIndex];
     const auto style = hazardStyle(hazard.rules, settings);
     if (!style.showBoundary && hazard.rules.geometry == HazardGeometry::Line) return false;
-    if (style.aboveScaleMinimum(displayScale,item.scaleMinimum))
-        return false;
+
     const QPointF shift(copy * geo::period, 0);
     if (hazard.rules.geometry != HazardGeometry::Point) {
         const double edgeMargin = 2.0 * dpi / 25.4;
@@ -177,14 +152,14 @@ bool DayPortrayal::visibleHazard(const Item& item, int copy, const QTransform& p
 // 直接指令的透明符号保留底图；条件图案、边线和中心水深属于同一源对象。
 void DayPortrayal::drawHazard(QPainter& painter, const Item& item, const QTransform& transform,
                              const QRectF& screen, const DepthDisplaySettings& settings,
-                             double dpi, ColorScheme scheme, PaintPass pass, bool glHit) const
+                             double dpi, ColorScheme scheme, PaintPass pass, bool glHit,double symbolScale) const
 {
     const auto& hazard = hazards_[item.symbolIndex];
     const auto style = hazardStyle(hazard.rules, settings);
     if (!style.showBoundary && hazard.rules.geometry == HazardGeometry::Line) return;
     const double mm = dpi / 25.4;
     const bool openGl = painter.paintEngine()->type() == QPaintEngine::OpenGL2;
-    if (pass != PaintPass::Details && (style.fill || style.foulPattern)) {
+    if (pass != PaintPass::Details && pass != PaintPass::DetailsAndText && (style.fill || style.foulPattern)) {
         const auto area = transform.map(item.path);
         if (style.fill) {
             painter.save();
@@ -193,11 +168,9 @@ void DayPortrayal::drawHazard(QPainter& painter, const Item& item, const QTransf
             painter.restore();
         }
         if (style.foulPattern) {
-            if (openGl) {
-                const QPointF origin = hazard.patternAnchor ? transform.map(*hazard.patternAnchor) : QPointF{};
-                lookupEngine().draw(painter, "AP(FOULAR01)", objects_[item.objectIndex], area, {}, screen,
-                                    dpi, scheme, {}, nullptr, settings.displayPixelsPerMm, origin);
-            } else drawFoulPattern(painter, area, screen, mm, scheme);
+            const QPointF origin = hazard.patternAnchor ? transform.map(*hazard.patternAnchor) : QPointF{};
+            lookupEngine().draw(painter,"AP(FOULAR01)",objects_[item.objectIndex],area,{},screen,
+                                dpi,scheme,{},nullptr,settings.displayPixelsPerMm,origin);
         }
     }
     if (pass == PaintPass::AreaFill) return;
@@ -207,32 +180,33 @@ void DayPortrayal::drawHazard(QPainter& painter, const Item& item, const QTransf
     if (const auto dash = style.dashPatternMm())
         boundary.setDashPattern({(*dash)[0] / widthMm, (*dash)[1] / widthMm});
     const auto visible = screen.adjusted(-2 * mm, -2 * mm, 2 * mm, 2 * mm);
+    const auto owners=edgeOwners(settings);
     for (const auto& edge : hazard.edges) {
-        const bool coastWins = (openGl || glHit) && style.priority < 7 && edge.afterCoast.has_value();
-        const auto& visibleEdge = coastWins ? *edge.afterCoast : edge.path;
+        const bool haveOwner=owners && owners->owners.count({edge.id,edge.reversed});
+        const bool coastWins = !haveOwner && (openGl || glHit) && style.priority < 7 && edge.afterCoast.has_value();
+        const auto mask=owners ? owners->mask(edge.id,edge.reversed,style.priority) : unsigned(senc::Full);
+        const auto visibleEdge = mask!=senc::Full ? visibleEdgePath(edge.path,mask) : coastWins ? *edge.afterCoast : edge.path;
         if (visibleEdge.isEmpty()) continue;
         const auto box = transform.mapRect(visibleEdge.boundingRect());
         if (box.right() < visible.left() || box.left() > visible.right() ||
             box.bottom() < visible.top() || box.top() > visible.bottom())
             continue;
-        if (style.symbolizedBoundary) {
-            lookupEngine().draw(painter,"LC(NAVARE51)",objects_[item.objectIndex],transform.map(visibleEdge),{},screen,dpi,scheme,{},
-                                nullptr,settings.displayPixelsPerMm);
-        } else if (style.useEdgeQuality && (edge.lowAccuracy ||
-                   (hazard.rules.kind == HazardKind::Wreck && style.lowAccuracy))) {
-            drawLowAccuracy(painter, transform.map(visibleEdge), screen, mm, scheme, style.lowAccuracyEdgeColor(hazard.rules.geometry));
+        if (const auto* name=style.complexBoundary()) {
+            const auto instruction=QStringLiteral("LC(%1)").arg(QString::fromLatin1(name));
+            lookupEngine().draw(painter,instruction,objects_[item.objectIndex],transform.map(visibleEdge),{},screen,dpi,scheme,{},
+                                nullptr,settings.displayPixelsPerMm,{},nullptr,PaintPass::All,nullptr,nullptr,symbolScale);
         } else if (openGl) {
             const auto type = style.boundaryStyle == StrokePattern::Dots ? Qt::DotLine
                             : style.boundaryStyle == StrokePattern::Dashes ? Qt::DashLine : Qt::SolidLine;
-            const auto& path = !coastWins && type != Qt::SolidLine && !edge.glDashPath.isEmpty() ? edge.glDashPath : visibleEdge;
+            const auto& path = mask==senc::Full && !coastWins && type != Qt::SolidLine && !edge.glDashPath.isEmpty() ? edge.glDashPath : visibleEdge;
             strokeGlCartographicLine(painter, transform.map(path), glChartColor(painter, chartColor(scheme, style.boundaryColor)),
                                      style.boundaryWidth, type, settings.displayPixelsPerMm);
         } else {
             painter.strokePath(transform.map(visibleEdge), boundary);
         }
     }
-    drawHazardMark(painter, hazard.rules, style, transform.map(hazard.anchor), dpi, settings.safetyDepth, scheme,
-                   &settings.textGroups, hazard.rules.geometry==HazardGeometry::Area ? transform.mapRect(item.bounds) : QRectF{});
+    drawHazardMark(painter, hazard.rules, style, transform.map(hazard.anchor), dpi, settings, scheme,
+                   &settings.textGroups, hazard.rules.geometry==HazardGeometry::Area ? transform.mapRect(item.bounds) : QRectF{},symbolScale);
 }
 
 } // namespace enc::qt

@@ -14,6 +14,7 @@ BaseStrokes::BaseStrokes(const DayChart& chart):compilationScale_(chart.compilat
         if (ring.size()<2) return;
         Part p{f.objectIndex,f.scaleMinimum,f.coastCategory,f.radarConspicuous,f.positionQuality,
                f.object==DayObject::Coastline,prepareDepthContour(f),std::move(topology)};
+        if (p.object>=0 && std::size_t(p.object)<chart.objects.size()) p.period=FeaturePeriod::from(chart.objects[p.object]);
         const auto center=.5+ring.front().lon/360.;
         p.minX=p.minY=1.e30;p.maxX=p.maxY=-1.e30;
         for (const auto pos:ring) {
@@ -34,15 +35,13 @@ BaseStrokes::BaseStrokes(const DayChart& chart):compilationScale_(chart.compilat
     };
     for (const auto& f:chart.features) {
         if (f.object!=DayObject::Coastline && f.object!=DayObject::DepthContour) continue;
-        if (f.object==DayObject::DepthContour && f.contourDepth && std::isfinite(*f.contourDepth) && !f.lines.empty())
-            levels_.push_back(*f.contourDepth);
         for (std::size_t i=0;i<f.lines.size();++i)
             add(f.lines[i],f,i<f.lineEdges.size()?f.lineEdges[i]:std::vector<LineEdgeEnd>{});
     }
-    std::sort(levels_.begin(),levels_.end());
+    levels_ = chartContourLevels(chart);
 }
 void BaseStrokes::append(ChartBaseMesh& mesh,const ChartBase& base,const ChartBaseView& v,
-                         const DepthDisplaySettings& settings,double dpi,const ChartPalette& palette,const AreaGraphics& graphics,const senc::ConnectorDirections& connectors,bool connectorsChanged) {
+                         const DepthDisplaySettings& settings,double dpi,const ChartPalette& palette,const AreaGraphics& graphics,const senc::ConnectorDirections& connectors,bool connectorsChanged,const senc::EdgePriorities& owners) {
     if (connectorsChanged) density_=0;
     const double density=settings.displayPixelsPerMm>0 ? settings.displayPixelsPerMm : dpi/25.4;
     profile::Timer strokeTimer(profile::BaseStrokes);
@@ -64,31 +63,50 @@ void BaseStrokes::append(ChartBaseMesh& mesh,const ChartBase& base,const ChartBa
         }
         density_=density;
     }
-    const auto chosen=selectSafetyContour(levels_,settings.safetyContour);
+    const auto chosen=selectSafetyContour(levels_,settings.safetyContour,settings.deepContour);
     const double xMargin=(v.width*.5+4*density)/v.worldPixels,yMargin=(v.height*.5+4*density)/v.worldPixels;
     for (const auto& p:parts_) {
         if (p.maxY<v.centerY-yMargin || p.minY>v.centerY+yMargin) continue;
         const auto contour=p.isCoast ? DepthContourStyle{}:depthContourStyle(p.contour,settings.safetyContour,chosen);
         if (!contour.visible) continue;
         const bool safety=!p.isCoast && contour.safety;
-        if (!p.isCoast && (contour.aboveScaleMinimum(v.scaleDenominator,p.scamin) ||
-                           (!safety && settings.displayCategory<2))) continue;
+        if (!p.period.allows(settings.visibility) ||
+            !featureScale(settings,p.isCoast ? "COALNE" : contour.areaLine ? "DEPARE" : "DEPCNT",p.isCoast ? 0 : 2,
+                          p.isCoast ? 7 : contour.priority(),p.isCoast || safety ? 0 : 2,
+                          safety ? 100000001 : p.scamin,v.scaleDenominator,compilationScale_)) continue;
         const bool dashCoast=p.coast==6 || p.coast==7 || p.coast==8 || p.coast==10;
         const bool inaccurate=p.isCoast && !dashCoast && p.quality>=2 && p.quality<=9;
+        const int priority=p.isCoast ? 7 : contour.priority();
+        const auto segmentVisible=[&](std::size_t a,std::size_t b) {
+            if (p.topology.empty() || owners.owners.empty()) return true;
+            const auto it=std::lower_bound(p.topology.begin(),p.topology.end(),std::max(a,b),
+                [](const LineEdgeEnd& edge,auto vertex){return edge.end<vertex;});
+            if (it==p.topology.end()) return true;
+            const auto start=it==p.topology.begin()?0:(it-1)->end;
+            const auto bits=owners.mask(it->recordId,it->reversed,priority);
+            return bool(bits & (a==start ? senc::Start : b==it->end ? senc::End : senc::Middle));
+        };
         for (double turn=std::ceil(v.centerX-xMargin-p.maxX);turn<=std::floor(v.centerX+xMargin-p.minX);++turn) {
             const auto at=[&](std::size_t i){return ScreenPoint{v.width*.5+(p.world[i].x+turn-v.centerX)*v.worldPixels,
                 v.height*.5+(p.world[i].y-v.centerY)*v.worldPixels};};
             if (inaccurate) {
                 if (const auto* style=graphics.line("LOWACC21")) {
                     std::vector<ScreenPoint> path;
-                    for (std::size_t j=0;j<p.world.size();++j) path.push_back(at(j));
+                    for (std::size_t j=1;j<p.world.size();++j) {
+                        if (!segmentVisible(j-1,j)) {
+                            if (path.size()>1) appendComplexPath(mesh,base,v,graphics,*style,path,density,p.object,7,2);
+                            path.clear();continue;
+                        }
+                        if (path.empty()) path.push_back(at(j-1));
+                        path.push_back(at(j));
+                    }
                     appendComplexPath(mesh,base,v,graphics,*style,path,density,p.object,7,2);
                 }
                 continue;
             }
             const auto draw=[&](ChartColor color,double width,bool dash) {
                 StrokeList ink;
-                for (const auto& idx:p.segments)
+                for (const auto& idx:p.segments) if (segmentVisible(idx.first,idx.second))
                     stroke(ink,v,at(idx.first),at(idx.second),cartographicLineWidth(width,density),palette[std::size_t(color)],dash?3*density:0,.66,1,
                            p.meters.empty() || turn!=std::round(v.centerX-(p.minX+p.maxX)*.5)?nullptr:&p.meters[idx.first],
                            p.meters.empty()?nullptr:&p.meters[idx.second]);

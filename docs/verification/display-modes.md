@@ -13,7 +13,7 @@ Qt Demo 工具栏的「参考场景」恢复样本、相机、安全等深线、
 
 ## 边界与无数据区
 
-面状分散残骸（WRECKS 的 CATWRK=3）和障碍地（OBSTRN 的 CATOBS=7）在普通模式使用虚线，在符号化模式使用 NAVARE51。两种模式共用 S-57 空间边的掩蔽标志。详图覆盖之外以及覆盖孔内显示 NODTA 底色与 NODATA03 纹理，点选不会返回被掩蔽的海图对象。[模式回归](../../tests/display_reference_test.cpp) · [底色和孔洞回归](../../tests/day_chart_test.cpp)
+面状分散残骸（WRECKS 的 CATWRK=3）和障碍地（OBSTRN 的 CATOBS=7）在普通模式使用虚线，在符号化模式使用 NAVARE51。固定版 SENC 按 FSPT 空间边和方向记录几何，两种模式均保留 MASK=1 的引用。详图覆盖之外以及覆盖孔内显示 NODTA 底色与 NODATA03 纹理，点选使用与绘制相同的覆盖区。[模式回归](../../tests/display_reference_test.cpp) · [底色和孔洞回归](../../tests/day_chart_test.cpp)
 
 相邻单元的用途、编图比例尺和 M_CSCL 局部尺度共同决定接边和超比例提示。普通边、视口裁切边、比例尺相同的拼接以及单幅放大分别有正反例。[接边及超比例复验](coverage-scales.md)
 

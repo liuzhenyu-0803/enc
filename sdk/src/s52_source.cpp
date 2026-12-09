@@ -76,8 +76,6 @@ struct DisplayLibrary {
     int m_nDepthUnitDisplay=1;
     LUPrec* S52_LUPLookup(int,const char*,S57Obj*,bool) const { return nullptr; }
 };
-constexpr DisplayLibrary library{};
-constexpr auto ps52plib=&library;
 
 // 未编码的属性保持原函数传入的哨兵值。零米有效，不能按布尔值丢弃。
 bool GetDoubleAttr(S57Obj* obj,std::string_view key,double& value) {
@@ -117,14 +115,23 @@ bool GetStringAttr(S57Obj* obj,const char*,char* dest,int limit) {
 }
 // 保留上游函数体。实例内参数取代进程全局变量，不依赖 wxWidgets。
 struct Run {
-    double contour=30,depth=30;
+    double contour,depth,shallow=2.,deep=30.;
+    bool twoShades=false;
+    DisplayLibrary library;
+
+    explicit Run(double safety=30.,double safetyDepth=30.,DepthUnit unit=DepthUnit::Metres)
+        : contour(safety),depth(safetyDepth),library{int(unit)} {}
+    explicit Run(const DepthDisplaySettings& display)
+        : contour(display.safetyContour),depth(display.safetyDepth),shallow(display.shallowContour),
+          deep(display.deepContour),twoShades(display.twoDepthShades),library{int(display.depthUnit)} {}
+
     double S52_getMarinerParam(MarinerParam p) const {
         switch (p) {
         case S52_MAR_SAFETY_CONTOUR: return contour;
         case S52_MAR_SAFETY_DEPTH: return depth;
-        case S52_MAR_SHALLOW_CONTOUR: return 2.;
-        case S52_MAR_DEEP_CONTOUR: return 30.;
-        case S52_MAR_TWO_SHADES: return 0.;
+        case S52_MAR_SHALLOW_CONTOUR: return shallow;
+        case S52_MAR_DEEP_CONTOUR: return deep;
+        case S52_MAR_TWO_SHADES: return twoShades;
         }
         return 0.;
     }
@@ -138,7 +145,9 @@ struct Run {
 #ifdef _MSC_VER
 #define strdup _strdup
 #endif
+#define ps52plib (&library)
 #include "../../third_party/opencpn/portrayal/conditionals.inc"
+#undef ps52plib
 };
 #undef _T
 #undef wxRound
@@ -169,7 +178,7 @@ std::string take(void* raw) {
 
 // 在原始 WRECKS02 / OBSTRN04 内部执行 UDWHAZ03，只传入解析阶段选定的关联水域。
 Commands hazardCommands(const HazardRules& h,const DepthDisplaySettings& display,bool named) {
-    Run run{display.safetyContour,display.safetyDepth};
+    Run run{display};
     S57Obj obj,water;
     water.Primitive_type=GEO_AREA;
     water.lower=h.deepestWaterMinimum;
@@ -203,11 +212,11 @@ const std::string& obstructionName() {
     return command;
 }
 // SOUNDG 多点在解析时逐点拆开，每个标深与危险物调用同一个 SNDFRM02。
-std::string soundings(double depth,double safetyDepth,bool swept,bool unreliable) {
+std::string soundings(double depth,double safetyDepth,bool swept,bool unreliable,DepthUnit unit) {
     S57Obj obj;
     obj.swept=swept;
     obj.unreliable=unreliable;
-    return Run{0,safetyDepth}.SNDFRM02(&obj,depth);
+    return Run{0,safetyDepth,unit}.SNDFRM02(&obj,depth);
 }
 // 两种符号样式的浮动平台集合在图幅读取阶段由真实位置确定。
 std::string topmark(const FeatureInfo& feature,bool floating) {
@@ -242,20 +251,20 @@ const std::string& coverage() {
     return value;
 }
 // DEPARE01 直接根据浅深限、对象类别和航海员设置生成填充、图案、边线。
-std::string depthArea(std::optional<double> lower,std::optional<double> upper,double safetyContour,bool dredged) {
+std::string depthArea(std::optional<double> lower,std::optional<double> upper,const DepthDisplaySettings& display,bool dredged) {
     S57Obj obj;
     obj.lower=lower;
     obj.upper=upper.value_or(lower.value_or(-1.)+.01);
     LUPrec lookup;
     lookup.OBCL=dredged?"DRGARE":"DEPARE";
     ObjRazRules rules{&obj,&lookup};
-    return take(Run{safetyContour}.DEPARE01(&rules));
+    return take(Run{display}.DEPARE01(&rules));
 }
 // SENC 单元选出的下一条较深安全线与用户输入的深度必须分别传入原过程。
 Commands depthContour(const DepthContourRules& inputs,double requested,std::optional<double> selected) {
     S57Obj obj;
     chart_context context;
-    context.safety_contour=selected && *selected<=30. ? *selected : 1e6;
+    context.safety_contour=selected.value_or(1e6);
     obj.m_chart_context=&context;
     obj.FeatureName=inputs.areaLine?"DEPARE":"DEPCNT";
     obj.Primitive_type=GEO_LINE;

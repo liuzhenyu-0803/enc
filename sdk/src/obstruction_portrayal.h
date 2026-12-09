@@ -1,8 +1,9 @@
-// 碍航物和岩礁在通用危险判定之前与之后分别应用的规则。
+// 危险物查找行保留原表中的完整指令，包括 CS 后的直接指令。
 #pragma once
 #include <enc/hazard_portrayal.h>
+#include <string_view>
 
 namespace enc {
-// OBSTRN 的特定查找行优先于普通条件符号化。
-std::optional<HazardStyle> obstructionLookup(const HazardRules& rules, bool symbolizedBoundaries);
+struct HazardLookup { std::string_view program; bool base; };
+HazardLookup hazardLookup(const HazardRules&, const DepthDisplaySettings&);
 }

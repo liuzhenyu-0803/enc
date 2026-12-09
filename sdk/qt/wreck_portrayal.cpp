@@ -9,8 +9,8 @@
 namespace enc::qt {
 // 按 WRECKS02 的顺序叠画主符号、文字、净空线、标深与位置质量。
 void drawHazardMark(QPainter& painter, const HazardRules& rules, const HazardStyle& style,
-                   QPointF anchor, double dpi, double safetyDepth, ColorScheme scheme,
-                   const std::set<int>* textGroups,const QRectF& sourceArea)
+                   QPointF anchor, double dpi, const DepthDisplaySettings& settings, ColorScheme scheme,
+                   const std::set<int>* textGroups,const QRectF& sourceArea,double symbolScale)
 {
     QVarLengthArray<StraightImage,8> sprites;
     const double ratio = painter.device()->devicePixelRatioF();
@@ -23,7 +23,7 @@ void drawHazardMark(QPainter& painter, const HazardRules& rules, const HazardSty
         sprites.clear();
     };
     const auto bitmap = [&](QRectF bounds, const QRect& atlasRect) {
-        const auto target = hazardBitmapBounds(bounds,dpi,ratio).translated(anchor);
+        const auto target = hazardBitmapBounds(bounds,dpi*symbolScale,ratio).translated(anchor);
         if (!sourceArea.isEmpty() && !(sourceArea.left()<target.left() && sourceArea.right()>target.right() &&
                                       sourceArea.top()<target.top() && sourceArea.bottom()>target.bottom())) return;
         sprites.append({target,lookupEngine().symbolAtlas(scheme),ImageInk::Symbol,atlasRect});
@@ -41,8 +41,8 @@ void drawHazardMark(QPainter& painter, const HazardRules& rules, const HazardSty
     const bool earlyQuality=rules.kind==HazardKind::Wreck && rules.geometry==HazardGeometry::Area;
     if (earlyQuality && style.lowAccuracy) mark(style.qualityGlyph);
     if (style.showDepth && rules.depth) {
-        for (const auto* digit : wreckSoundingGlyphs(*rules.depth, safetyDepth, rules.swept, rules.unreliable, scheme)) {
-            if (digit->image.isNull()) { flush(); drawNavSymbol(painter, digit->vector, anchor, dpi, scheme); }
+        for (const auto* digit : wreckSoundingGlyphs(*rules.depth, settings.safetyDepth, rules.swept, rules.unreliable, scheme, settings.depthUnit)) {
+            if (digit->image.isNull()) { flush(); drawNavSymbol(painter, digit->vector, anchor, dpi*symbolScale, scheme); }
             else bitmap(digit->bounds96,digit->atlasRect);
         }
     }

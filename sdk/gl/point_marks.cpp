@@ -1,6 +1,8 @@
 // 按真实 SENC 标位与制图表行组织点图示、实测水深及要素文字。相机变化时只查询可见纬带。
+#include "../src/rule_program.h"
 #include "frame_profile.h"
 #include "point_instructions.h"
+#include "light_parts.h"
 #include "../src/s52_source.h"
 #include "../src/senc_coordinates.h"
 #include "../src/lookup_symbol_angle.h"
@@ -87,8 +89,10 @@ void soundingDigit(PointMark& mark,const SoundingFont& font,std::string_view nam
 }
 
 // 把完整单元的符号、文字定位点及测深拆点一次性加入纬度索引。
-PointMarks::PointMarks(const DayChart& chart) : objects_(chart.objects)
+PointMarks::PointMarks(const DayChart& chart) : compilationScale_(chart.compilationScale),objects_(chart.objects)
 {
+    periods_.reserve(objects_.size());
+    for (const auto& object:objects_) periods_.push_back(FeaturePeriod::from(object));
     const auto origin=senc::cellOrigin(chart);
     const double north=origin?senc::northing(origin->lat):0;
     const auto anchor=[&](GeoPoint p) {
@@ -142,6 +146,15 @@ PointMarks::PointMarks(const DayChart& chart) : objects_(chart.objects)
     // 用当前单元的文字长度保守扩大空间查询；离屏标签可伸入相邻屏幕。
     std::size_t maxChars=1;
     for (const auto& obj:objects_) {
+        if (obj.objectClass=="NEWOBJ") {
+            for (const auto& cmd:parsePointCommands(s52::symbolInstructions(obj))) {
+                if (cmd.op!="CA") continue;
+                if (const auto arc=lights::parseArc(cmd.args)) {
+                    arcReachMm_=std::max(arcReachMm_,std::max(arc->radiusMm,arc->legsMm)+.5*arc->width);
+                    arcBorderPixels_=std::max(arcBorderPixels_,.5*arc->outlineWidth+2.);
+                }
+            }
+        }
         maxChars=std::max(maxChars,obj.name.size());
         for (const auto& attr:obj.attributes) maxChars=std::max(maxChars,attr.second.size());
     }
@@ -167,7 +180,10 @@ std::vector<PointMark> PointMarks::layout(const ChartBaseView& view,const DepthD
                 g.left>font->atlas->width-g.width || g.top>font->atlas->height-g.height)
                 throw std::invalid_argument("Invalid sounding digit rectangle");
     }
-    const double reach=(display.textGroups.empty()?symbols.reach96():std::max(textReach96_,symbols.reach96()))*dpi/96.+1;
+    const double density=display.displayPixelsPerMm>0 ? display.displayPixelsPerMm : dpi/25.4;
+    const double displayMm=display.displayWidthMm>0 ? display.displayWidthMm : view.width/density;
+    const double reach=std::max(arcReachMm_*density+arcBorderPixels_,
+        (display.textGroups.empty()?symbols.reach96():std::max(textReach96_,symbols.reach96()))*dpi/96.)+1;
     const double rx=(view.width*.5+reach)/view.worldPixels,ry=(view.height*.5+reach)/view.worldPixels;
     if (!std::isfinite(rx) || rx>std::numeric_limits<int>::max()) throw std::length_error("Unrepresentable point viewport");
     std::vector<PointMark> out;
@@ -193,10 +209,12 @@ std::vector<PointMark> PointMarks::layout(const ChartBaseView& view,const DepthD
             if (rule->instruction.find("CS(OBSTRN04)")==std::string::npos || display.textGroups.empty()) continue;
             const auto style=hazardStyle(namedHazards_[it->nameIndex],display);
             if (style.displayBase) category=0;
-            if (style.aboveScaleMinimum(view.scaleDenominator,it->scamin)) continue;
+
         }
-        if (!display.showsMetadata(info.objectClass,category) || category>display.displayCategory || (category && it->scamin>0 && view.scaleDenominator>it->scamin) ||
-            (it->depth && !display.showSoundings)) continue;
+        if (!periods_[it->id].allows(display.visibility)) continue;
+        const auto scale=featureScale(display,info.objectClass,rule->category,rule->priority,category,it->scamin,
+                                      view.scaleDenominator,compilationScale_,rule->instruction.rfind("AC(",0)==0);
+        if (!scale) continue;
         for (double copy=std::ceil(-rx-nx);copy<=std::floor(rx-nx);++copy) {
             // SOUNDG 走 GetDoublePixFromLLROT：奇数尺寸时比其余 s52plib 图示多半个物理像素。
             const double halfX=view.width*.5,halfY=view.height*.5;
@@ -208,14 +226,18 @@ std::vector<PointMark> PointMarks::layout(const ChartBaseView& view,const DepthD
             object.objectIndex=it->id; object.order=info.drawOrder(); object.priority=rule->priority;
             object.screenX=halfX+dx*view.worldPixels; object.screenY=halfY+localY*view.worldPixels;
             const auto append=[&](const std::string& name,double angle=0.) {
-                if (it->primitive==3 && !symbols.fitsArea(name,dpi,view,object.screenX,object.screenY,it->halfWidth,it->halfHeight)) return;
-                symbols.appendSymbol(object.vertices,mark.localX,mark.localY,name,dpi,angle);
+                if (it->primitive==3 && !symbols.fitsArea(name,dpi*scale,view,object.screenX,object.screenY,it->halfWidth,it->halfHeight)) return;
+                symbols.appendSymbol(object.vertices,mark.localX,mark.localY,name,dpi*scale,angle);
             };
             const auto& groups=it->primitive==1?display.navigationTextGroups(info.objectClass):display.textGroups;
             const auto execute=[&](const PointCommand& cmd) {
+                if (cmd.op=="CA") {
+                    if (const auto arc=lights::parseArc(cmd.args))
+                        lights::arc(mark,symbols,view,density,displayMm,it->scamin,*arc);
+                }
                 if (cmd.op=="SY" && !cmd.args.empty()) append(cmd.args[0],lookupSymbolAngle(info,cmd.args.size()>1 ? std::string_view(cmd.args[1]) : std::string_view{}));
                 if ((cmd.op=="TX" || cmd.op=="TE") && !groups.empty()) {
-                    auto label=pointText(cmd,info);
+                    auto label=pointText(cmd,info,display.text);
                     if (label && (groups.count(-1) || groups.count(label->group))) mark.labels.push_back(std::move(*label));
                 }
             };
@@ -223,17 +245,22 @@ std::vector<PointMark> PointMarks::layout(const ChartBaseView& view,const DepthD
                 for (const auto& cmd:commands(s52::obstructionName())) execute(cmd);
             } else if (it->depth) {
                 mark.soundingPosition=std::array<double,2>{it->x,it->y};
-                for (const auto& n:soundingSymbolNames(*it->depth,display.safetyDepth,it->swept,it->unreliable)) {
+                for (const auto& n:soundingSymbolNames(*it->depth,display.safetyDepth,it->swept,it->unreliable,display.depthUnit)) {
                     if (n.size()==8 && n[6]>='0' && n[6]<='5' && n[7]>='0' && n[7]<='9') {
                         if (font) soundingDigit(mark,*font,n,symbols,view);
                     } else append(n);
                 }
             } else {
-                for (const auto& cmd:commands(rule->instruction)) {
-                    if (cmd.op!="CS" || cmd.args.empty()) {execute(cmd); continue;}
-                    auto code=pointCondition(cmd.args[0],info,it->primitive,it->quality,it->floating);
-                    if (!code) code=chartAreaProcedure(cmd.args[0],info,display,object.priority,it->primitive,it->quality);
-                    if (code) for (const auto& expanded:commands(*code)) execute(expanded);
+                const auto& program=rule->instruction;
+                if (program.find("CS(")==std::string::npos) {
+                    for (const auto& cmd:commands(program)) execute(cmd);
+                } else {
+                    const auto resolved=s52::expandRuleSource(program,[&](std::string_view id) {
+                        auto code=pointCondition(id,info,it->primitive,it->quality,it->floating);
+                        if (!code) code=chartAreaProcedure(id,info,display,object.priority,it->primitive,it->quality);
+                        return code.value_or("");
+                    });
+                    for (const auto& cmd:commands(resolved)) execute(cmd);
                 }
             }
             if (!mark.labels.empty() || withinScreen(object.vertices,object.screenX,object.screenY,view) ||

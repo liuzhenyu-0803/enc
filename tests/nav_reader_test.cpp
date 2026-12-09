@@ -156,7 +156,7 @@ private slots:
         QVERIFY(writeCopy(filename, bytes));
         chart = read(filename);
         QVERIFY2(chart.error.empty(), chart.error.c_str());
-        QVERIFY(indexOf(chart, "BOYLAT", 13) == -1);
+        QVERIFY(indexOf(chart, "BOYLAT", 13) >= 0);
         QVERIFY(indexOf(chart, "LIGHTS", 32) >= 0);
     }
 };

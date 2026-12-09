@@ -1,4 +1,5 @@
 // 从固定版本的桌面数据目录载入五张查找表和原始图形，保留同一对象类内的源次序。
+#include "../src/rule_program.h"
 #include "lookup_graphics.h"
 #include <enc/qt/native_resources.h>
 #include <QCoreApplication>
@@ -135,17 +136,9 @@ const LookupEngine& lookupEngine()
 QString expandLookupInstructions(const QString& input, const std::function<QString(QString)>& resolve)
 {
     if (!input.contains("CS(")) return input;
-    QStringList expanded;
-    for (const auto& command : input.split(';',Qt::SkipEmptyParts)) {
-        const auto op = command.trimmed();
-        if (!op.startsWith("CS(")) expanded.append(op);
-        else {
-            // 桌面表少数历史记录缺闭括号，保留下一条以分号分隔的指令。
-            const QString procedure = op.mid(3).section(')',0,0).trimmed();
-            const auto replacement = resolve(procedure);
-            if (!replacement.isEmpty()) expanded.append(replacement);
-        }
-    }
-    return expanded.join(';');
+    const auto expanded=s52::expandRuleSource(input.toStdString(),[&](std::string_view key) {
+        return resolve(QString::fromUtf8(key.data(),int(key.size()))).toStdString();
+    });
+    return QString::fromStdString(expanded);
 }
 }

@@ -257,6 +257,8 @@ private slots:
     // 固定源表的特殊 SY 必须和直接走通用图集指令的落点、透明像素及配色一致。
     void specialLightSymbols()
     {
+        const enc::FeatureInfo directed{"LIGHTS","",1,{{"CATLIT","8"},{"ORIENT","29.5"}}};
+        QCOMPARE(enc::qt::compileNavSymbol(directed).vectorLightRotation,209.5);
         for (const auto& row : {std::pair<int,QString>{9,"LIGHTS81"},{8,"LIGHTS82"},{1,"QUESMRK1"}}) {
             enc::FeatureInfo feature{"LIGHTS","",1,{{"CATLIT",std::to_string(row.first)}}};
             const auto symbol=enc::qt::compileNavSymbol(feature);

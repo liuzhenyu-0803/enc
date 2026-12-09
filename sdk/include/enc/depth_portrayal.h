@@ -2,6 +2,7 @@
 #pragma once
 
 #include <enc/day_chart.h>
+#include <enc/depth_display.h>
 #include <enc/portrayal_style.h>
 
 namespace enc {
@@ -17,6 +18,7 @@ DepthAreaRules prepareDepthArea(const DayFeature& feature);
 
 // 水深区面在海底优先级绘制；同一个填色同时可用于绘图后端和显示库 AC 指令。
 std::string depthAreaCommands(const FeatureInfo& feature,double safetyContour);
+std::string depthAreaCommands(const FeatureInfo& feature,const DepthDisplaySettings& display);
 
 struct DepthAreaStyle {
     static constexpr int priority = 1;
@@ -26,6 +28,7 @@ struct DepthAreaStyle {
 
 // 将给定的上下限分到深水、中深、浅水、极浅或干出水域。
 DepthAreaStyle depthAreaStyle(double lower, double upper, double safetyContour);
+DepthAreaStyle depthAreaStyle(double lower, double upper, const DepthDisplaySettings& display);
 
 // 源等深线或线状水深区的深度范围与定位质量；几何仍使用原 DayFeature::lines。
 struct DepthContourRules {
@@ -37,8 +40,10 @@ struct DepthContourRules {
 // 读取 VALDCO 或 DRVAL1/DRVAL2，保留未知深度。
 DepthContourRules prepareDepthContour(const DayFeature& feature);
 
-// 对每个海图单元已排序的、具有可见几何的等深值选取等于请求或紧邻深侧的值。
-std::optional<double> selectSafetyContour(const std::vector<double>& sortedLevels, double requested);
+// 按图幅源对象次序收集 VALDCO，再按上游 BuildDepthContourArray 排序。
+std::vector<double> chartContourLevels(const DayChart& chart);
+// 选择达到安全等深线且未超过深水分界的最小候选值。
+std::optional<double> selectSafetyContour(const std::vector<double>& sortedLevels, double requested, double deepContour = 30.0);
 
 // 线宽沿用当前渲染基线的逻辑像素；绘制和查询按同一优先级排列。
 struct DepthContourStyle {

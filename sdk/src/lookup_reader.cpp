@@ -69,16 +69,12 @@ void LookupReader::append(const OGRFeature& feature, int objectIndex)
     const int primitive = feature.GetFieldAsInteger("PRIM");
     if (primitive < 1 || primitive > 3)
         return;
-    int n = 0, nm = 0, nk = 0, no = 0;
+    int n = 0, nk = 0, no = 0;
     const int* ids = feature.GetFieldAsIntegerList("NAME_RCID", &n);
     const int* kinds = feature.GetFieldAsIntegerList("NAME_RCNM", &nk);
-    const int* masks = feature.GetFieldAsIntegerList("MASK", &nm);
     const int* directions = feature.GetFieldAsIntegerList("ORNT", &no);
-    if (!ids || !kinds || !masks || !directions || n != nm || n != nk || n != no)
+    if (!ids || !kinds || !directions || n != nk || n != no)
         throw std::runtime_error("查找表对象缺少空间引用");
-    const bool masked = std::find(masks, masks + n, 1) != masks+n;
-    if (primitive != 3 && masked && std::all_of(masks, masks+n, [](int m){ return m == 1; }))
-        return;
     ChartGeometry item;
     item.primitive = primitive;
     item.scaleMinimum = feature.GetFieldIndex("SCAMIN") >= 0 ? feature.GetFieldAsInteger("SCAMIN") : 0;
@@ -98,14 +94,13 @@ void LookupReader::append(const OGRFeature& feature, int objectIndex)
     }
     item.objectIndex = objectIndex >= 0 ? objectIndex : appendFeatureInfo(feature, chart_);
     const auto& objectClass = chart_.objects[item.objectIndex].objectClass;
-    item.separateBoundary = primitive != 1 && (masked || objectClass == "SLCONS" || objectClass == "LNDARE");
+    item.separateBoundary = primitive != 1 && (objectClass == "SLCONS" || objectClass == "LNDARE");
     // GDAL 的面环可能逆序或更换起点。保留 FSPT 拓扑以便选定 LC 时恢复原始方向和相位。
     if (primitive != 1) {
         for (int i = 0; i < n; ++i) {
-            if (masks[i] == 1 || kinds[i] != 130) continue;
+            if (kinds[i] != 130) continue;
             const auto slot = item.visibleEdges.size();
-            edges[ids[i]].push_back({chart_.lookupFeatures.size(), slot, directions[i] == 2,
-                                     masked && primitive == 2 && slot == 0});
+            edges[ids[i]].push_back({chart_.lookupFeatures.size(), slot, directions[i] == 2});
             item.visibleEdges.emplace_back();
             item.visibleEdgeQualities.push_back(0);
             item.visibleEdgeReversed.push_back(directions[i] == 2);
@@ -121,7 +116,6 @@ void LookupReader::attachEdge(int id, const Ring& line, int quality)
     if (it == edges.end()) return;
     for (const auto ref : it->second) {
         auto& item = chart_.lookupFeatures[ref.index];
-        if (ref.anchorHere) item.anchor = midpoint(line);
         auto& edge = item.visibleEdges[ref.slot];
         edge = line;
         if (ref.reversed) std::reverse(edge.begin(), edge.end());

@@ -114,7 +114,7 @@ std::optional<HazardExtent> extentOf(const UnderwaterHazard& item) {
 }
 
 // 投影先保留双精度，直到每个锚点扣除当前相机中心后才写入 GPU 浮点坐标。
-HazardMarks::HazardMarks(const DayChart& chart)
+HazardMarks::HazardMarks(const DayChart& chart):compilationScale_(chart.compilationScale)
 {
     const auto origin=senc::cellOrigin(chart);
     const double north=origin ? senc::northing(origin->lat) : 0;
@@ -141,7 +141,8 @@ HazardMarks::HazardMarks(const DayChart& chart)
             }
         }
         points_.push_back({.5+xy.first/360.,.5+xy.second/360.,halfWidth,halfHeight,
-                           item.objectIndex,item.scaleMinimum,chart.objects[item.objectIndex].drawOrder(),std::move(rules)});
+                           item.objectIndex,item.scaleMinimum,chart.objects[item.objectIndex].drawOrder(),std::move(rules),
+                           FeaturePeriod::from(chart.objects[item.objectIndex])});
     };
     for (const auto& wreck:chart.wrecks) add(wreck);
     for (const auto& obstruction:chart.obstructions) add(obstruction);
@@ -189,10 +190,8 @@ bool HazardSymbols::fitsArea(const std::string& instruction,double dpi,const Cha
     if (bitmap->pivotX==std::numeric_limits<int>::min() || bitmap->pivotY==std::numeric_limits<int>::min()) return false;
     const auto box=rasterSymbolBox(bitmap->source.width,bitmap->source.height,bitmap->pivotX,bitmap->pivotY,dpi/96.);
     const double w=halfWidth*view.worldPixels,h=halfHeight*view.worldPixels;
-    const double left=screenX+box.left,top=screenY+box.top;
     const double cx=screenX+std::fmod(view.width*.5,1.),cy=screenY+std::fmod(view.height*.5,1.);
-    return std::trunc(left)>cx-w && std::trunc(left+box.width)<cx+w &&
-           std::trunc(top)>cy-h && std::trunc(top+box.height)<cy+h;
+    return rasterSymbolFitsArea(box,screenX,screenY,cx-w,cy-h,cx+w,cy+h);
 }
 
 std::vector<HazardMark> HazardMarks::layout(const ChartBaseView& view,const DepthDisplaySettings& settings,
@@ -220,8 +219,10 @@ std::vector<HazardMark> HazardMarks::layout(const ChartBaseView& view,const Dept
         const double nearest=std::remainder(it->x-view.centerX,1.);
         if (std::abs(nearest)>halfX) continue;
         const auto style=hazardStyle(it->rules,settings);
-        if ((settings.displayCategory<2 && !style.displayBase) ||
-            style.aboveScaleMinimum(view.scaleDenominator,it->scamin)) continue;
+        if (!it->period.allows(settings.visibility)) continue;
+        const auto objectScale=featureScale(settings,hazardObjectClass(it->rules.kind),style.ignoreScaleMinimum ? 0 : 2,
+            4,style.displayBase ? 0 : 2,it->scamin,view.scaleDenominator,compilationScale_);
+        if (!objectScale) continue;
         const double localY=it->y-view.centerY;
         for (double copy=std::ceil(-halfX-nearest);copy<=std::floor(halfX-nearest);++copy) {
             const double localX=nearest+copy;
@@ -232,15 +233,15 @@ std::vector<HazardMark> HazardMarks::layout(const ChartBaseView& view,const Dept
             mark.screenY=view.height*.5+localY*view.worldPixels;
             const float x=float(localX),y=float(localY);
             const auto append=[&](const std::string& name) {
-                if (mark.primitive==3 && !symbols.fitsArea(name,dpi,view,mark.screenX,mark.screenY,it->halfWidth,it->halfHeight)) return;
-                symbols.appendSymbol(mark.vertices,x,y,name,dpi);
+                if (mark.primitive==3 && !symbols.fitsArea(name,dpi*objectScale,view,mark.screenX,mark.screenY,it->halfWidth,it->halfHeight)) return;
+                symbols.appendSymbol(mark.vertices,x,y,name,dpi*objectScale);
             };
             append(hazardSymbolName(style.glyph));
             if (style.showSafeClearance) append(hazardSymbolName(HazardGlyph::WRECKS07));
             const bool qualityBeforeDepth=it->rules.kind==HazardKind::Wreck && mark.primitive==3;
             if (qualityBeforeDepth && style.lowAccuracy) append(hazardSymbolName(style.qualityGlyph));
             if (style.showDepth && it->rules.depth)
-                for (const auto& name:soundingSymbolNames(*it->rules.depth,settings.safetyDepth,it->rules.swept,it->rules.unreliable)) append(name);
+                for (const auto& name:soundingSymbolNames(*it->rules.depth,settings.safetyDepth,it->rules.swept,it->rules.unreliable,settings.depthUnit)) append(name);
             if (!qualityBeforeDepth && style.lowAccuracy) append(hazardSymbolName(style.qualityGlyph));
             mark.wantsWreckLabel=style.showWreckLabel && (settings.textGroups.count(-1) || settings.textGroups.count(21));
             if (mark.wantsWreckLabel && label) {

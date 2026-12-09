@@ -86,7 +86,8 @@ public:
                                    double physicalDpi, const HazardSymbols& symbols,
                                    const WreckLabelImage* label = nullptr) const;
 private:
-    struct Point { double x,y,halfWidth,halfHeight; int object,scamin; std::int64_t order; HazardRules rules; };
+    struct Point { double x,y,halfWidth,halfHeight; int object,scamin; std::int64_t order; HazardRules rules; FeaturePeriod period; };
+    int compilationScale_=0;
     std::vector<Point> points_;
 };
 }

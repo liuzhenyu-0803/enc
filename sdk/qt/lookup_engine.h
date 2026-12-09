@@ -2,6 +2,7 @@
 #pragma once
 
 #include <enc/color_scheme.h>
+#include <enc/chart_text_settings.h>
 #include <enc/feature_info.h>
 #include <enc/lookup_rules.h>
 #include <QImage>
@@ -18,7 +19,7 @@ struct GlLinePlacement;
 namespace lookup { struct Graphic; }
 using enc::LookupTable;
 // 同一优先级的面填充须先于边线。软件绘制与命中探针可一次执行全部指令。
-enum class PaintPass { All, AreaFill, Details, Labels };
+enum class PaintPass { All, AreaFill, Details, DetailsAndText, Ordered, Labels, PointSymbols };
 
 // 类别按基本、标准、其他、航海员叠加排列，优先级越高越靠近观察者。
 struct LookupRule {
@@ -52,7 +53,9 @@ public:
     // 计算 96 DPI 时锚点或几何向外延伸的最大笔迹，用于视口和命中初筛。
     double margin96(const QString& instructions, const FeatureInfo& feature) const;
     QRectF textBounds(const QString& instruction, const FeatureInfo&, QPointF anchor, double dpi,
-                      double ratio, const QSet<int>& groups) const;
+                      double ratio, const QSet<int>& groups, ChartTextSettings settings = {}) const;
+    void drawText(QPainter&, const QString& instructions, const FeatureInfo&, QPointF anchor, const QRectF& clip,
+                  double dpi, ColorScheme scheme, const QSet<int>& groups, ChartTextSettings settings) const;
     // 以屏幕逻辑像素作画。可见边仅用于线指令，填充和图案仍使用完整面及其孔洞。
     void draw(QPainter& painter, const QString& instructions, const FeatureInfo& feature,
               const QPainterPath& screenPath, QPointF screenAnchor, const QRectF& screenClip,
@@ -60,7 +63,8 @@ public:
               const QPainterPath* visibleEdges = nullptr, double displayPixelsPerMm = 0,
               std::optional<QPointF> patternOrigin = {}, const QPainterPath* glDashEdges = nullptr,
               PaintPass pass = PaintPass::All,const QPainterPath* glSimpleEdges=nullptr,
-              const GlLinePlacement* placement=nullptr) const;
+              const GlLinePlacement* placement=nullptr,double symbolScale=1,bool sourceArea=false,
+              double arcWorldPixels=0,double arcDisplayMm=0) const;
 private:
     const lookup::Graphic* displayGraphic(const QString& name, bool line) const;
     struct Data;
@@ -69,6 +73,6 @@ private:
 
 // 进程内共享的默认库，首先查 ENC_S52_DATA_DIR。
 const LookupEngine& lookupEngine();
-// 按源次序展开条件过程，其前后的独立指令仍保留原位。
+// 以源绘制器的链表顺序展开条件过程；空条件才继续执行后续外层指令。
 QString expandLookupInstructions(const QString& input, const std::function<QString(QString)>& resolve);
 }

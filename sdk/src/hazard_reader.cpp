@@ -120,21 +120,18 @@ UnderwaterHazard& HazardReader::hazard(const Part& part)
     return chart_.obstructions.at(part.index);
 }
 
-// 点共用空间节点质量，线与面仅登记未掩蔽的边，面始终保留完整填充几何。
+// 点共用空间节点质量，线与面登记所有空间引用，面始终保留完整填充几何。
 void HazardReader::append(const OGRFeature& feature, HazardKind kind)
 {
-    int n = 0, nk = 0, nm = 0, no = 0;
+    int n = 0, nk = 0, no = 0;
     const int* ids = feature.GetFieldAsIntegerList("NAME_RCID", &n);
     const int* kinds = feature.GetFieldAsIntegerList("NAME_RCNM", &nk);
-    const int* masks = feature.GetFieldAsIntegerList("MASK", &nm);
     const int* orientations = feature.GetFieldAsIntegerList("ORNT", &no);
-    if (!ids || !kinds || !masks || !orientations || n == 0 || n != nk || n != nm || n != no)
+    if (!ids || !kinds || !orientations || n == 0 || n != nk || n != no)
         throw std::runtime_error("水下障碍的空间引用缺失或长度不一致");
     const int primitive = feature.GetFieldAsInteger("PRIM");
     if (primitive == 1 && (n != 1 || (kinds[0] != 110 && kinds[0] != 120)))
         throw std::runtime_error("点状水下障碍未引用单个孤立节点或连接节点");
-    if (primitive != 3 && std::all_of(masks, masks + n, [](int mask) { return mask == 1; }))
-        return;
     const auto* geometry = feature.GetGeometryRef();
     if (!geometry || geometry->IsEmpty())
         throw std::runtime_error("水下障碍缺少几何");
@@ -176,8 +173,6 @@ void HazardReader::append(const OGRFeature& feature, HazardKind kind)
         } else if (primitive == 2 && type == wkbLineString && kind == HazardKind::Obstruction) {
             item.geometry = HazardGeometry::Line;
             item.position = lineAnchor(*part.geometry->toLineString());
-            if (std::find(masks, masks + n, 1) != masks + n)
-                part.anchorEdgeOrder = n;
         } else if (primitive == 3 && type == wkbPolygon && kind != HazardKind::Rock) {
             item.geometry = HazardGeometry::Area;
             appendPolygons(&source, item.areas);
@@ -199,8 +194,6 @@ void HazardReader::append(const OGRFeature& feature, HazardKind kind)
     });
     if (primitive != 1) {
         for (int i = 0; i < n; ++i) {
-            if (masks[i] == 1)
-                continue;
             if (kinds[i] != 130 || (orientations[i] != 1 && orientations[i] != 2))
                 throw std::runtime_error("水下障碍的空间边类型或方向无效");
             edgeRefs[ids[i]].push_back({first, parts_.size(), orientations[i] == 2, i});
@@ -340,7 +333,7 @@ void HazardReader::associate(const OGRFeature& feature,const std::function<Ring(
     });
 }
 
-// 以空间记录组装可见边，从而保留掩蔽、逐边 QUAPOS 和要素中的方向。
+// 按 SENC 空间引用组装边，保留逐边 QUAPOS 和要素中的方向。
 void HazardReader::appendEdge(int id, const Ring& points, int quality, int firstNode, int lastNode)
 {
     for (const auto& ref : edgeRefs.at(id)) {
@@ -349,29 +342,21 @@ void HazardReader::appendEdge(int id, const Ring& points, int quality, int first
             if (ref.end - ref.first > 1 && !belongsTo(*part.geometry, points[0], points[1]))
                 continue;
             auto& target = hazard(part).edges.emplace_back(HazardEdge{points, quality, ref.reversed, id,
-                ref.reversed ? lastNode : firstNode, ref.reversed ? firstNode : lastNode});
+                ref.reversed ? lastNode : firstNode, ref.reversed ? firstNode : lastNode, ref.order});
             if (ref.reversed)
                 std::reverse(target.points.begin(), target.points.end());
-            if (ref.order < part.anchorEdgeOrder) {
-                // 整条线的中点可能落在掩蔽边，把符号移到源次序最靠前的可见边。
-                OGRLineString visible;
-                for (const auto& point : target.points)
-                    visible.addPoint(point.lon, point.lat);
-                hazard(part).position = lineAnchor(visible);
-                part.anchorEdgeOrder = ref.order;
-            }
         }
     }
 }
 
-// 多线可与多个掩蔽标志共存，必须等该部件的拓扑组装和点索引处理完毕再删。
-void HazardReader::discardMaskedLines()
+void HazardReader::finishEdges()
 {
-    auto& items = chart_.obstructions;
-    const auto hidden = std::remove_if(items.begin(), items.end(), [](const Obstruction& item) {
-        return item.geometry == HazardGeometry::Line && item.edges.empty();
-    });
-    items.erase(hidden, items.end());
+    for (const auto& part : parts_) {
+        auto& edges = hazard(part).edges;
+        std::sort(edges.begin(), edges.end(), [](const HazardEdge& a, const HazardEdge& b) {
+            return a.sourceOrder < b.sourceOrder;
+        });
+    }
 }
 
 // 同一节点记录的定位质量可同时属于岩礁、碍航物和沉船。

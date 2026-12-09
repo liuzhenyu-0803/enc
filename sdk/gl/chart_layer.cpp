@@ -18,11 +18,6 @@
 
 namespace enc::gl {
 namespace {
-auto displayKey(const DepthDisplaySettings& d) {
-    return std::tie(d.safetyContour,d.safetyDepth,d.displayCategory,d.displayPixelsPerMm,d.displayWidthMm,d.textGroups,
-                    d.declutterText,d.symbolizedBoundaries,d.simplifiedPoints,d.showSoundings,d.showQuality,d.showMeta,
-                    d.showAtonText,d.showLightDescriptions,d.showAnchorInfo);
-}
 bool inClip(const std::array<int,4>& c,double x,double y) {
     return x>=c[0] && x<double(c[0])+c[2] && y>=c[1] && y<double(c[1])+c[3];
 }
@@ -135,6 +130,7 @@ struct ChartLayer::Impl {
     std::shared_ptr<const Cell> quiltCells;
     std::unique_ptr<StrokeCoverage> quiltCoverage;
     std::shared_ptr<const SymbolAtlas> quiltMask;
+    bool ownsLightContext;
     LightMarks lights;
     HazardMarks hazards;
     HazardEdges edges;
@@ -142,11 +138,12 @@ struct ChartLayer::Impl {
     PointMarks points;
     std::vector<SencEdgeUse> edgeUses;
     senc::ConnectorDirections connectors;
-    senc::CoverageBlockers blockedCoverage;
+    senc::EdgePriorityIndex edgePriorities;
     bool hasSoundings=false,hasWrecks=false;
     Batch graphics,text;
     std::optional<ChartBaseView> view;
     DepthDisplaySettings display;
+    std::int64_t displayDate=0;
     double dpi=0;
     ColorScheme scheme=ColorScheme::Day;
     std::shared_ptr<const HazardSymbols> symbols;
@@ -159,7 +156,7 @@ struct ChartLayer::Impl {
     void publishBytes() {
         const auto outline=quiltCoverage ? sizeof(StrokeCoverage)+quiltCoverage->estimatedCpuBytes() : 0;
         const auto mask=quiltMask ? sizeof(SymbolAtlas)+memory::storage(quiltMask->rgba) : 0;
-        publishedBytes.store(fixedBytes+lights.cachedBytes()+strokeBytes+(connectors.size()+blockedCoverage.size())*(sizeof(void*)*4+sizeof(std::pair<int,bool>))+geometry.cachedStrokeBytes()+graphics.cpuBytes()+text.cpuBytes()+outline+mask,
+        publishedBytes.store(fixedBytes+lights.cachedBytes()+strokeBytes+connectors.size()*(sizeof(void*)*4+sizeof(std::pair<int,bool>))+edgePriorities.bytes()+geometry.cachedStrokeBytes()+graphics.cpuBytes()+text.cpuBytes()+outline+mask,
                              std::memory_order_relaxed);
     }
     void clearFrame() {
@@ -169,7 +166,7 @@ struct ChartLayer::Impl {
         publishBytes();
     }
     Impl(const Cell& cell,const DayChart& chart,std::shared_ptr<LightRulesCache> lightCache)
-        :base(cell,chart),coverage(cell),baseStrokes(chart),origin(senc::cellOrigin(chart)),lights(chart,std::move(lightCache)),hazards(chart),edges(chart),geometry(chart),points(chart),edgeUses(chart.sencEdgeUses) {
+        :base(cell,chart),coverage(cell),baseStrokes(chart),origin(senc::cellOrigin(chart)),ownsLightContext(!lightCache),lights(chart,std::move(lightCache)),hazards(chart),edges(chart),geometry(chart),points(chart),edgeUses(chart.sencEdgeUses),edgePriorities(chart) {
         hasSoundings=!chart.soundings.empty();
         hasWrecks=!chart.wrecks.empty();
         fixedBytes=sizeof(ChartLayer)+sizeof(Impl)+base.estimatedCpuBytes()+coverage.estimatedCpuBytes()+
@@ -195,16 +192,16 @@ struct ChartLayer::Impl {
         bool connectorsChanged=false;
         if (!symbols || symbols->directory()!=resources->directory() || settings.symbolizedBoundaries!=display.symbolizedBoundaries) {
             const auto& objects=points.sourceObjects();
-            blockedCoverage=senc::coverageBlockers(edgeUses,objects,resources->rules(),settings.symbolizedBoundaries);
             auto next=senc::connectorDirections(edgeUses,objects,resources->rules(),settings.symbolizedBoundaries);
             connectorsChanged=next!=connectors;
             connectors=std::move(next);
         }
-        baseStrokes.append(graph,base,camera,settings,physicalDpi,palette,resources->areas(),connectors,connectorsChanged);
+        const auto owners=edgePriorities.get(points.sourceObjects(),resources->rules(),settings);
+        baseStrokes.append(graph,base,camera,settings,physicalDpi,palette,resources->areas(),connectors,connectorsChanged,*owners);
         if (!view || dpi!=physicalDpi || display.displayPixelsPerMm!=settings.displayPixelsPerMm)
             strokeBytes=baseStrokes.estimatedCpuBytes();
-        edges.append(graph,base,camera,settings,physicalDpi,palette,*resources);
-        geometry.append(graph,base,camera,settings,physicalDpi,*resources,connectors,connectorsChanged,blockedCoverage);
+        edges.append(graph,base,camera,settings,physicalDpi,palette,*resources,*owners);
+        geometry.append(graph,base,camera,settings,physicalDpi,*resources,connectors,connectorsChanged,*owners);
         std::vector<Annotation> labels;
         const auto atlas=std::shared_ptr<const SymbolAtlas>(resources,&resources->atlas());
         const auto mark=[&](const HazardMark& item,int primitive,const std::vector<Vertex>& vertices,
@@ -337,7 +334,8 @@ bool ChartLayer::drawGraphics(const ChartBaseView& view,const std::array<int,4>&
         error="Invalid chart resources, camera or DPI";
         return false;
     }
-    if (!s.view || !(*s.view==view) || displayKey(s.display)!=displayKey(display) ||
+    const auto displayDate=display.visibility.effectiveDateKey();
+    if (!s.view || !(*s.view==view) || s.display!=display || s.displayDate!=displayDate ||
         s.scheme!=scheme || s.dpi!=dpi || s.symbols!=symbols || s.label!=label) {
         try {
             const auto ready=s.prepare(view,display,scheme,dpi,symbols,label,error);
@@ -346,6 +344,7 @@ bool ChartLayer::drawGraphics(const ChartBaseView& view,const std::array<int,4>&
         } catch (const std::exception& e) { s.view.reset(); s.publishBytes(); error=e.what(); return false; }
         s.view=view;
         s.display=display;
+        s.displayDate=displayDate;
         s.scheme=scheme;
         s.dpi=dpi;
         s.symbols=std::move(symbols);
@@ -395,8 +394,10 @@ std::vector<FeatureInfo> ChartLayer::featuresAt(double x,double y) const {
 }
 void ChartLayer::release() {
     auto& s=*impl_; s.graphics.device.release(); s.text.device.release(); s.clearFrame();
+    if (s.ownsLightContext) s.lights.clearGlBearings();
 }
 void ChartLayer::contextLost() {
     auto& s=*impl_; s.graphics.device.contextLost(); s.text.device.contextLost(); s.clearFrame();
+    if (s.ownsLightContext) s.lights.clearGlBearings();
 }
 }

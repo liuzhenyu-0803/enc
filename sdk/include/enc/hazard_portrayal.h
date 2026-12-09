@@ -26,12 +26,16 @@ struct HazardRules {
     int positionQuality = 0, exposition = 0;
 };
 
+inline const char* hazardObjectClass(HazardKind kind) {
+    return kind==HazardKind::Wreck ? "WRECKS" : kind==HazardKind::Rock ? "UWTROC" : "OBSTRN";
+}
+
 // 同一份动态选择同时控制绘制、比例尺过滤和点选排序。
 struct HazardStyle {
     HazardGlyph glyph = HazardGlyph::None;
     int priority = 4, boundaryWidth = 2; // 危险物所有查找行均在 Point Symbol 桶；边宽为简单线单位。
     bool showDepth = false, lowAccuracy = false, displayBase = false;
-    bool ignoreScaleMinimum = false, useEdgeQuality = true;
+    bool ignoreScaleMinimum = false, useEdgeQuality = false;
     bool foulPattern = false, symbolizedBoundary = false;
     std::optional<ChartColor> fill;
     ChartColor boundaryColor = ChartColor::CSTLN;
@@ -46,15 +50,15 @@ struct HazardStyle {
     // 简单边线沿用显示库的 0.32 mm 宽度单位，虚线的节距独立于笔宽。
     double boundaryWidthMm() const { return boundaryWidth * 0.32; }
     std::optional<std::array<double, 2>> dashPatternMm() const;
-    // 低精度线状碍航物使用灰色，提升为孤立危险时使用黑色。
-    ChartColor lowAccuracyEdgeColor(HazardGeometry geometry) const;
+    // LC 选中的完整边界资源；只有 LS 简单线才返回空指针。
+    const char* complexBoundary() const;
 };
 
 // 提前归纳底质水域与空间质量，避免调参或移动视口时重复遍历源几何。
 HazardRules prepareHazard(const UnderwaterHazard& hazard);
 // 优先判断是否位于安全水域，再按已知深度、外露状态和空间类型选符号。
 HazardStyle hazardStyle(const HazardRules& rules, const DepthDisplaySettings& settings);
-// 点危险物的 SY 标识与 SNDFRM02 米制标深指令，供所有宿主共用。
+// 点危险物的 SY 标识与 SNDFRM02 标深指令，供所有宿主共用。
 const char* hazardSymbolName(HazardGlyph glyph);
-std::vector<std::string> soundingSymbolNames(double depth, double safetyDepth, bool swept, bool unreliable);
+std::vector<std::string> soundingSymbolNames(double depth, double safetyDepth, bool swept, bool unreliable, DepthUnit unit = DepthUnit::Metres);
 } // namespace enc

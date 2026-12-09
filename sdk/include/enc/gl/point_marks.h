@@ -41,7 +41,9 @@ private:
     };
     std::vector<HazardRules> namedHazards_;
     std::vector<Entry> entries_;
+    int compilationScale_=0;
+    std::vector<FeaturePeriod> periods_;
     std::vector<FeatureInfo> objects_;
-    double textReach96_=0;
+    double textReach96_=0,arcReachMm_=0,arcBorderPixels_=0;
 };
 }

@@ -6,5 +6,5 @@
 namespace enc::gl {
 void appendComplexPath(ChartBaseMesh&,const ChartBase&,const ChartBaseView&,const AreaGraphics&,
                        const LineGraphic&,const std::vector<ScreenPoint>&,double pixelsPerMm,
-                       int object,int priority,int primitive,bool externalBuoyage=false);
+                       int object,int priority,int primitive,bool externalBuoyage=false,double symbolScale=1);
 }

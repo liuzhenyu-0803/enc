@@ -20,7 +20,7 @@ double south(double latitude) {
 }
 }
 
-HazardEdges::HazardEdges(const DayChart& chart):origin_(senc::cellOrigin(chart)) {
+HazardEdges::HazardEdges(const DayChart& chart):compilationScale_(chart.compilationScale),origin_(senc::cellOrigin(chart)) {
     std::set<int> coast;
     std::set<std::pair<int,int>> starts,ends,direct;
     for (const auto& feature:chart.features) {
@@ -40,6 +40,7 @@ HazardEdges::HazardEdges(const DayChart& chart):origin_(senc::cellOrigin(chart))
     const auto add=[&](const UnderwaterHazard& item) {
         if (item.geometry==HazardGeometry::Point || item.objectIndex<0) return;
         Boundary boundary{prepareHazard(item),item.objectIndex,item.scaleMinimum,{}};
+        if (std::size_t(item.objectIndex)<chart.objects.size()) boundary.period=FeaturePeriod::from(chart.objects[item.objectIndex]);
         boundary.areas=item.areas;
         double lo=1.,hi=0.;
         for (const auto& area:boundary.areas) for (const auto p:area.outer) {
@@ -56,7 +57,8 @@ HazardEdges::HazardEdges(const DayChart& chart):origin_(senc::cellOrigin(chart))
                     start ? starts.count({edge.startNode,edge.recordId}) : end ? ends.count({edge.recordId,edge.endNode})
                     : coast.count(edge.recordId);
                 boundary.parts.push_back({ax,south(a.lat),bx,south(b.lat),edge.reversed && !start && !end,
-                                          owned,edge.positionQuality>=2 && edge.positionQuality<=9,start});
+                                          owned,start,edge.recordId,edge.reversed,
+                                          start ? senc::Start : end ? senc::End : senc::Middle});
             }
         }
         if (!boundary.parts.empty() || !boundary.areas.empty()) boundaries_.push_back(std::move(boundary));
@@ -66,13 +68,14 @@ HazardEdges::HazardEdges(const DayChart& chart):origin_(senc::cellOrigin(chart))
 }
 
 void HazardEdges::append(ChartBaseMesh& mesh,const ChartBase& base,const ChartBaseView& v,
-                         const DepthDisplaySettings& display,double dpi,const ChartPalette& palette,const HazardSymbols& symbols) const {
+                         const DepthDisplaySettings& display,double dpi,const ChartPalette& palette,const HazardSymbols& symbols,const senc::EdgePriorities& owners) const {
     profile::Timer frameTimer(profile::HazardEdges);
     const double density=display.displayPixelsPerMm>0 ? display.displayPixelsPerMm : dpi/25.4;
     for (const auto& edge:boundaries_) {
         const auto style=hazardStyle(edge.rules,display);
-        if ((display.displayCategory<2 && !style.displayBase) ||
-            style.aboveScaleMinimum(v.scaleDenominator,edge.scamin)) continue;
+        const auto symbolScale=featureScale(display,hazardObjectClass(edge.rules.kind),
+            style.ignoreScaleMinimum ? 0 : 2,4,style.displayBase ? 0 : 2,edge.scamin,v.scaleDenominator,compilationScale_);
+        if (!symbolScale || !edge.period.allows(display.visibility)) continue;
         if (!style.showBoundary) continue;
         if (style.fill) appendChartArea(mesh,base,v,edge.areas,edge.object,style.priority,
             palette[std::size_t(*style.fill)],1,{},origin_,edge.centerY);
@@ -80,21 +83,26 @@ void HazardEdges::append(ChartBaseMesh& mesh,const ChartBase& base,const ChartBa
             auto tile=symbols.areas().tile("FOULAR01",density,symbols.atlas());
             if (tile) appendChartArea(mesh,base,v,edge.areas,edge.object,style.priority,{255,255,255},1,tile,origin_,edge.centerY);
         }
+        const auto allowed=[&](const Segment& seg) {
+            if (owners.owners.find({seg.edge,seg.orientation})==owners.owners.end())
+                return !seg.coastOwned || style.priority>=7;
+            return (owners.mask(seg.edge,seg.orientation,style.priority)&seg.subpart)!=0;
+        };
         const int primitive=edge.rules.geometry==HazardGeometry::Area ? 3 : 2;
-        const auto* low=symbols.areas().line(style.lowAccuracyEdgeColor(edge.rules.geometry)==ChartColor::CHGRD ? "LOWACC31" : "LOWACC41");
-        const auto* boundary=style.symbolizedBoundary ? symbols.areas().line("NAVARE51") :
-            edge.rules.kind==HazardKind::Wreck && style.lowAccuracy ? low : nullptr;
-        if (boundary || (style.useEdgeQuality && low)) {
+        const auto* name=style.complexBoundary();
+        if (name) {
+            const auto* boundary=symbols.areas().line(name);
+            if (!boundary) continue;
             std::vector<ScreenPoint> path;
             const LineGraphic* selected=nullptr;
             const auto flush=[&] {
                 if (selected && path.size()>1)
-                    appendComplexPath(mesh,base,v,symbols.areas(),*selected,path,density,edge.object,style.priority,primitive);
+                    appendComplexPath(mesh,base,v,symbols.areas(),*selected,path,density,edge.object,style.priority,primitive,false,symbolScale);
                 path.clear();
             };
             for (const auto& seg:edge.parts) {
-                const auto* graphic=boundary ? boundary : seg.lowQuality && style.useEdgeQuality ? low : nullptr;
-                if (seg.coastOwned && style.priority<7) graphic=nullptr;
+                const auto* graphic=boundary;
+                if (!allowed(seg)) graphic=nullptr;
                 if (seg.begin || graphic!=selected) flush();
                 selected=graphic;
                 if (!graphic) continue;
@@ -105,15 +113,15 @@ void HazardEdges::append(ChartBaseMesh& mesh,const ChartBase& base,const ChartBa
                 path.push_back(b);
             }
             flush();
+            continue;
         }
-        if (boundary) continue;
         const auto& rgb=palette[static_cast<std::size_t>(style.boundaryColor)];
         const double half=std::round(cartographicLineWidth(style.boundaryWidth,density))*.5;
         const bool dashed=style.boundaryStyle==StrokePattern::Dashes;
         const double cycle=style.boundaryStyle==StrokePattern::Solid ? 0 : density*(dashed?3:1);
         StrokeList strokes;
         for (const auto& seg:edge.parts) {
-            if ((seg.coastOwned && style.priority<7) || (seg.lowQuality && style.useEdgeQuality)) continue;
+            if (!allowed(seg)) continue;
             double ay=(seg.ay-v.centerY)*v.worldPixels,by=(seg.by-v.centerY)*v.worldPixels;
             if (std::min(ay,by)>v.height*.5+half || std::max(ay,by)<-v.height*.5-half) continue;
             const auto turns=std::ceil(v.centerX-std::max(seg.ax,seg.bx)-(v.width*.5+half)/v.worldPixels);

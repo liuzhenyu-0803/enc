@@ -1,6 +1,7 @@
 // 消费 OpenCPN 原版 LIGHTS05/06 的 SY、CA 与 TX。各图幅独占遍历状态，渲染线程只读产物。
 #include <enc/light_procedure.h>
 #include "portrayal_number.h"
+#include "lookup_symbol_angle.h"
 #include <cpl_string.h>
 #include <algorithm>
 #include <charconv>
@@ -62,10 +63,8 @@ private:
     std::size_t first_;
 };
 // 只适配原版灯图用到的点标位、属性和高度单位。
-struct S57Obj { const FeatureInfo& feature; double m_lat,m_lon; };
+struct S57Obj { const FeatureInfo& feature; double m_lat,m_lon; int m_nHeightUnitDisplay; };
 struct ObjRazRules { S57Obj* obj; };
-constexpr struct { int m_nHeightUnitDisplay; } units{0};
-constexpr auto ps52plib=&units;
 constexpr int wxNOT_FOUND=-1, wxConvUTF8=0;
 bool GetIntAttr(S57Obj* obj,const char* key,int& value) {
     const auto text=obj->feature.attribute(key);
@@ -98,8 +97,11 @@ struct LightRun {
     std::string& lastDescription;
 #define _T(x) x
 #define wxRound std::lround
+// 原函数从 ps52plib 读取高度单位；从本次求值对象读取以隔离并发宿主。
+#define ps52plib obj
 #include "../../third_party/opencpn/portrayal/lights.inc"
 #undef _T
+#undef ps52plib
 #undef wxRound
 #undef LISTSIZE
 #undef UNKNOWN_DOUBLE
@@ -107,8 +109,8 @@ struct LightRun {
 };
 
 // 每次计算只产生一个 SY 或 CA。原版有意省略 CA 结尾括号，分号仍然分隔下一条 TX。
-LightRule evaluate(LightRun& run,const FeatureInfo& feature,GeoPoint pos) {
-    S57Obj object{feature,pos.lat,pos.lon};
+LightRule evaluate(LightRun& run,const FeatureInfo& feature,GeoPoint pos, ChartTextSettings settings) {
+    S57Obj object{feature,pos.lat,pos.lon,int(settings.heightInFeet)};
     ObjRazRules rules{&object};
     auto text=run.LIGHTS05(&rules);
     text.pop_back(); // 原版 \037 结束符。
@@ -133,7 +135,9 @@ LightRule evaluate(LightRun& run,const FeatureInfo& feature,GeoPoint pos) {
     };
     if (graphic.symbol) {
         graphic.name=next();
-        if (!drawing.empty()) graphic.bearing=number();
+        // LIGHTS06 仅给四个灯芒附字面方位；所有 SY 仍由 RenderSY 从 ORIENT 取最终旋角。
+        graphic.flare=!drawing.empty();
+        graphic.bearing=lookupSymbolAngle(feature,graphic.flare ? next() : std::string_view{});
     } else {
         next(); next(); // 源 GL 着色器固定黑色轮廓，两类 CA 线宽均为 4。
         graphic.name=next();
@@ -154,15 +158,15 @@ LightRule evaluate(LightRun& run,const FeatureInfo& feature,GeoPoint pos) {
 }
 
 // 原生宿主在通过可见性和图类检查后，以 SENC 次序调用一次并缓存结果。
-LightRule evaluateLight(const FeatureInfo& feature,GeoPoint position,LightSequence& sequence) {
+LightRule evaluateLight(const FeatureInfo& feature,GeoPoint position,LightSequence& sequence,ChartTextSettings settings) {
     LightRun run(sequence);
-    return evaluate(run,feature,position);
+    return evaluate(run,feature,position,settings);
 }
 
 // 独立图标或对象面板无需共享状态，_LITDSN01 可直接计算完整的图面说明。
-std::string lightChartDescription(const FeatureInfo& light) {
+std::string lightChartDescription(const FeatureInfo& light,ChartTextSettings settings) {
     if (light.objectClass!="LIGHTS") return {};
-    S57Obj object{light,0,0};
+    S57Obj object{light,0,0,int(settings.heightInFeet)};
     return LightRun::_LITDSN01(&object);
 }
 

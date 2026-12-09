@@ -72,7 +72,7 @@ QPointF SencLines::projectMeters(QPointF meters) const
     return QPointF(x, y);
 }
 
-QPainterPath SencLines::compile(const Line& line, double tolerance) const
+QPainterPath SencLines::compile(const Line& line, double tolerance,const senc::EdgePriorities* owners,int priority) const
 {
     QPainterPath result;
     const auto vertex = [&](std::size_t i) {
@@ -88,6 +88,8 @@ QPainterPath SencLines::compile(const Line& line, double tolerance) const
             const auto p=line.meters[i];
             return std::make_pair(p.x(),p.y());
         },[&](const auto& indices) {
+            const auto bits=owners ? owners->mask(edge.recordId,edge.reversed,priority) : unsigned(senc::Full);
+            if (!(bits & (indices.front()==first ? senc::Start : indices.back()==last ? senc::End : senc::Middle))) return;
             result.moveTo(vertex(indices.front()));
             for (std::size_t i=1;i<indices.size();++i) result.lineTo(vertex(indices[i]));
         });
@@ -110,18 +112,30 @@ const QPainterPath& SencLines::cached(int index, double pixelsPerMm, bool symbol
     return line.path;
 }
 
-QPainterPath SencLines::path(int index, double pixelsPerMm, bool symbolized) const
+QPainterPath SencLines::selected(int index,double pixelsPerMm,bool symbolized,const senc::EdgePriorities* owners,int priority) const
 {
-    const std::lock_guard<std::mutex> guard(mutex_);
-    return cached(index, pixelsPerMm, symbolized);
+    const auto& normal=cached(index,pixelsPerMm,symbolized);
+    if (owners && !owners->owners.empty()) {
+        const auto& line=lines_.at(index);
+        for (const auto& edge:line.edges)
+            if (owners->mask(edge.recordId,edge.reversed,priority)!=senc::Full)
+                return compile(line,scale_*.25/(1000*pixelsPerMm),owners,priority);
+    }
+    return normal;
 }
 
-QPainterPath SencLines::path(const std::vector<int>& indices, double pixelsPerMm, bool symbolized) const
+QPainterPath SencLines::path(int index, double pixelsPerMm, bool symbolized,const senc::EdgePriorities* owners,int priority) const
+{
+    const std::lock_guard<std::mutex> guard(mutex_);
+    return selected(index,pixelsPerMm,symbolized,owners,priority);
+}
+
+QPainterPath SencLines::path(const std::vector<int>& indices, double pixelsPerMm, bool symbolized,const senc::EdgePriorities* owners,int priority) const
 {
     const std::lock_guard<std::mutex> guard(mutex_);
     QPainterPath lines;
     for (int i : indices)
-        lines.addPath(cached(i, pixelsPerMm, symbolized));
+        lines.addPath(selected(i,pixelsPerMm,symbolized,owners,priority));
     return lines;
 }
 std::size_t SencLines::bytes() const

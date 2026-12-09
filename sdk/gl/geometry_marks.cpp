@@ -1,4 +1,5 @@
 // 依源几何编译水域、岸工、航道等线面指令。UV 与虚线起点以宿主物理像素定位。
+#include "../src/rule_program.h"
 #include "frame_profile.h"
 #include "geometry_marks.h"
 #include "chart_memory.h"
@@ -12,6 +13,7 @@
 #include <enc/gl/line_style.h>
 #include "../src/senc_coordinates.h"
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 
 namespace enc::gl {
@@ -39,7 +41,7 @@ bool onBoundary(const ChartBase& base,const ChartBaseView& view,XY p,XY normal) 
 // MARSYS51 的字样和线身来自同一复合线，只有锚定在有效覆盖外缘的字样可跨界。
 void complexEdge(ChartBaseMesh& mesh,const ChartBase& base,const ChartBaseView& v,const AreaGraphics& styles,
                  const LineGraphic& graphic,XY a,XY b,double density,int object,int priority,int primitive,bool boundary,
-                 const std::vector<XY>& source,int from,int to,double& currentWidth) {
+                 const std::vector<XY>& source,int from,int to,double& currentWidth,double symbolScale) {
     const auto originalA=a,originalB=b;
     a={std::round(a.x),std::round(a.y)}; b={std::round(b.x),std::round(b.y)};
     const double dx=b.x-a.x,dy=b.y-a.y,length=std::hypot(dx,dy),period=graphic.periodMm*density;
@@ -61,7 +63,7 @@ void complexEdge(ChartBaseMesh& mesh,const ChartBase& base,const ChartBaseView& 
             if (!c) continue;
             const auto place=[&](HpglPoint p) {
                 const auto x=std::round(p.x*100),y=std::round(p.y*100);
-                return XY{anchor.x+std::trunc(x*cs-y*sn)*density/100,anchor.y+std::trunc(x*sn+y*cs)*density/100};
+                return XY{anchor.x+std::trunc(x*cs-y*sn)*density*symbolScale/100,anchor.y+std::trunc(x*sn+y*cs)*density*symbolScale/100};
             };
             bool extends=false;
             if (boundary && ink.boundaryMarkX) {
@@ -98,24 +100,19 @@ void complexEdge(ChartBaseMesh& mesh,const ChartBase& base,const ChartBaseView& 
 
 std::vector<PointCommand> commands(const LookupRule& rule,const FeatureInfo& object,const ChartGeometry& geom,
                                    const DepthDisplaySettings& d,int& priority,int quality) {
-    std::vector<PointCommand> output;
-    for (auto& cmd:parsePointCommands(rule.instruction)) {
-        if (cmd.op!="CS" || cmd.args.empty()) { output.push_back(std::move(cmd)); continue; }
-        auto source=chartAreaProcedure(cmd.args.front(),object,d,priority,geom.primitive,quality);
-        if (!source) source=pointCondition(cmd.args.front(),object,geom.primitive,quality,false);
-        if (source) {
-            auto expanded=parsePointCommands(*source);
-            output.insert(output.end(),expanded.begin(),expanded.end());
-        }
-    }
-    return output;
+    if (rule.instruction.find("CS(")==std::string::npos) return parsePointCommands(rule.instruction);
+    return parsePointCommands(s52::expandRuleSource(rule.instruction,[&](std::string_view id) {
+        auto result=chartAreaProcedure(id,object,d,priority,geom.primitive,quality);
+        if (!result) result=pointCondition(id,object,geom.primitive,quality,false);
+        return result.value_or("");
+    }));
 }
 }
 
 // 相连的 SENC 边共享简化序列，每个保留段从起点重新排布矢量符号。
 void appendComplexPath(ChartBaseMesh& mesh,const ChartBase& base,const ChartBaseView& v,const AreaGraphics& styles,
                        const LineGraphic& graphic,const std::vector<ScreenPoint>& complexPath,double density,
-                       int object,int priority,int primitive,bool externalBuoyage) {
+                       int object,int priority,int primitive,bool externalBuoyage,double symbolScale) {
     const int n=int(complexPath.size());
     if (n<2) return;
     std::vector<int> indices;
@@ -133,14 +130,14 @@ void appendComplexPath(ChartBaseMesh& mesh,const ChartBase& base,const ChartBase
     for (std::size_t i=1;i<indices.size();++i) {
         const int a=indices[i-1],b=indices[i];
         complexEdge(mesh,base,v,styles,graphic,complexPath[a],complexPath[b],density,
-                    object,priority,primitive,externalBuoyage,complexPath,a,b,currentWidth);
+                    object,priority,primitive,externalBuoyage,complexPath,a,b,currentWidth,symbolScale);
     }
 }
 
 GeometryMarks::GeometryMarks(const DayChart& chart):origin_(senc::cellOrigin(chart)),compilationScale_(chart.compilationScale) {
     for (const auto& geom:chart.lookupFeatures) {
         if (geom.primitive<=1 || geom.objectIndex<0 || std::size_t(geom.objectIndex)>=chart.objects.size()) continue;
-        Object row{geom,chart.objects[geom.objectIndex],1e20,1e20,-1e20,-1e20};
+        Object row{geom,chart.objects[geom.objectIndex],1e20,1e20,-1e20,-1e20,FeaturePeriod::from(chart.objects[geom.objectIndex])};
         const double near=.5+geom.anchor.lon/360;
         const auto add=[&](const Ring& ring) {
             for (auto p:ring) {
@@ -156,7 +153,7 @@ GeometryMarks::GeometryMarks(const DayChart& chart):origin_(senc::cellOrigin(cha
 }
 
 void GeometryMarks::append(ChartBaseMesh& mesh,const ChartBase& base,const ChartBaseView& v,
-                           const DepthDisplaySettings& display,double dpi,const HazardSymbols& symbols,const senc::ConnectorDirections& connectors,bool connectorsChanged,const senc::CoverageBlockers& coverage) const {
+                           const DepthDisplaySettings& display,double dpi,const HazardSymbols& symbols,const senc::ConnectorDirections& connectors,bool connectorsChanged,const senc::EdgePriorities& owners) const {
     profile::Timer frameTimer(profile::Geometry);
     const auto density=display.displayPixelsPerMm>0 ? display.displayPixelsPerMm : dpi/25.4;
     const auto margin=40*density/v.worldPixels;
@@ -171,45 +168,42 @@ void GeometryMarks::append(ChartBaseMesh& mesh,const ChartBase& base,const Chart
         if (feature.x2+turn<v.centerX-v.width/2/v.worldPixels-margin || feature.x1+turn>v.centerX+v.width/2/v.worldPixels+margin) continue;
         const auto mode=src.primitive==2 ? LookupTable::Lines : display.symbolizedBoundaries ? LookupTable::Symbolized : LookupTable::Plain;
         const auto* rule=symbols.rules().find(obj,mode);
-        if (!rule || rule->category>display.displayCategory || !display.showsMetadata(obj.objectClass, rule->category) ||
-            (rule->category>0 && src.scaleMinimum>0 && v.scaleDenominator>src.scaleMinimum)) continue;
+        if (!rule || !feature.period.allows(display.visibility)) continue;
+        const auto scale=featureScale(display,obj.objectClass,rule->category,rule->priority,rule->category,
+                                      src.scaleMinimum,v.scaleDenominator,compilationScale_,rule->instruction.rfind("AC(",0)==0);
+        if (!scale) continue;
         int priority=rule->priority;
         const auto instructions=commands(*rule,obj,src,display,priority,src.positionQuality);
         for (const auto& cmd:instructions) {
-            const auto includeEdge=[&](std::size_t edge) {
-                if ((obj.objectClass=="M_COVR" || obj.objectClass=="M_CSCL") && edge<src.visibleEdgeIds.size()) {
-                    const auto found=coverage.find(src.visibleEdgeIds[edge]);
-                    if (found!=coverage.end() && senc::coverageBlocked(found->second,display)) return false;
-                }
-                return true;
+            const auto mask=[&](std::size_t i) -> unsigned {
+                return i<src.visibleEdgeIds.size() ? owners.mask(src.visibleEdgeIds[i],
+                    i<src.visibleEdgeReversed.size() && src.visibleEdgeReversed[i],priority) : unsigned(senc::Full);
             };
             const auto& args=cmd.args;
             if (args.empty()) continue;
             if ((cmd.op=="AC" || cmd.op=="AP") && !src.areas.empty()) {
                 if (cmd.op=="AC" && obj.objectClass=="LNDARE" && args[0]=="LANDA") continue;
-                const auto c=cmd.op=="AC" ? styles.color(args[0]) : std::optional<Color>{Color{255,255,255}};
-                if (!c) continue;
+                const auto c=cmd.op=="AC" ? styles.instructionColor(args[0]) : Color{255,255,255};
                 std::shared_ptr<const SymbolAtlas> tile;
                 if (cmd.op=="AP") {
                     tile=styles.tile(args[0],density,symbols.atlas());
                     if (!tile) continue;
                 }
                 // RenderToGLAC_GLSL 固定颜色 alpha 为 1；TRFCF,3 仍以实色覆盖面内部。
-                appendChartArea(mesh,base,v,src.areas,src.objectIndex,priority,shader(*c),1.f,tile,origin_,(feature.y1+feature.y2)*.5);
+                appendChartArea(mesh,base,v,src.areas,src.objectIndex,priority,shader(c),1.f,tile,origin_,(feature.y1+feature.y2)*.5);
                 continue;
             }
             const auto* complex=cmd.op=="LC" ? styles.instructionLine(args[0]) : nullptr;
             const bool simple=cmd.op=="LS" && args.size()==3;
             if (!simple && !complex) continue;
-            const auto color=simple ? styles.color(args[2]) : std::optional<Color>{};
-            if (simple && (!color || args[1].empty() || args[1][0]<'1' || args[1][0]>'9')) continue;
+            const auto color=simple ? styles.instructionColor(args[2]) : Color{};
             const bool dash=simple && args[0]=="DASH",dot=simple && args[0]=="DOTT";
-            const double width=simple ? cartographicLineWidth(args[1][0]-'0',density) : 0;
+            const double width=simple ? cartographicLineWidth(std::strtol(args[1].c_str(),nullptr,10),density) : 0;
             // RenderLC 连续简化首尾相接的 FSPT 边，再从保留下来的每个端点起排符号。
             std::vector<XY> complexPath;
             const auto flushComplex=[&] {
                 if (complex) appendComplexPath(mesh,base,v,styles,*complex,complexPath,density,src.objectIndex,priority,
-                                               src.primitive,obj.objectClass=="M_NSYS");
+                                               src.primitive,obj.objectClass=="M_NSYS",scale);
                 complexPath.clear();
             };
             const auto line=[&](const Ring& ring,bool reversed) {
@@ -238,12 +232,22 @@ void GeometryMarks::append(ChartBaseMesh& mesh,const ChartBase& base,const Chart
                         const double length=std::hypot(b.x-a.x,b.y-a.y);
                         if (length>0) extends=onBoundary(base,v,{(a.x+b.x)*.5,(a.y+b.y)*.5},{(a.y-b.y)/length,(b.x-a.x)/length});
                     }
-                    stroke(extends?outside:inside,v,a,b,width,shader(*color),dash?3*density:dot?density:0,dash?.66:.5);
+                    stroke(extends?outside:inside,v,a,b,width,shader(color),dash?3*density:dot?density:0,dash?.66:.5);
                 }
                 if (!(simple && origin_ && dash && obj.objectClass=="FAIRWY" && !src.visibleEdges.empty() &&
                       src.visibleEdges.size()==src.visibleEdgeReversed.size()))
                     emitInk(mesh,base,v,inside,src.objectIndex,priority,src.primitive);
                 emitInk(mesh,base,v,outside,src.objectIndex,priority,src.primitive,true);
+            };
+            const auto mappedEdge=[&](std::size_t i) {
+                const auto& points=src.visibleEdges[i];
+                const bool reversed=i<src.visibleEdgeReversed.size() && src.visibleEdgeReversed[i];
+                const auto bits=mask(i);
+                if (bits==senc::Full) { line(points,reversed);return; }
+                if (points.size()<2) return;
+                senc::visibleRuns(0,points.size()-1,bits,[&](auto a,auto b) {
+                    line(Ring(points.begin()+a,points.begin()+b+1),reversed);
+                });
             };
             if (simple && origin_ && !src.visibleEdges.empty() && src.visibleEdges.size()==src.visibleEdgeReversed.size()) {
                 if (feature.density!=density) {
@@ -268,12 +272,16 @@ void GeometryMarks::append(ChartBaseMesh& mesh,const ChartBase& base,const Chart
                     return screen(w,v);
                 };
                 for (std::size_t i=0;i<feature.simple.size();++i) {
-                    if (!includeEdge(i)) continue;
+                    const auto bits=mask(i);
+                    if (!bits) continue;
                     const auto& path=feature.simple[i];
                     for (const auto& segment:path.segments) {
+                        const auto last=path.vertices.size()-1;
+                        const auto bit=segment.first==0 ? senc::Start : segment.second==last ? senc::End : senc::Middle;
+                        if (!(bits&bit)) continue;
                         const auto& a=path.vertices[segment.first];
                         const auto& b=path.vertices[segment.second];
-                        stroke(ink,v,place(a.world),place(b.world),width,shader(*color),dash?3*density:dot?density:0,
+                        stroke(ink,v,place(a.world),place(b.world),width,shader(color),dash?3*density:dot?density:0,
                                dash?.66:.5,1,&a.meters,&b.meters);
                     }
                 }
@@ -281,10 +289,10 @@ void GeometryMarks::append(ChartBaseMesh& mesh,const ChartBase& base,const Chart
                 if (!dash || obj.objectClass!="FAIRWY") continue;
                 // 图幅外缘的虚线依真实 FSPT 定相，图内笔迹已由 SENC 绘制。
                 for (std::size_t i=0;i<src.visibleEdges.size();++i)
-                    if (includeEdge(i)) line(src.visibleEdges[i],src.visibleEdgeReversed[i]);
+                    mappedEdge(i);
             } else if (src.separateBoundary || !src.visibleEdges.empty()) {
                 for (std::size_t i=0;i<src.visibleEdges.size();++i)
-                    if (includeEdge(i)) line(src.visibleEdges[i],i<src.visibleEdgeReversed.size() && src.visibleEdgeReversed[i]);
+                    mappedEdge(i);
             } else {
                 for (const auto& part:src.lines) line(part,false);
                 for (const auto& area:src.areas) { line(area.outer,false); for (const auto& hole:area.holes) line(hole,false); }

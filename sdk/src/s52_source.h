@@ -11,13 +11,13 @@ struct Commands {
     bool displayBase = false;
 };
 Commands hazardCommands(const HazardRules&,const DepthDisplaySettings&,bool named=false);
-std::string soundings(double depth,double safetyDepth,bool swept,bool unreliable);
+std::string soundings(double depth,double safetyDepth,bool swept,bool unreliable,DepthUnit unit);
 std::string topmark(const FeatureInfo&,bool floating);
 std::string symbolInstructions(const FeatureInfo&);
 const std::string& coverage();
 // OBSTRN04 为具名的碍航物或岩礁返回的最后一条 TX。
 const std::string& obstructionName();
 std::string depthArea(std::optional<double> lower,std::optional<double> upper,
-                      double safetyContour,bool dredged);
+                      const DepthDisplaySettings& display,bool dredged);
 Commands depthContour(const DepthContourRules&,double requested,std::optional<double> selected);
 }

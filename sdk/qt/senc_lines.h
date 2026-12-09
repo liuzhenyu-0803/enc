@@ -1,6 +1,7 @@
 // 源边分辨率随校准密度选择，保留 SENC 的连接节点和内部点顺序。
 #pragma once
 #include "geo_path.h"
+#include "../src/senc_edge_priorities.h"
 #include "gl_chart_primitives.h"
 #include <optional>
 #include <enc/day_chart.h>
@@ -16,8 +17,8 @@ class SencLines {
     int addEdge(const Ring&, bool reversed, int recordId);
     std::optional<GlLinePlacement> placement(const QTransform&) const;
     QPointF projectPoint(const GeoPoint&) const;
-    QPainterPath path(int index, double pixelsPerMm, bool symbolized) const;
-    QPainterPath path(const std::vector<int>& indices, double pixelsPerMm, bool symbolized) const;
+    QPainterPath path(int index, double pixelsPerMm, bool symbolized,const senc::EdgePriorities* owners=nullptr,int priority=0) const;
+    QPainterPath path(const std::vector<int>& indices, double pixelsPerMm, bool symbolized,const senc::EdgePriorities* owners=nullptr,int priority=0) const;
     std::size_t bytes() const;
 
   private:
@@ -26,7 +27,8 @@ class SencLines {
         std::vector<LineEdgeEnd> edges;
         mutable QPainterPath path;
     };
-    QPainterPath compile(const Line&, double tolerance) const;
+    QPainterPath compile(const Line&, double tolerance,const senc::EdgePriorities* owners=nullptr,int priority=0) const;
+    QPainterPath selected(int index,double pixelsPerMm,bool symbolized,const senc::EdgePriorities*,int priority) const;
     const QPainterPath& cached(int index, double pixelsPerMm, bool symbolized) const;
     QPointF projectMeters(QPointF meters) const;
     GeoPoint origin_;

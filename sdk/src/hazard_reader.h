@@ -25,14 +25,13 @@ public:
     // 仅对包围盒相交的候选做精确水域判定。
     bool nearby(const OGRFeature& feature) const;
     void associate(const OGRFeature& feature,const std::function<Ring(int)>& edgePoints={});
-    // 还原线和面边界上的定位质量及方向，已掩蔽的边不登记引用。
+    // 还原线和面边界上的定位质量及方向。
     void appendEdge(int id, const Ring& points, int quality, int firstNode, int lastNode);
     // 指向相同类别和编号节点的多个要素共享 QUAPOS，处理后移除待查节点。
     void setPointQuality(PointNode node, int id, int quality);
     // 读取结束后仍有待查节点表示单元的空间引用不完整。
     bool hasPendingPoints(PointNode node) const { return !pointNodes_[std::size_t(node)].empty(); }
-    // 完成所有空间引用后，剔除多线几何中的全掩蔽部件。
-    void discardMaskedLines();
+    void finishEdges(); // 按 SENC 边引用次序发布各部件的边。
     // 每条源边的目标部件范围。
     struct EdgeRef { std::size_t first, end; bool reversed; int order; };
     std::unordered_map<int, std::vector<EdgeRef>> edgeRefs;
@@ -47,7 +46,6 @@ private:
         CPLRectObj bounds;
         std::size_t index;
         HazardKind kind;
-        int anchorEdgeOrder = -1; // 部分掩蔽的线以源次序第一条可见边定位中心标记。
         HazardExtent sourceBounds{}; // 所有部件共用原始经纬度范围，未折回日期线。
         GeoPoint reference{}; // 原版以图幅原点投影源外包框、取中点、反投影所得。
         std::optional<std::int64_t> waterOrder; // 已命中的最早 SENC 序号，跨水域图层比较。

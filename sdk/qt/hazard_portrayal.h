@@ -30,6 +30,6 @@ inline QRectF hazardBitmapBounds(const QRectF& bounds96, double dpi, double rati
 LookupTextImage wreckLabel(double dpi, double ratio, ColorScheme scheme, bool rasterize);
 // 绘制当前选中的中心符号、位置质量标记或实际测深。
 void drawHazardMark(QPainter& painter, const HazardRules& rules, const HazardStyle& style,
-                   QPointF anchor, double dpi, double safetyDepth, ColorScheme scheme,
-                   const std::set<int>* textGroups = nullptr,const QRectF& sourceArea = {});
+                   QPointF anchor, double dpi, const DepthDisplaySettings& settings, ColorScheme scheme,
+                   const std::set<int>* textGroups = nullptr,const QRectF& sourceArea = {},double symbolScale=1);
 }

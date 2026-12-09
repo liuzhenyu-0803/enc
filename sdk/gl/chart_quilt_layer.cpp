@@ -313,11 +313,11 @@ std::vector<QuiltFeature> ChartQuiltLayer::featuresAt(double x,double y) const {
 void ChartQuiltLayer::release() {
     auto& s=*impl_;
     for (const auto& layer:s.initialized) layer->release();
-    s.initialized.clear(); s.drawn.reset(); s.resolve={};
+    s.initialized.clear(); s.drawn.reset(); s.resolve={}; s.lightSequence->glLightBearings.clear();
 }
 void ChartQuiltLayer::contextLost() {
     auto& s=*impl_;
     for (const auto& layer:s.initialized) layer->contextLost();
-    s.initialized.clear(); s.drawn.reset(); s.resolve={};
+    s.initialized.clear(); s.drawn.reset(); s.resolve={}; s.lightSequence->glLightBearings.clear();
 }
 }

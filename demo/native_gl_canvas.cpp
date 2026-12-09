@@ -249,8 +249,21 @@ void NativeGlCanvas::paintGL()
     const double dpiScale = logicalDpiX() / 96.;
     frame.symbolToClip = {float(xToClip * dpiScale), float(yToClip * dpiScale)};
     frame.scissor = framebufferRect(view.screenRect.toRect(), dpr, physicalHeight);
-    const bool hideWreck = objects_->wreckScaleMinimum > 0 && view.scaleDenominator > objects_->wreckScaleMinimum;
-    renderer_.draw(frame, hideWreck ? objects_->areaVertexCount : objects_->vertices.size());
+    if (objects_->areaPeriod.allows(objects_->display.visibility))
+        renderer_.draw(frame,objects_->areaVertexCount);
+    const auto scale=objects_->wreckScale(view.scaleDenominator);
+    if (scale>0 && objects_->areaVertexCount<objects_->vertices.size()) {
+        auto marks=frame;
+        for (auto& unit:marks.symbolToClip) unit*=float(scale);
+        if (scale==1 || !objects_->labelCount)
+            renderer_.drawRange(marks,objects_->areaVertexCount,objects_->vertices.size()-objects_->areaVertexCount);
+        else {
+            renderer_.drawRange(marks,objects_->areaVertexCount,objects_->labelFirst-objects_->areaVertexCount);
+            renderer_.drawRange(frame,objects_->labelFirst,objects_->labelCount);
+            const auto rest=objects_->labelFirst+objects_->labelCount;
+            renderer_.drawRange(marks,rest,objects_->vertices.size()-rest);
+        }
+    }
     if (!drawn_) {
         drawn_ = true;
         updateStatus(true);

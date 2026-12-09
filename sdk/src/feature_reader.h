@@ -10,7 +10,7 @@ namespace enc::s57 {
 // 复制已应用更新的源属性，返回单元内的元数据下标。
 int appendFeatureInfo(const OGRFeature& feature, DayChart& chart);
 
-// 读取单个航标或灯光要素，忽略其被显式掩蔽的空间引用。
+// 从 SENC 接收的点几何读取航标或灯光及其属性。
 void appendNavPoint(const OGRFeature& feature, DayChart& chart);
 
 } // namespace enc::s57

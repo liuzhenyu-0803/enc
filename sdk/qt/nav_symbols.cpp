@@ -303,7 +303,7 @@ NavSymbol compileNavSymbol(const FeatureInfo& f, int lightIndex)
 }
 
 void drawNavSymbol(QPainter& painter, const NavSymbol& symbol, QPointF anchor, double dpi, ColorScheme scheme,
-                   const std::set<int>* groups, double physicalPixelsPerMm, bool labelsOnly)
+                   const std::set<int>* groups, double physicalPixelsPerMm, bool labelsOnly,double symbolScale)
 {
     if (symbol.parts.empty() || dpi <= 0)
         return;
@@ -311,10 +311,16 @@ void drawNavSymbol(QPainter& painter, const NavSymbol& symbol, QPointF anchor, d
     painter.translate(anchor);
     const double scale = dpi / 96., ratio = painter.device()->devicePixelRatioF();
     const auto flare = !labelsOnly && painter.paintEngine()->type() == QPaintEngine::OpenGL2
-        ? lightFlareTexture(symbol, physicalPixelsPerMm > 0 ? physicalPixelsPerMm : dpi*ratio/25.4, scheme) : FlareTexture{};
+        ? lightFlareTexture(symbol, (physicalPixelsPerMm > 0 ? physicalPixelsPerMm : dpi*ratio/25.4)*symbolScale, scheme) : FlareTexture{};
     if (!labelsOnly && !symbol.lightSymbolCommand.isEmpty()) {
         const QRectF bounds(symbol.bounds.topLeft()*scale,symbol.bounds.size()*scale);
-        lookupEngine().draw(painter,symbol.lightSymbolCommand,{},{},{},bounds.adjusted(-2,-2,2,2),dpi,scheme,{});
+        QTransform rotation;
+        rotation.rotate(symbol.vectorLightRotation);
+        painter.save();
+        painter.rotate(symbol.vectorLightRotation);
+        const auto clip=rotation.inverted().mapRect(bounds.adjusted(-2,-2,2,2));
+        lookupEngine().draw(painter,symbol.lightSymbolCommand,{},{},{},clip,dpi*symbolScale,scheme,{});
+        painter.restore();
     }
     bool submitted = false;
     painter.scale(scale,scale);
@@ -332,19 +338,19 @@ void drawNavSymbol(QPainter& painter, const NavSymbol& symbol, QPointF anchor, d
         }
         auto color = chartColor(scheme, part.color);
         color.setAlphaF((4 - part.transparency) / 4.);
-        painter.fillPath(part.shape, color);
+        painter.fillPath(!part.textGroup && symbolScale!=1 ? QTransform::fromScale(symbolScale,symbolScale).map(part.shape) : part.shape, color);
     }
     painter.restore();
 }
 
 bool hitNavSymbol(const NavSymbol& symbol, QPointF offset, double dpi, double tolerancePx, const std::set<int>* groups,
-                  double physicalPixelsPerMm, double ratio)
+                  double physicalPixelsPerMm, double ratio,double symbolScale)
 {
     if (symbol.parts.empty() || dpi <= 0)
         return false;
     const auto p = offset * (96. / dpi);
     const double tolerance = std::max(0., tolerancePx) * 96. / dpi;
-    const auto flare = lightFlareTexture(symbol,physicalPixelsPerMm,ColorScheme::Day);
+    const auto flare = lightFlareTexture(symbol,physicalPixelsPerMm*symbolScale,ColorScheme::Day);
     // 标位也是可点击的，便于列出同一实际坐标上的航标、灯及顶标。
     if (p.x() * p.x() + p.y() * p.y() <= tolerance * tolerance)
         return true;
@@ -362,7 +368,8 @@ bool hitNavSymbol(const NavSymbol& symbol, QPointF offset, double dpi, double to
     for (const auto& part : symbol.parts) {
         if (!part.visible(groups)) continue;
         if (part.lightFlare && flare.active) continue;
-        if (part.shape.contains(p) || (tolerance > 0 && part.shape.intersects(probe)))
+        const auto shape=part.textGroup || symbolScale==1 ? part.shape : QTransform::fromScale(symbolScale,symbolScale).map(part.shape);
+        if (shape.contains(p) || (tolerance > 0 && shape.intersects(probe)))
             return true;
     }
     return false;

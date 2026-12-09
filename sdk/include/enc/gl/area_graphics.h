@@ -24,6 +24,8 @@ public:
     AreaGraphics(const std::filesystem::path& directory,ColorScheme scheme);
     ~AreaGraphics();
     std::optional<std::array<std::uint8_t,3>> color(std::string_view name) const;
+    // ChartSymbols::GetColor 只读五字节色名，wx 哈希表对未知键值初始化 RGB 为零。
+    std::array<std::uint8_t,3> instructionColor(std::string_view name) const;
     const LineGraphic* line(std::string_view name) const;
     // LC 编译按原始八字节查表，缺项返回点表 QUESMRK1 的 HPGL 线型。
     const LineGraphic* instructionLine(std::string_view name) const;

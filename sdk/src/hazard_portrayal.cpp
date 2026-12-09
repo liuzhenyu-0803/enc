@@ -1,6 +1,7 @@
 // 汇总水下危险物属性；有标深的普通点状沉船按 OpenCPN WRECKS02 选择符号。
 #include <enc/hazard_portrayal.h>
 #include "obstruction_portrayal.h"
+#include "rule_program.h"
 #include "s52_source.h"
 #include <algorithm>
 #include <cmath>
@@ -54,14 +55,13 @@ void eachCommand(std::string_view commands,Visitor visit)
 }
 
 // 把原指令翻译成既有 SDK 的绘制和点选数据。所有条件判断都在原版函数内执行。
-HazardStyle decodeStyle(const s52::Commands& result,const HazardRules& rules)
+HazardStyle decodeStyle(std::string_view program,const HazardRules& rules,bool base)
 {
     HazardStyle style;
-    style.displayBase=result.displayBase;
-    style.useEdgeQuality=false;
+    style.displayBase=base;
     style.showBoundary=rules.geometry==HazardGeometry::Point;
     if (rules.kind!=HazardKind::Wreck) style.boundaryColor=ChartColor::CHBLK;
-    eachCommand(result.text,[&](std::string_view cmd) {
+    eachCommand(program,[&](std::string_view cmd) {
         if (cmd.size()<4 || cmd.back()!=')') return;
         const auto arg=cmd.substr(3,cmd.size()-4);
         if (cmd.substr(0,3)=="SY(") {
@@ -82,7 +82,12 @@ HazardStyle decodeStyle(const s52::Commands& result,const HazardRules& rules)
             style.boundaryStyle=arg.substr(0,4)=="SOLD" ? StrokePattern::Solid :
                                 arg.substr(0,4)=="DASH" ? StrokePattern::Dashes : StrokePattern::Dots;
             style.boundaryWidth=arg[5]-'0';
-            style.boundaryColor=arg.substr(7)=="CHBLK" ? ChartColor::CHBLK : ChartColor::CSTLN;
+            const auto color=arg.substr(7);
+            style.boundaryColor=color=="CHBLK" ? ChartColor::CHBLK : color=="CHGRD" ? ChartColor::CHGRD :
+                                color=="CHMGD" ? ChartColor::CHMGD : ChartColor::CSTLN;
+        } else if (cmd=="LC(NAVARE51)") {
+            style.showBoundary=true;
+            style.symbolizedBoundary=true;
         } else if (cmd=="LC(LOWACC41)" || cmd=="LC(LOWACC31)") {
             style.showBoundary=true;
             style.useEdgeQuality=true;
@@ -107,9 +112,12 @@ std::optional<std::array<double, 2>> HazardStyle::dashPatternMm() const
     return std::nullopt;
 }
 
-ChartColor HazardStyle::lowAccuracyEdgeColor(HazardGeometry geometry) const
+// LC 作用于整条空间边界，源指令已完成对定位质量的判断。
+const char* HazardStyle::complexBoundary() const
 {
-    return geometry == HazardGeometry::Line ? boundaryColor : ChartColor::CHBLK;
+    if (symbolizedBoundary) return "NAVARE51";
+    if (useEdgeQuality) return boundaryColor==ChartColor::CHGRD ? "LOWACC31" : "LOWACC41";
+    return nullptr;
 }
 
 // DE(P/RG)ARE 的浅限控制安全水域判断；相邻水域和实际覆盖的海底分别汇总。
@@ -144,24 +152,22 @@ HazardRules prepareHazard(const UnderwaterHazard& hazard)
 // 安全等深线参与孤立危险和点状沉船判断，安全水深控制数字颜色。
 HazardStyle hazardStyle(const HazardRules& rules, const DepthDisplaySettings& settings)
 {
-    HazardStyle result;
-    if (rules.kind != HazardKind::Wreck) {
-        if (auto direct = obstructionLookup(rules, settings.symbolizedBoundaries)) {
-            // 直接指令的类别就是 LUP->DISC；程序中的 m_DisplayCat 提升只影响类别过滤。
-            direct->ignoreScaleMinimum=direct->displayBase;
-            return *direct;
-        }
-    } else if (rules.category == 3) {
-        // 分散残骸在简化点/普通边界查找表里有更具体的直接指令。
-        result.glyph = rules.geometry == HazardGeometry::Area ? HazardGlyph::None : HazardGlyph::FOULGND1;
-        result.boundaryColor = ChartColor::CHBLK;
-        result.boundaryStyle = StrokePattern::Dashes;
-        result.boundaryWidth = 1;
-        result.symbolizedBoundary = settings.symbolizedBoundaries && rules.geometry == HazardGeometry::Area;
-        result.useEdgeQuality = false;
-        return result;
+    const auto lookup=hazardLookup(rules,settings);
+    if (lookup.program.find("CS(")==std::string_view::npos) {
+        auto style=decodeStyle(lookup.program,rules,lookup.base);
+        style.ignoreScaleMinimum=lookup.base;
+        return style;
     }
-    return decodeStyle(s52::hazardCommands(rules,settings),rules);
+    const auto conditional=s52::hazardCommands(rules,settings);
+    // 常规 WRECKS02、OBSTRN04 只含一个 CS；直接消费一次源指令，避免每帧重组字符串。
+    if (lookup.program.find(';')==std::string_view::npos)
+        return decodeStyle(conditional.text,rules,conditional.displayBase);
+    const auto program=s52::expandRuleSource(lookup.program,[&](std::string_view) {
+        return std::string_view(conditional.text);
+    });
+    auto style=decodeStyle(program,rules,lookup.base || conditional.displayBase);
+    style.ignoreScaleMinimum=lookup.base;
+    return style;
 }
 
 // 按枚举顺序返回固定版条件过程产生的 SY 参数。
@@ -179,12 +185,12 @@ const char* hazardSymbolName(HazardGlyph glyph)
 }
 
 // 保留 SNDFRM02 对舍入、整数/小数码位及测量修饰符的顺序。
-std::vector<std::string> soundingSymbolNames(double depth, double safetyDepth, bool swept, bool unreliable)
+std::vector<std::string> soundingSymbolNames(double depth, double safetyDepth, bool swept, bool unreliable, DepthUnit unit)
 {
     std::vector<std::string> result;
     if (!std::isfinite(depth) || !std::isfinite(safetyDepth)) return result;
 
-    eachCommand(s52::soundings(depth,safetyDepth,swept,unreliable),[&](std::string_view cmd) {
+    eachCommand(s52::soundings(depth,safetyDepth,swept,unreliable,unit),[&](std::string_view cmd) {
         if (cmd.substr(0,3)=="SY(" && cmd.size()>=12) result.emplace_back(cmd.substr(3,8));
     });
     return result;

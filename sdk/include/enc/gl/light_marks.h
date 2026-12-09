@@ -1,5 +1,6 @@
 // 固定版 OpenCPN 的 LIGHTS06 点标位、灯质、全周圈及扇区，跨宿主使用物理像素。
 #pragma once
+#include <cstdint>
 #include <enc/gl/chart_layer.h>
 #include <enc/light_procedure.h>
 #include <atomic>
@@ -29,6 +30,7 @@ struct LightRulesCache {
     std::size_t ready = 0;
     double maxTextWidth96 = 0;
     double lastWorldPixels = 0;
+    std::int64_t displayDate = 0;
     LightBounds initial;
     std::unordered_map<std::size_t,LightBounds> drawnBounds;
     double latitudeReach=1./60.;
@@ -41,7 +43,17 @@ public:
     std::size_t cachedBytes() const { return cache_->bytes.load(std::memory_order_relaxed); }
     // 两种宿主以相同地理框和 SENC 次序求值，保留未展开的日界线副本。
     void prepareVisible(double centerLon,double widthDegrees,double south,double north,double worldPixels,
-                        double scale,const DepthDisplaySettings&,const LookupRules&,const LightMeasurement&) const;
+                        double scale,const DepthDisplaySettings&,const LookupRules&,const LightMeasurement&,bool renderGlSymbols=false) const;
+    double glBearing(int rcid,const LightGraphic& symbol,bool submit) const {
+        return cache_->sequence->glBearing(rcid,symbol,submit);
+    }
+    void bindGlContext(std::uint64_t id) {
+        if (cache_->sequence->glContextId!=id) {
+            clearGlBearings();
+            cache_->sequence->glContextId=id;
+        }
+    }
+    void clearGlBearings() { cache_->sequence->glLightBearings.clear(); }
     const LightRule* ruleForObject(int index) const;
     std::size_t estimatedCpuBytes() const;
     std::vector<PointMark> layout(const ChartBaseView& view, const DepthDisplaySettings& settings,
@@ -53,7 +65,9 @@ private:
         std::size_t slot;
         GeoPoint position;
         double x, y;
+        FeaturePeriod period;
     };
+    int compilationScale_=0;
     std::vector<Light> lights_;
     std::unordered_map<int,std::size_t> slotByObject_;
     double maxProjectionOffsetY_ = 0;

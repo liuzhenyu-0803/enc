@@ -30,5 +30,5 @@ std::size_t HazardEdges::estimatedCpuBytes() const {
     for (const auto& b:boundaries_) bytes+=memory::storage(b.parts)+memory::polygons(b.areas);
     return bytes;
 }
-std::size_t PointMarks::estimatedCpuBytes() const { return memory::storage(entries_)+memory::storage(namedHazards_)+memory::records(objects_); }
+std::size_t PointMarks::estimatedCpuBytes() const { return memory::storage(entries_)+memory::storage(periods_)+memory::storage(namedHazards_)+memory::records(objects_); }
 }

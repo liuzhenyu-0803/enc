@@ -1,7 +1,9 @@
 // 在没有 Qt 图示实现的宿主中，用真实 ENC、原版 PNG 和实际 GL 颜色附件检验危险标位。
 #include <enc/gl/hazard_marks.h>
 #include <enc/gl/point_marks.h>
+#include <enc/raster_symbol.h>
 #include "../sdk/gl/point_instructions.h"
+#include "../sdk/gl/chart_arc.h"
 #include <QDir>
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
@@ -45,6 +47,119 @@ const QString dataPath=qEnvironmentVariable("ENC_S52_DATA_DIR",QStringLiteral(EN
 class NativeMarksTest final : public QObject {
     Q_OBJECT
 private slots:
+    // 独立编译固定版 S57Obj、_getParamVal、TX/TE 和 _parseTEXT 的逐条输出。
+    void originalTextRequests()
+    {
+        QFile reference(QFINDTESTDATA("data/portrayal-reference/text-commands.tsv"));
+        QVERIFY(reference.open(QIODevice::ReadOnly));
+        reference.readLine();
+        int count=0;
+        while (!reference.atEnd()) {
+            auto row=reference.readLine();
+            if (row.endsWith('\n')) row.chop(1);
+            if (row.endsWith('\r')) row.chop(1);
+            const auto fields=row.split('\t');
+            QVERIFY2(fields.size()==4 || fields.size()==12,row);
+            FeatureInfo object{"NEWOBJ","",1};
+            for (const auto& pair:fields[2].split('|')) {
+                if (pair.isEmpty()) continue;
+                const auto equals=pair.indexOf('=');
+                QVERIFY(equals==6);
+                object.attributes.emplace_back(pair.left(equals).toStdString(),pair.mid(equals+1).toStdString());
+            }
+            const auto commands=parsePointCommands(fields[0].toStdString());
+            QCOMPARE(commands.size(),std::size_t(1));
+            const auto actual=pointText(commands.front(),object,{fields[1][0]=='1',fields[1][1]=='1'});
+            if (fields.size()==4) {
+                QCOMPARE(fields[3],QByteArray("-"));
+                QVERIFY2(!actual,row);
+            } else {
+                QVERIFY2(actual,row);
+                const QList<QByteArray> encoded{QByteArray::fromStdString(actual->text),QByteArray::fromStdString(actual->colorName),
+                    QByteArray::number(actual->bodyPoints),QByteArray::number(actual->weight),QByteArray::number(actual->horizontal),
+                    QByteArray::number(actual->vertical),QByteArray::number(actual->xOffset),QByteArray::number(actual->yOffset),
+                    QByteArray::number(actual->group)};
+                QVERIFY2(encoded==fields.mid(3),row+" -> "+encoded.join('|'));
+            }
+            ++count;
+        }
+        QVERIFY(count>100);
+    }
+
+    // 核对 NEWOBJ 使用原版 CA 扇弧时的尺寸、角度及几何类型。
+    void newObjectSectorArcs()
+    {
+        const auto symbols=HazardSymbols::load(std::filesystem::u8path(dataPath.toStdString()),ColorScheme::Day);
+        const auto arc=parsePointCommands("CA(CHGRN,7,LITRD,3,300,30,12,18)").at(0);
+        const auto source=lights::parseArc(arc.args);
+        QVERIFY(source);
+        const auto large=lights::layoutArc(*source,2,300,24000000,90000);
+        QCOMPARE(large.radius,24.); QCOMPARE(large.width,2.); QCOMPARE(large.border,9.);
+        QCOMPARE(large.start,300.); QCOMPARE(large.sweep,90.);
+        const auto smallScreen=lights::layoutArc(*source,2,60,24000000,90000);
+        QCOMPARE(smallScreen.radius,12.); QCOMPARE(smallScreen.width,2.); QCOMPARE(smallScreen.legs,18.);
+        const auto unscaled=lights::layoutArc(*source,2,160,24000000,90000);
+        QCOMPARE(unscaled.width,6.); QCOMPARE(unscaled.border,13.);
+        const auto noScamin=lights::layoutArc(*source,2,160,1000,0);
+        QCOMPARE(noScamin.radius,12.); QCOMPARE(noScamin.width,1.2);
+        QVERIFY(!lights::parseArc({"CHBLK","bad","LITRD","2","0","360","12","0"}));
+        auto display=DepthDisplaySettings{};
+        display.displayPixelsPerMm=2.; display.displayWidthMm=160.;
+        display.textGroups.clear();
+        for (int primitive:{1,2,3}) {
+            DayChart chart;
+            chart.objects.push_back({"NEWOBJ","",primitive,{{"SYMINS","MP();CA(CHGRN,7,LITRD,3,300,30,12,18)"},{"SCAMIN","90000"}}});
+            ChartGeometry g;
+            g.objectIndex=0; g.primitive=primitive; g.scaleMinimum=90000;
+            if (primitive==2) g.lines.push_back({{-.0001,0},{.0001,0}});
+            if (primitive==3) g.areas.push_back({{{-.0001,-.0001},{.0001,-.0001},{.0001,.0001},{-.0001,.0001}},{}});
+            chart.lookupFeatures.push_back(g);
+            const auto result=PointMarks(chart).layout(camera({0,0}),display,96,symbols);
+            QCOMPARE(result.size(),std::size_t(1));
+            const auto& vertices=result[0].graphics.vertices;
+            QVERIFY(vertices.size()>12); // two rings and both dashed legs
+            QCOMPARE(vertices[0].u,-15.f); QCOMPARE(vertices[6].u,-8.f); QCOMPARE(vertices[0].v,24.f);
+            QCOMPARE(vertices[0].r,0.f); QCOMPARE(vertices[0].g,0.f); QCOMPARE(vertices[0].b,0.f);
+            const auto red=symbols.areas().color("LITRD").value();
+            QCOMPARE(vertices[6].r,red[0]/256.f);
+            QVERIFY(std::abs(vertices[0].dashPeriod-300.*3.141592653589793/180.)<1.e-6);
+            QVERIFY(std::abs(vertices[0].dashFraction-390.*3.141592653589793/180.)<1.e-6);
+            chart.objects[0].attributes[0].second="MP()";
+            QVERIFY(PointMarks(chart).layout(camera({0,0}),display,96,symbols).empty());
+        }
+    }
+
+    // 按源码的字节偏移解释颜色与线宽，并检查两种混合符号、两种面图案的资源选择。
+    void originalPaintOperands()
+    {
+        const auto rules=parsePointCommands("AC(TRFCF,3);AC(CHBLKsuffix);LS(DOTT,2,CHMGD);LS(SOLD,12,CHWHT);LS(TEST,1,CHYLW)");
+        QCOMPARE(rules.size(),std::size_t(5));
+        QCOMPARE(rules[0].args[0],std::string("TRFCF"));
+        QCOMPARE(rules[1].args[0],std::string("CHBLK"));
+        QCOMPARE(rules[2].args[0],std::string("DOTT"));
+        QCOMPARE(rules[2].args[1],std::string("2"));
+        QCOMPARE(rules[2].args[2],std::string("CHMGD"));
+        QCOMPARE(rules[3].args[1],std::string("12"));
+        QCOMPARE(rules[3].args[2],std::string(",CHWH"));
+        QCOMPARE(rules[4].args[0],std::string("SOLD"));
+        const auto symbols=HazardSymbols::load(std::filesystem::u8path(dataPath.toStdString()),ColorScheme::Day);
+        QVERIFY(symbols.selectedRaster("LIGHTS81"));
+        QVERIFY(symbols.find("LIGHTS82") && !symbols.selectedRaster("LIGHTS82")); // 同名最后一条 prefer-bitmap=no。
+        const auto& areas=symbols.areas();
+        const std::array<std::uint8_t,3> black{};
+        QVERIFY(areas.instructionColor(",CHWH")==black);
+        QVERIFY(areas.instructionColor("CHYLW_extra")==areas.color("CHYLW").value());
+        QVERIFY(!areas.tile("MISSING1",3,symbols.atlas()));
+        const auto bitmap=areas.tile("FOULAR01",3,symbols.atlas()),bitmap6=areas.tile("FOULAR01",6,symbols.atlas());
+        const auto vector=areas.tile("MARSHES1",3,symbols.atlas()),vector6=areas.tile("MARSHES1",6,symbols.atlas());
+        QVERIFY(bitmap && bitmap6 && vector && vector6);
+        QCOMPARE(bitmap->width,bitmap6->width); QCOMPARE(bitmap->height,bitmap6->height);
+        QVERIFY(vector->width!=vector6->width || vector->height!=vector6->height);
+        const RasterSymbolBox box{-2,-1,6,4};
+        QVERIFY(rasterSymbolFitsArea(box,20.8,10.7,17,8,25,14));
+        QVERIFY(!rasterSymbolFitsArea(box,20.8,10.7,18,8,25,14)); // 像素 18 恰在边界上。
+    }
+
     // 日、昏、夜的原始 RGBA 字节必须逐行等于独立解码器，包括 alpha 为零的纹素。
     void originalAtlas()
     {
@@ -220,6 +335,10 @@ private slots:
         map.scaleDenominator=1;
         selected=select(map,group.objectIndex);
         QVERIFY(!selected.empty() && !selected.front().soundingVertices.empty());
+        for (int category : {0,1,2}) {
+            settings.displayCategory=category;
+            QVERIFY(!select(map,group.objectIndex).empty());
+        }
         settings.showSoundings=false; QVERIFY(select(map,group.objectIndex).empty());
 
         std::vector<Vertex> v;

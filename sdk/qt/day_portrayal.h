@@ -1,5 +1,6 @@
 // 单个海图单元的绘制命令和二维包围盒索引，供 Qt 视口在三套配色之间复用。
 #pragma once
+#include "../src/senc_edge_priorities.h"
 
 #include <enc/color_scheme.h>
 #include <enc/depth_display.h>
@@ -32,7 +33,7 @@ public:
     DayPortrayal(const DayChart& chart, double longitude, OverlayProjection projection = OverlayProjection::Geographic,
                  std::shared_ptr<gl::LightRulesCache> lights = {});
     // 返回本单元确有几何的等深线中等于请求或紧邻其深侧的值。
-    std::optional<double> effectiveSafetyContour(double requested) const;
+    std::optional<double> effectiveSafetyContour(double requested, double deepContour = 30.) const;
     // 返回实际提交的候选图元数，含伸入视口的线宽、图案与日期线副本。
     std::size_t paint(QPainter& painter, const QPainterPath& coverage, const QRectF& viewport,
                       const DepthDisplaySettings& settings = {}, double displayScale = 0,
@@ -84,7 +85,7 @@ private:
     struct LookupMode {
         const LookupRule* rule = nullptr;
         QString commands;
-        QString text;
+        QString text,interleaved;
         int priority = 0, category = 2;
         bool depthDependent = false;
         bool hasAreaFill = false, hasDetails = false;
@@ -95,8 +96,8 @@ private:
         QPointF anchor;
         std::optional<QPointF> patternAnchor;
         QPainterPath edges;
-        struct CoverageEdge { QPainterPath path; std::array<unsigned,2> blockers; };
-        std::vector<CoverageEdge> coverageEdges;
+        struct SharedEdge { QPainterPath path, dash; int id; bool reversed; };
+        std::vector<SharedEdge> sharedEdges;
         QPainterPath dashEdges;
         std::vector<int> sencEdges;
         bool hasDashEdges = false;
@@ -110,10 +111,11 @@ private:
     // 灯质指令由当前宿主首次可见时的条件结果选择，图面、避让、点选使用同一行。
     const QString& currentText(const Item&,const LookupMode&) const;
     void prepareLightRules(const QRectF& viewport,const QTransform&,double ratio,double dpi,double scale,
-                           const DepthDisplaySettings&) const;
+                           const DepthDisplaySettings&,bool renderGlSymbols=false) const;
+    const NavSymbol& displayNavSymbol(const Item&,const DepthDisplaySettings&,bool gl,NavSymbol& rotated) const;
     QString lookupCommands(const Item&, const LookupMode&, const DepthDisplaySettings&) const;
     void drawLookup(QPainter&, const Item&, const QTransform&, const QRectF&, const QPainterPath& visibleScreen,
-                    const DepthDisplaySettings&, double dpi, ColorScheme, PaintPass pass) const;
+                    const DepthDisplaySettings&, double dpi, ColorScheme, PaintPass pass,double symbolScale=1,const QString* selectedText=nullptr) const;
     // 同一视口内的面内标位供绘制与点选共用。
     QPointF lookupAnchor(const Item&, const QTransform&) const;
 
@@ -129,10 +131,10 @@ private:
         // 只有含反向内部线段的边才另存 GL 虚线路径，原路径用于普通边界和定位质量符号。
         struct Edge {
             QPainterPath path;
-            bool lowAccuracy;
             QPainterPath glDashPath;
             // 岸线已占用的内部边可与危险物反向共享，端点连接线分别判优。
             std::optional<QPainterPath> afterCoast;
+            int id=0; bool reversed=false;
         };
         HazardRules rules;
         QPointF anchor;
@@ -168,7 +170,7 @@ private:
     void drawItem(QPainter& painter, const Item& item, const QTransform& transform, const QRectF& screen,
                   const DepthDisplaySettings& settings, std::optional<double> selected, double dpi,
                   ColorScheme scheme, const QPainterPath& visibleScreen, const TextSelection* text = nullptr,
-                  PaintPass pass = PaintPass::All, bool glHit = false) const;
+                  PaintPass pass = PaintPass::All, bool glHit = false,double symbolScale=1) const;
     // 编译可见航标及同位灯光、顶标的符号，再按显示优先级排列。
     void addNavigation(const DayChart& chart, double longitude, OverlayProjection projection);
     // 预编译危险物几何和水域关系；用户设置变化时只需重新选择样式。
@@ -179,7 +181,7 @@ private:
                       const DepthDisplaySettings& settings, double displayScale, double dpi) const;
     // 在同一投影上叠画面、可见边和定长符号，供地图与点选共用。
     void drawHazard(QPainter& painter, const Item& item, const QTransform& transform, const QRectF& screen,
-                   const DepthDisplaySettings& settings, double dpi, ColorScheme scheme, PaintPass pass, bool glHit) const;
+                   const DepthDisplaySettings& settings, double dpi, ColorScheme scheme, PaintPass pass, bool glHit,double symbolScale=1) const;
     // 沿单条低精度空间边绘制 LOWACC21 或同形的 LOWACC41。
     static void drawLowAccuracy(QPainter& painter, const QPainterPath& shape, QRectF screen,
                                 double mm, ColorScheme scheme, ChartColor color);
@@ -189,6 +191,13 @@ private:
     std::vector<Node> nodes_;
     std::optional<std::size_t> geometryRoot_, soundingsRoot_, navigationRoot_, hazardRoot_, lookupRoot_;
     std::vector<double> contourLevels_;
+    int compilationScale_ = 0;
+    std::vector<FeaturePeriod> periods_;
+    senc::EdgePriorityIndex edgePriorities_;
+    std::shared_ptr<const senc::EdgePriorities> edgeOwners(const DepthDisplaySettings&) const;
+    static QPainterPath visibleEdgePath(const QPainterPath&,unsigned mask,bool reverseDash=false);
+    QPainterPath lookupEdges(const CompiledLookup&,const LookupMode&,const DepthDisplaySettings&,bool dash=false) const;
+    double itemScale(const Item&, const DepthDisplaySettings&, double, std::optional<double>) const;
     std::vector<FeatureInfo> objects_;
     OverlayProjection projection_;
     std::unique_ptr<gl::LightMarks> lights_;

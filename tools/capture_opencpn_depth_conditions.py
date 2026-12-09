@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
-from capture_opencpn_hazard_rules import COMMIT
+from capture_opencpn_hazard_rules import COMMIT, extract as extract_hazards
 from capture_opencpn_reference import import_library
 
 ATTRIBUTES = ("DRVAL1", "DRVAL2", "VALDCO", "QUAPOS")
@@ -51,6 +51,33 @@ def cases():
             yield "DEPARE","line",10,20,(shallow,deep,None,quality)
 
 
+def capture_settings(exe, hazards, env):
+    """Compare raw upstream color and sounding command strings across mariner settings."""
+    result = io.StringIO(newline="")
+    writer = csv.writer(result, delimiter="\t", lineterminator="\n")
+    writer.writerow(("object", "lower", "upper", "safety", "shallow", "deep", "twoShades", "unit",
+                     "swept", "unreliable", "instructions"))
+
+    def commands(args):
+        raw = subprocess.check_output(args, env=env).decode("ascii")
+        return ";".join(filter(None, re.split(r"[;\x1f]", raw.split("\n")[-1])))
+
+    for obj in ("DEPARE", "DRGARE"):
+        for shallow, safety, deep, two in ((4, 12, 45, 0), (4, 12, 45, 1), (15, 12, 10, 0), (0, 0, 0, 0)):
+            for lower in (-1, 0, 3.99, 4, 10, 12, 15, 44.99, 45):
+                upper = lower + 1
+                cmd = commands([exe,obj,"area",str(safety),"1e6",f"DRVAL1={lower}",f"DRVAL2={upper}",
+                                f"SHALLOW={shallow}",f"DEEP={deep}",f"TWO={two}"])
+                writer.writerow((obj,lower,upper,safety,shallow,deep,two,1,0,0,cmd))
+    for unit in (0, 1, 2):
+        for value in (-1001,-3.4,-0.31,0,0.15,0.7,2.9,3.1,9.99,10,12,30.99,31,99.99,100,999,1000,12345):
+            for obj in ("SOUNDG", "WRECKS", "OBSTRN"):
+                flags = ["TECSOU=6","QUASOU=3"] if value in (-3.4,0.7,31) else []
+                cmd = commands([hazards,"10","10",obj,"none","40",f"UNIT={unit}",f"VALSOU={value}",*flags])
+                writer.writerow((obj,value,"",10,2,30,0,unit,int(bool(flags)),int(bool(flags)),cmd))
+    return result.getvalue()
+
+
 def capture(args, work):
     """使用安装的原版 wx DLL 和固定提交的函数，不链接 SDK。一次生成完整 TSV。"""
     install = args.install.resolve()
@@ -65,11 +92,18 @@ def capture(args, work):
     shutil.copy(include / "wx/msw/setup.h", work / "wx/setup.h")
     library = import_library(work, install / "wxbase32u_vc14x.dll")
     exe = work / "depth.exe"
-    subprocess.run(["cl","/nologo","/EHsc","/MD","/O2","/std:c++17","/utf-8","/DWXUSINGDLL","/DwxNO_AUTOLIB",
-                    "/DUNICODE","/D_UNICODE","/D__WXMSW__","/D_CRT_SECURE_NO_WARNINGS","/I"+str(work),
-                    "/I"+str(include),str(Path(__file__).resolve().with_suffix(".cpp")),
-                    "/link","/out:"+str(exe),library], cwd=work, check=True)
+    def compile_driver(driver, output):
+        subprocess.run(["cl","/nologo","/EHsc","/MD","/O2","/std:c++17","/utf-8","/DWXUSINGDLL","/DwxNO_AUTOLIB",
+                        "/DUNICODE","/D_UNICODE","/D__WXMSW__","/D_CRT_SECURE_NO_WARNINGS","/I"+str(work),
+                        "/I"+str(include),str(driver),"/link","/out:"+str(output),library], cwd=work, check=True)
+    compile_driver(Path(__file__).resolve().with_suffix(".cpp"), exe)
     env = dict(os.environ, PATH=str(install)+os.pathsep+os.environ["PATH"])
+    if args.mariner_settings:
+        source = subprocess.check_output(["git","-C",args.source,"show",COMMIT+":libs/s52plib/src/s52cnsy.cpp"])
+        (work / "upstream_hazards.inc").write_bytes(extract_hazards(source.decode()).encode())
+        hazards = work / "hazards.exe"
+        compile_driver(Path(__file__).resolve().with_name("capture_opencpn_hazard_rules.cpp"), hazards)
+        return capture_settings(exe, hazards, env)
     result = io.StringIO(newline="")
     writer = csv.writer(result, delimiter="\t", lineterminator="\n")
     writer.writerow(("object","geometry","safetyContour","selected",*ATTRIBUTES,"instructions","displayBase","oracle"))
@@ -90,6 +124,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("source","install","wx-include","output"):
         parser.add_argument("--"+name,required=True,type=Path)
+    parser.add_argument("--mariner-settings",action="store_true",help="采集海员参数和三种测深单位的独立对照")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="enc-depth-capture-") as tmp:
         result = capture(args,Path(tmp))

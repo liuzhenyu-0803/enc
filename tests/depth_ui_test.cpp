@@ -4,6 +4,7 @@
 
 #include <QAction>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QLabel>
 #include <QListWidget>
@@ -48,6 +49,34 @@ int safetyInkNearVertex(const QImage& patch)
 class DepthUiTest final : public QObject {
     Q_OBJECT
 private slots:
+    void depthSettingsRoundTrip()
+    {
+        MainWindow window;
+        auto* map = window.findChild<enc::qt::MapView*>();
+        auto* shallow = window.findChild<QDoubleSpinBox*>("shallowContourInput");
+        auto* deep = window.findChild<QDoubleSpinBox*>("deepContourInput");
+        auto* units = window.findChild<QComboBox*>("soundingDepthUnit");
+        auto* twoShades = window.findChild<QCheckBox*>("twoDepthShades");
+        QVERIFY(map && shallow && deep && units && twoShades);
+        QSignalSpy changes(map, &enc::qt::MapView::depthDisplayChanged);
+        shallow->setValue(4.5);
+        deep->setValue(45.);
+        twoShades->setChecked(true);
+        units->setCurrentIndex(0);
+        const auto actual = map->depthDisplaySettings();
+        QCOMPARE(actual.shallowContour, 4.5);
+        QCOMPARE(actual.deepContour, 45.);
+        QCOMPARE(actual.safetyContour, 30.);
+        QCOMPARE(actual.safetyDepth, 30.);
+        QVERIFY(actual.twoDepthShades && actual.depthUnit == enc::DepthUnit::Feet);
+        auto next = actual;
+        next.depthUnit = enc::DepthUnit::Fathoms;
+        map->setDepthDisplaySettings(next);
+        QCOMPARE(units->currentIndex(), 2);
+        map->setDepthDisplaySettings(next);
+        QCOMPARE(changes.count(), 5);
+    }
+
     // 原始更新后的 10.0 米点在阈值等于 10 时强调，低于 10 时恢复普通色。
     void chartedSoundingAtThreshold()
     {

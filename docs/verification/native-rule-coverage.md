@@ -65,6 +65,10 @@ AA5STNDR 第 1 版、更新 0 的 TOPMAR #196 位于东经 10.00572°、北纬 1
 ctest --test-dir build/task15 -C Release --output-on-failure -R '^opencpn_s64_topmark_(simple|paper)_(qt|native)$'
 ```
 
+## 独立源码验收
+
+固定版源代码的查表、指令解析和三个绘制循环使用相同输入与 SDK 比较。条件返回的完整指令、文字、可见性和空间边优先级由无图回归覆盖。[逐类与逐行结果](rule-source-audit.md)
+
 ## 方位与空数值
 
 OpenCPN 的 RenderSY 会让源对象的 ORIENT 优先于 SY 的可选角度参数。原生后端已补上省略参数的矢量符号方位和显式角度的覆盖顺序。以 RDOCAL 默认矢量 RCLDEF01 检查旋转 90° 后的每个顶点，再用 NEWOBJ 的属性编码指令验证 ORIENT 覆盖字面角。TE 也按固定版跳过 GDAL 空数值标记 2147483641，避免在数字注记中显示这个值。[RenderSY 与 S52_PL_parseTE](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52plib.cpp) · [原生回归](../../tests/native_marks_test.cpp)

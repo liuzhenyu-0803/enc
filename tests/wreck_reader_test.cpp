@@ -448,20 +448,25 @@ private slots:
         line->SetField("ORNT", 4, orientations);
         reader.append(*line, enc::HazardKind::Obstruction);
         QCOMPARE(chart.obstructions.size(), std::size_t{4});
-        QVERIFY(reader.edgeRefs.count(12) == 0 && reader.edgeRefs.count(14) == 0);
+        QVERIFY(reader.edgeRefs.count(12) == 1 && reader.edgeRefs.count(14) == 1);
+        reader.appendEdge(14, {{-178, 6}, {-178, 7}}, 0, 104, 105);
+        reader.appendEdge(12, {{-179, 0}, {-179, 5}}, 0, 101, 103);
         reader.appendEdge(11, {{-179, 0}, {179, 0}}, 3, 101, 102);
         reader.appendEdge(13, {{-179, 5}, {-178, 6}}, 0, 103, 104);
+        reader.finishEdges();
         const auto& first = chart.obstructions[1];
         const auto& second = chart.obstructions[2];
         QCOMPARE(first.objectIndex, second.objectIndex);
-        QVERIFY(first.edges.size() == 1 && second.edges.size() == 1);
+        QVERIFY(first.edges.size() == 2 && second.edges.size() == 1);
+        QCOMPARE(first.edges[1].recordId,12);
+        QCOMPARE(chart.obstructions[3].edges.front().recordId,14);
         QCOMPARE(first.edges[0].points.front().lon, 179.0);
         QCOMPARE(first.edges[0].points.back().lon, -179.0);
         QCOMPARE(first.edges[0].positionQuality, 3);
         QCOMPARE(first.edges[0].startNode, 102);
         QCOMPARE(first.edges[0].endNode, 101);
-        QCOMPARE(std::abs(first.position.lon), 180.0);
-        QCOMPARE(first.position.lat, 0.0);
+        QCOMPARE(first.position.lon, -179.0);
+        QCOMPARE(first.position.lat, 1.5);
         QCOMPARE(second.edges[0].positionQuality, 0);
         QCOMPARE(second.edges[0].startNode, 103);
         QCOMPARE(second.edges[0].endNode, 104);
@@ -469,8 +474,7 @@ private slots:
         reader.associate(*makeFeature("DEPARE", 20, 3, "POLYGON((-179.8 -1,-179.2 -1,-179.2 1,-179.8 1,-179.8 -1))"));
         QVERIFY(first.waters.size() == 1 && first.waters[0].underlying);
         QVERIFY(second.waters.empty() && chart.obstructions[0].waters.empty() && chart.wrecks[0].waters.empty());
-        reader.discardMaskedLines();
-        QCOMPARE(chart.obstructions.size(), std::size_t{3});
+        QCOMPARE(chart.obstructions.size(), std::size_t{4});
     }
 };
 

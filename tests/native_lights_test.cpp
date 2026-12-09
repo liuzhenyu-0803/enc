@@ -65,7 +65,13 @@ private slots:
                     shape.chop(1);
                     const auto args=shape.mid(3).split(',');
                     QCOMPARE(QByteArray::fromStdString(g.name),args[0]);
-                    QCOMPARE(g.bearing,args.size()>1 ? args[1].toDouble() : 0.);
+                    double bearing=args.size()>1 ? args[1].toDouble() : 0.;
+                    const auto orient=source.objects[point.objectIndex].attribute("ORIENT");
+                    if (!orient.empty()) {
+                        bearing=std::stof(std::string(orient))+180.f;
+                        if (bearing>360) bearing-=360.;
+                    }
+                    QCOMPARE(g.bearing,bearing);
                 } else {
                     const auto args=shape.mid(3).split(',');
                     QCOMPARE(args.size(),8);
@@ -264,6 +270,39 @@ private slots:
         settings.showLightDescriptions=false;
         for(const auto& mark:marks.layout(view,settings,192.,symbols)) QVERIFY(mark.labels.empty());
         view.centerX=.6;QVERIFY(marks.layout(view,settings,192.,symbols).empty());
+    }
+    // UOC 12.8.6.6 允许无关联航线和扇界的莫尔灯使用不同 ORIENT；5.14.2 GL 以首次方位构建纹理。
+    void firstVectorBearingPerHost() {
+        const auto symbols=HazardSymbols::load(ENC_S52_TEST_DATA_DIR,ColorScheme::Day);
+        DayChart chart;
+        for (int i=0;i<2;++i) {
+            chart.objects.push_back({"LIGHTS","",i+1,{{"CATLIT","16"},{"COLOUR","3"},{"LITCHR","1"},
+                                    {"VALNMR","5"},{"ORIENT",i?"60":"20"}}});
+            chart.navPoints.push_back({{i*.002,i*.001},i,50000});
+        }
+        const ChartBaseView view{.5,.5,36000000.,1200.,800.,6500.};
+        DepthDisplaySettings settings;
+        settings.displayPixelsPerMm=8;
+        const auto compare=[&](LightMarks& layer,double angle) {
+            const auto marks=layer.layout(view,settings,192,symbols);
+            QCOMPARE(marks.size(),std::size_t(2));
+            const auto expected=lights::flare(symbols,"LIGHTS11",8,angle);
+            QVERIFY(expected);
+            for (const auto& m:marks) QVERIFY(m.graphicsAtlas==expected);
+        };
+        auto host=std::make_shared<LightSequence>();
+        LightMarks first(chart,std::make_shared<LightRulesCache>(host));
+        first.prepareVisible(0,1,-1,1,view.worldPixels,view.scaleDenominator,settings,symbols.rules(),
+                             [](const LightRule&,GeoPoint,int,int){return LightDrawnBounds{};});
+        QVERIFY(first.ruleForObject(1)); // 命中/度量已计算每个灯的规则。
+        QVERIFY(host->glLightBearings.empty()); // 未提交 GL，不能占用首次方向。
+        compare(first,200); // 第一个源要素的纬度更低，空间索引会先遇到第二个要素。
+        const auto* second=first.ruleForObject(1);
+        QVERIFY(second); QCOMPARE(second->graphic.bearing,240.); // 原始规则与软件绘制保留各自角度。
+        chart.objects[0].sourceOrder=2; chart.objects[1].sourceOrder=1;
+        LightMarks secondHost(chart);
+        compare(secondHost,240);
+        compare(first,200);
     }
     void flarePixels() {
 #ifdef Q_OS_WIN

@@ -138,11 +138,13 @@ struct ChartBase::Impl {
         DayObject object;
         DepthAreaRules depth{};
         DepthContourRules contour{};
+        FeaturePeriod period;
         int scaleMinimum = 0, coastCategory = 0, radar = 0, quality = 0;
     };
     Geometry coverage;
     OGRPreparedGeometryUniquePtr prepared;
     bool rectangular = false;
+    int compilationScale = 0;
     std::string cellId;
     std::map<int, FeatureInfo> features;
     OGREnvelope bounds;
@@ -184,6 +186,7 @@ ChartBase::ChartBase(const Cell& cell, const DayChart& chart) : impl_(std::make_
         }
     auto& target = *impl_;
     target.cellId = cell.id;
+    target.compilationScale = chart.compilationScale;
     target.coverage = coverageOf(cell, reference);
     if (target.coverage->IsEmpty())
         return;
@@ -197,10 +200,11 @@ ChartBase::ChartBase(const Cell& cell, const DayChart& chart) : impl_(std::make_
             return;
         Impl::Item item;
         item.objectIndex = feature.objectIndex;
-        if (item.objectIndex >= 0 && std::size_t(item.objectIndex) < chart.objects.size())
-            target.features.try_emplace(item.objectIndex,chart.objects[item.objectIndex]);
-        else
-            item.objectIndex = -1;
+        if (item.objectIndex >= 0 && std::size_t(item.objectIndex) < chart.objects.size()) {
+            const auto& info=chart.objects[item.objectIndex];
+            target.features.try_emplace(item.objectIndex,info);
+            item.period=FeaturePeriod::from(info);
+        } else item.objectIndex = -1;
         shape->getEnvelope(&item.bounds);
         if (!item.bounds.Intersects(target.bounds))
             return;
@@ -253,16 +257,12 @@ ChartBase::ChartBase(const Cell& cell, const DayChart& chart) : impl_(std::make_
         });
     };
     for (const auto& feature : chart.features) {
-        if (feature.object == DayObject::DepthContour && feature.contourDepth && std::isfinite(*feature.contourDepth) &&
-            std::any_of(feature.lines.begin(), feature.lines.end(), [](const Ring& r) { return r.size() >= 2; }))
-            target.levels.push_back(*feature.contourDepth);
         for (const auto& area : feature.areas)
             addCopies(feature, [&](double center) { return polygon(area, center); });
         for (const auto& line : feature.lines)
             addLine(feature, line);
     }
-    std::sort(target.levels.begin(), target.levels.end());
-    target.levels.erase(std::unique(target.levels.begin(), target.levels.end()), target.levels.end());
+    target.levels = chartContourLevels(chart);
     // 面填色同优先级时，陆面压住与海水几何重合的部分，读入要素顺序不影响岸边。
     std::stable_partition(target.items.begin(), target.items.end(),
                           [](const Impl::Item& item) { return item.object == DayObject::DepthArea; });
@@ -474,7 +474,7 @@ void ChartBase::Impl::appendView(const ChartBaseView& view, const DepthDisplaySe
         if (!mask) throw std::runtime_error("海图视口裁剪计算失败");
         if (mask->IsEmpty()) return;
     }
-    const auto selected = selectSafetyContour(levels, settings.safetyContour);
+    const auto selected = selectSafetyContour(levels, settings.safetyContour, settings.deepContour);
     struct Command {
         const Impl::Item* item;
         ChartColor color;
@@ -504,17 +504,20 @@ void ChartBase::Impl::appendView(const ChartBaseView& view, const DepthDisplaySe
     for (const auto* candidate : ordered) {
         const auto& item = *candidate;
         if (!includeLines && (!item.polygonInCoverage || item.object==DayObject::DepthContour || item.object==DayObject::Coastline)) continue;
-        const bool tooSmall = item.scaleMinimum > 0 && item.scaleMinimum < view.scaleDenominator;
+        if (!item.period.allows(settings.visibility)) continue;
         if (item.object == DayObject::DepthContour) {
             const auto line = depthContourStyle(item.contour, settings.safetyContour, selected);
             if (!line.visible) continue;
-            if (line.aboveScaleMinimum(view.scaleDenominator,item.scaleMinimum) ||
-                (!line.safety && settings.displayCategory<2))
+            if (!featureScale(settings,line.areaLine ? "DEPARE" : "DEPCNT",2,line.priority(),line.safety ? 0 : 2,
+                              line.safety ? 100000001 : item.scaleMinimum,view.scaleDenominator,compilationScale))
                 continue;
             queue(item, line.priority(), line.color(), line.width(), line.lowAccuracy);
-        } else if (!tooSmall) {
+        } else {
+            const bool coast=item.object==DayObject::Coastline, land=item.object==DayObject::LandArea;
+            if (!featureScale(settings,coast ? "COALNE" : land ? "LNDARE" : "DEPARE",0,coast ? 7 : 1,0,
+                              item.scaleMinimum,view.scaleDenominator,compilationScale,land)) continue;
             if (item.object == DayObject::DepthArea)
-                queue(item, 1, depthAreaStyle(item.depth.lower, item.depth.upper, settings.safetyContour).color);
+                queue(item, 1, depthAreaStyle(item.depth.lower, item.depth.upper, settings).color);
             else if (item.object == DayObject::LandArea)
                 queue(item, 1, ChartColor::LANDA);
             else if (item.object == DayObject::Coastline) {

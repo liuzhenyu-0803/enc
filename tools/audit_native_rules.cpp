@@ -110,6 +110,10 @@ QJsonObject run(const QJsonObject& probe,const Cell& cell,const HazardSymbols& s
     display.showMeta=true; display.showQuality=true;
     const auto* rule=symbols.rules().find(chart.objects.front(),table,false);
     QJsonObject result{{"rcid",rule?rule->rcid:-1}};
+    if (probe.contains("inspectLookup")) {
+        if (rule) result["lookup"]=QJsonArray{rule->rcid,rule->priority,rule->category,QString::fromStdString(rule->instruction)};
+        return result;
+    }
     if (rule && probe.contains("sourceCondition")) {
         const auto cs=rule->instruction.find("CS(");
         if (cs!=std::string::npos) {
@@ -132,10 +136,10 @@ QJsonObject run(const QJsonObject& probe,const Cell& cell,const HazardSymbols& s
     for (auto& rgb:palette) rgb={63,127,191};
     auto mesh=base.mesh(view,display,palette,false);
     const auto connectors=senc::connectorDirections(chart.sencEdgeUses,chart.objects,symbols.rules(),display.symbolizedBoundaries);
-    BaseStrokes(chart).append(mesh,base,view,display,96,palette,symbols.areas(),connectors,true);
-    HazardEdges(chart).append(mesh,base,view,display,96,palette,symbols);
-    const auto blockers=senc::coverageBlockers(chart.sencEdgeUses,chart.objects,symbols.rules(),display.symbolizedBoundaries);
-    GeometryMarks(chart).append(mesh,base,view,display,96,symbols,connectors,true,blockers);
+    const auto owners=senc::EdgePriorityIndex(chart).get(chart.objects,symbols.rules(),display);
+    BaseStrokes(chart).append(mesh,base,view,display,96,palette,symbols.areas(),connectors,true,*owners);
+    HazardEdges(chart).append(mesh,base,view,display,96,palette,symbols,*owners);
+    GeometryMarks(chart).append(mesh,base,view,display,96,symbols,connectors,true,*owners);
     int fills=0,patterns=0,edges=0,symbol=0;
     for (const auto& range:mesh.ranges) {
         if (range.objectIndex!=0) continue;
