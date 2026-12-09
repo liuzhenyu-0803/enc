@@ -245,6 +245,7 @@ private slots:
         foul.objectIndex = 0;
         foul.geometry = enc::HazardGeometry::Area;
         foul.category = 6;
+        foul.waterLevel = 3; // 固定版在常浸水的普通碍航区使用 FOULAR01。
         foul.areas = {{{{0,0},{64,0},{64,-80},{0,-80},{0,0}}, {}}};
         foul.position = {32,-55};
         const enc::qt::DayPortrayal portrayal(chart, 0);
@@ -260,9 +261,12 @@ private slots:
         painter.end();
         const auto hazard = target.toImage();
         QCOMPARE(hazard.pixelColor(4,4), QColor(102,102,102));
-        QCOMPARE(hazard.pixelColor(5,0), base);
+        // 透明纹理像素露出条件指令 AC(DEPVS) 的面色，实墨像素保持 FOULAR01 原色。
+        const QColor shallowWater(115,181,238);
+        QCOMPARE(hazard.pixelColor(5,0), shallowWater);
         QCOMPARE(hazard.pixelColor(20,36), QColor(102,102,102));
-        QVERIFY(hazard.pixelColor(1,1) != base && hazard.pixelColor(1,1) != QColor(102,102,102));
+        const auto sourceInstructions = frame("AC(DEPVS);AP(FOULAR01)", enc::ColorScheme::Day, {});
+        QCOMPARE(hazard.pixelColor(1,1), sourceInstructions.pixelColor(1,1));
     }
 
     // ORNT=2 的疏浚边首末连接段顺读，内部段逆读。裁剪、孔洞与高 DPI 均不重置虚线相位。

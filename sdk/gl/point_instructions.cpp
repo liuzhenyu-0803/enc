@@ -1,5 +1,6 @@
 // TX/TE 参数中的带引号字段可包含逗号。所有数值直接转换，格式模板不交给 printf。
 #include "point_instructions.h"
+#include <enc/area_procedure.h>
 #include "../src/portrayal_number.h"
 #include "../src/symins.h"
 #include <algorithm>
@@ -68,7 +69,8 @@ std::string formatted(const PointCommand& cmd,const FeatureInfo& obj)
         if (index>=keys.size()) return {};
         const auto& match=*it;
         auto val=attribute(obj,keys[index++]);
-        if (val.empty()) return {};
+        // S52_PL_parseTE 省略带 GDAL 空数值标记的整条注记，避免显示虚假的净空或水深。
+        if (val.empty() || val=="2147483641") return {};
         if (match[4]=="f") {
             const auto v=portrayalNumber(val);
             if (!v) return {};
@@ -150,7 +152,7 @@ std::optional<std::string> pointCondition(std::string_view procedure,const Featu
         if (quality==5) return "SY(QUAPOS02)";
         return quality==7 || quality==8?"SY(QUAPOS03)":"SY(LOWACC01)";
     }
-    if (procedure=="DATCVR01") return "";
+    if (procedure=="DATCVR01") return dataCoverageLine;
     if (procedure=="TOPMAR01") {
         constexpr std::array<int,34> floats{0,2,4,10,12,13,14,65,17,16,8,7,14,5,6,0,0,0,10,13,14,13,14,14,2,4,10,17,18,2,17,14,10,0};
         constexpr std::array<int,34> fixed{0,22,24,30,32,33,34,85,86,36,28,27,14,25,26,88,87,0,30,33,34,33,34,34,22,24,30,86,89,22,86,14,30,0};

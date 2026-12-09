@@ -30,11 +30,27 @@
 
 ## 查找条目与图形依据
 
+在固定提交 `bd6986a` 上独立编译并运行两次原始 `OBSTRN04`、`_DEPVAL01`、`_UDWHAZ03`、`CSQUAPNT01` 和 `SNDFRM02`。262 行输出覆盖 OBSTRN 点、线、面及 UWTROC 点，另有固定 XML 五张表的 34 条直接查找指令。两个独立生成的文件 SHA-256 均为 `0e5eb19c914e2d8d6f6f2c47a00a8c3aa22c3dfc768ec9bef69169cd5185559f`。测试逐行核对符号、线型、填色、图案、数字的顺序及 Display Base 提升状态。[固定原函数](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib/src/s52cnsy.cpp#L1654-L1967) · [296 行原始输出](../../tests/data/portrayal-reference/obstrn04-cases.tsv) · [采集器](../../tools/capture_opencpn_hazard_rules.py)
+
+| 输入 | 固定版原函数或查找行的结果 |
+| --- | --- |
+| 未编码 `VALSOU`，`EXPSOU=1` | 固定版的 `_DEPVAL01` 返回未知深度。岩礁和碍航物按各自的水面状态选择普通画法。原始水域上下限仍可查询。 |
+| 有实测水深的普通线、面 | 20 米和更浅用黑色点线，超过 20 米用黑色虚线。普通线仅在 20 米及以内显示数字，有标深的普通面在两侧都显示数字。 |
+| `CATOBS=6` 的面积障碍 | 普通面有实测水深时，条件过程绘制边线及数字。缺测的普通面仅 `WATLEV=3/5` 使用 `FOULAR01`。孤立危险面使用 `DEPVS`、`FOULAR01`、黑色点边和 `ISODGR51`。 |
+| 位置质量 | 普通点和面按 `CSQUAPNT01` 选择具体图标。固定 Windows 构建在线记录上把该过程的符号字符串传给 `ToLong`，本次实测低精度线返回空指令。 |
+| 显式查找行 | 同一组属性可能在五种几何显示表中产生不同线型或符号。矩阵记录每条直接行的表名及 RCID，涵盖浮动障碍、障碍地与系泊装置等。 |
+
 线 #96 的 `WATLEV=7` 和面 #74 的 `CATOBS=10` 匹配不同几何的明确条目。两条都属于基本显示，表列优先级均为 4。OpenCPN 5.14.2 的线表 `WATLEV7` 和符号化面表 `CATOBS10` 给出相应线型、中心符号和 `Point Symbol` 优先级，枚举的数值为 4。上表的 8 来自点状危险物的条件规则。[线条目](https://legacy.iho.int/mtg_docs/com_wg/DIPWG/DIPWG1/DIPWG1-06.1A_MD07_v1.pdf#page=30) · [面条目](https://legacy.iho.int/mtg_docs/com_wg/DIPWG/DIPWG_Misc/S-52_Maintenance_Documents/MD07_Oct2009.pdf#page=35) · [桌面查找表](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/data/s57data/chartsymbols.xml) · [桌面优先级枚举](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52s57.h)
 
 既有 S-52 4.0(.3) 符号附册资料提供轮廓和色名参考。OBSTRN11 的 2.00 × 2.00 毫米方框使用 CSTLN 和 LANDA，UWTROC04 的 4.00 × 3.25 毫米笔迹使用 CHBLK，FLTHAZ02 的 CHMGD 外圈直径为 6.48 毫米。S-64 的基准截图未给出屏幕像素密度，当前点符号与设置切换以固定版 OpenCPN 为验收基准。目标版显示库 4.0(.4) 的正式全量比对另见总体核查。[OBSTRN11](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20PresLib%20Ed%204.0.3%20Part%20I%20Addendum_Clean.pdf#page=190) · [UWTROC04](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20PresLib%20Ed%204.0.3%20Part%20I%20Addendum_Clean.pdf#page=468) · [FLTHAZ02](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20PresLib%20Ed%204.0.3%20Part%20I%20Addendum_Clean.pdf#page=135) · [总体核查](s52-review.md)
 
 ## Qt 实测与重放
+
+2026-12-08 用发布版 OpenCPN 5.14.2 两次独立启动，采集 S-64 `AA5OTHER.000` 第 1 版、更新 0 的碍航物局部。中心北纬 10.0895°、东经 10.26375°，实测比例尺约 1:11803，白昼、Other、符号化面界。图中 #203 是有 10 米标深的 `CATOBS=6` 面，#204 是 `CATOBS=7` 的障碍地，采用 `NAVARE51` 矢量面界。其东侧还有有标深的线 #211 和点 #194、#195。旧实现给 #203 多绘了整面图案，还把 #204 的一组矢量线绘到了边界外。修正后原生 GL、Qt GL 均与原版 **0 / 2,552,766 像素差异**。仅在诊断复放中剔除 OBSTRN 整类时，8,049 个像素发生改变。[原版整图](../../tests/data/portrayal-reference/aa5other-obstructions-opencpn-gl.png) · [相机、资源及取图环境](../../tests/data/portrayal-reference/aa5other-obstructions-opencpn-gl.json)
+
+固定环境为 Intel Arc OpenGL 4.6.0 驱动 32.0.101.8132，2122 × 1203 像素、192 DPI、RGB10_A2、无多重采样。两次原图和两条 SDK 路径的 RGB SHA-256 均为 `7e4fc7128453209edf4e679b55ab14703bf9f483e7511479aa43d0cf68725e17`。在配置了 S-64 及原图对照的构建内，可用 `ctest --test-dir build/task15 -C Release -R '^opencpn_s64_obstructions_native$' --output-on-failure` 重放整图。[采集工具](../../tools/capture_opencpn_reference.py) · [逐像素复放工具](../../tools/check_reference_frame.py)
+
+单独切换原生基础面的视口裁剪方式后，在同一条缓斜岸线上查出了 3 个像素的陆水归属差异。若 CPU 先把斜边截在视口框上，重建的端点会影响 GPU 的亚像素覆盖。保留原始邻近面顶点，由 GPU 裁剪后，这 3 个像素与原版一致。超出单精度亚像素范围的远端几何仍使用双精度裁剪。
 
 用 08.1 已发布的 SDK 和 Qt 库重放相同的定位用例，四个目标和 #114 在各自中心均未命中。08.2 的窗口测试在 800 × 600 逻辑像素视口核对五处中心、底下的 #111、边界外的水域和实际像素。点状对象采用 1:12 000，线面采用 1:18 000。线及面南边各有多个实段和间隙。把视口调到 1:60 000 后，可在同一帧区分浅水面 #117 和较深的 #111。合成叠画另在 #89 标位加一条优先级 7 的岸线，以同一像素和点击次序验证危险点优先级在 8 与 4 间切换。
 

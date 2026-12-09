@@ -170,6 +170,31 @@ private slots:
         QVERIFY(!inMesh(global, .05 / 360, 0));
     }
 
+    // 源岸线横跨 40 度经度，原生帧只剖分穿过 160 像素视口的边及其相邻端点。
+    void tessellateOnlyNearbyCoast()
+    {
+        enc::Cell cell;
+        cell.coverage={{{{-25,-3},{25,-3},{25,2},{-25,2}}, {}}};
+        enc::Polygon coast;
+        for (int i=0;i<=800;++i)
+            coast.outer.push_back({-20.+i*.05,i%2 ? .1 : .2});
+        coast.outer.push_back({20,-2});
+        coast.outer.push_back({-20,-2});
+        enc::DayChart chart;
+        enc::DayFeature water;
+        water.depthMin=1;
+        water.depthMax=2;
+        water.areas.push_back(std::move(coast));
+        chart.features.push_back(std::move(water));
+        enc::gl::ChartBase base(cell,chart);
+        const enc::gl::ChartBaseView view{.5,.5,36000,160,120,12000};
+        const auto mesh=base.mesh(view,{},enc::gl::ChartPalette{},false,enc::gl::AreaClip::Gpu);
+        QVERIFY(!mesh.vertices.empty());
+        for (const auto& vertex:mesh.vertices)
+            QVERIFY(std::abs(vertex.x)*view.worldPixels < 90.);
+        QVERIFY(mesh.vertices.size()<300);
+    }
+
     // 用完整 NOAA 单元和实际宿主 FBO 核对基础面、岸线及动态选中的第 583 号安全线。
     void chartBaseFramebuffer()
     {
@@ -481,6 +506,15 @@ private slots:
         soundings->setChecked(true);
         QTRY_VERIFY_WITH_TIMEOUT(gl->grabFramebuffer()!=initial,5000);
         soundings->setChecked(false);
+        QTRY_VERIFY_WITH_TIMEOUT(gl->grabFramebuffer()==initial,5000);
+        auto* palette=window.findChild<QComboBox*>("nativePalette");
+        QVERIFY(palette && window.findChild<QCheckBox*>("nativeShowMeta"));
+        palette->setCurrentIndex(1);
+        QTRY_VERIFY_WITH_TIMEOUT(palette->isEnabled() && gl->grabFramebuffer()!=initial,5000);
+        const auto dusk=gl->grabFramebuffer();
+        palette->setCurrentIndex(2);
+        QTRY_VERIFY_WITH_TIMEOUT(palette->isEnabled() && gl->grabFramebuffer()!=dusk,5000);
+        palette->setCurrentIndex(0);
         QTRY_VERIFY_WITH_TIMEOUT(gl->grabFramebuffer()==initial,5000);
     }
 

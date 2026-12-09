@@ -1,0 +1,1586 @@
+{
+  "upstream": "bd6986a0854d89c662a3d3cab011e629337fcb88",
+  "cell": {
+    "id": "US5BALBA",
+    "edition": 6,
+    "update": 0
+  },
+  "sha256Application": "1a0b1aa4e6381ea5830de30cd3eecaefbc9d99d7ef928f9725d8151a615e66dd",
+  "sourceFixture": "US5BALBA.zip",
+  "stageCropRows": 128,
+  "cases": {
+    "sharedMetaOff": {
+      "camera": {
+        "scaleDenominator": 2929.512451171875,
+        "viewScalePpm": 2.6005200453042985,
+        "centerLat": 39.2121,
+        "centerLon": -76.5806,
+        "quilt": 1,
+        "centerX": 1061,
+        "centerY": 601.5,
+        "projectionType": 1,
+        "rotation": 0,
+        "skew": 0,
+        "displayWidthMM": 312,
+        "monitorWidthPixels": 3072,
+        "windowDpi": 192,
+        "deviceCapsDpiX": 192,
+        "deviceCapsDpiY": 192,
+        "wxContentScaleFactor": 1,
+        "wxDpiScaleFactor": 0.5,
+        "colorBits": [
+          10,
+          10,
+          10,
+          2
+        ],
+        "width": 2122,
+        "height": 1203,
+        "toolbarRect": [
+          4,
+          4,
+          88,
+          732
+        ],
+        "style": "MUI_flat",
+        "dialogFont": "Microsoft YaHei UI",
+        "dialogPointSize": 9,
+        "dialogBasedEmbossPointSize": 28,
+        "dialogBasedExtent": [
+          401,
+          100
+        ],
+        "controlPoints": [
+          {
+            "x": 0,
+            "y": 0,
+            "lon": -76.58426655091061,
+            "lat": 39.21371052979142
+          },
+          {
+            "x": 2121,
+            "y": 0,
+            "lon": -76.57693690483954,
+            "lat": 39.21371052979142
+          },
+          {
+            "x": 0,
+            "y": 1202,
+            "lon": -76.58426655091061,
+            "lat": 39.21049211088471
+          },
+          {
+            "x": 2121,
+            "y": 1202,
+            "lon": -76.57693690483954,
+            "lat": 39.21049211088471
+          }
+        ]
+      },
+      "senc": {
+        "M_COVR": 1,
+        "M_CSCL": 1,
+        "coveragePolygons": 1,
+        "noCoveragePolygons": 0,
+        "nativeScale": 12000
+      },
+      "mariner": {
+        "OpenCPN S52PLIB Shallow Contour": 2,
+        "OpenCPN S52PLIB ShowImportantTextOnly": false,
+        "OpenCPN Version Minor": 14,
+        "OpenCPN Version Patch": 2,
+        "OpenCPN S52PLIB ShowAnchorConditions": false,
+        "OpenCPN S52PLIB Deep Contour": 30,
+        "OpenCPN S52PLIB ColorShades": 0,
+        "OpenCPN S52PLIB MetaDisplay": false,
+        "OpenCPN Version Full": true,
+        "OpenCPN S52PLIB BoundaryStyle": 78,
+        "OpenCPN S52PLIB DeclutterText": true,
+        "OpenCPN S52PLIB ShowNationalText": false,
+        "OpenCPN Version Date": true,
+        "OpenCPN S52PLIB ShowQualityOfData": false,
+        "OpenCPN S52PLIB UseSUPER_SCAMIN": false,
+        "OpenCPN S52PLIB SymbolStyle": 76,
+        "OpenCPN Version Major": 5,
+        "OpenCPN S52PLIB Safety Depth": 10,
+        "OpenCPN S52PLIB UseSCAMIN": true,
+        "OpenCPN S52PLIB GlobalReconfig": true
+      },
+      "meta": false,
+      "configuredCategory": 79,
+      "captureConfig": "[Settings]\nConfigVersionString=Version 5.14.2-0+37fcbab Build 2026-09-28\nNavMessageShown=1\nLocale=en_US\nShowMenuBar=0\nShowStatusBar=0\nOpenGL=1\nGUIScaleFactor=0\nChartObjectScaleFactor=0\nENCSoundingScaleFactor=0\nENCTextScaleFactor=0\nShowCompassWindow=0\nShowChartBar=0\n[Settings/GlobalState]\nFrameMax=0\nFrameWinX=2150\nFrameWinY=1276\nFrameWinPosX=0\nFrameWinPosY=0\nbShowS57Text=1\nbShowS57ImportantTextOnly=0\nnDisplayCategory=79\nnSymbolStyle=76\nnBoundaryStyle=78\nbShowSoundg=0\nbShowMeta=0\nbUseSCAMIN=1\nbShowAtonText=0\nbShowLightDescription=1\nbExtendLightSectors=1\nbDeClutterText=1\nbShowNationalText=0\nS52_MAR_SAFETY_CONTOUR=10\nS52_MAR_SHALLOW_CONTOUR=2\nS52_MAR_DEEP_CONTOUR=30\nS52_MAR_TWO_SHADES=0\nS52_DEPTH_UNIT_SHOW=1\nZoomDetailFactorVector=0\nnColorScheme=1\n[Settings/MSWFonts]\nen_US-cdd49e1d=ChartTexts:1;9;-24;0;0;0;400;0;0;0;1;0;0;2;32;Microsoft YaHei UI:rgb(0, 0, 0)\n[Canvas]\nCanvasConfig=0\n[Canvas/CanvasConfig1]\ncanvasVPLatLon=39.2121000000,-76.5806000000\ncanvasVPScale=2.6\ncanvasVPRotation=0\ncanvasInitialdBIndex=0\ncanvasbFollow=0\ncanvasQuilt=1\ncanvasShowENCText=1\ncanvasENCDisplayCategory=79\ncanvasENCShowDepths=0\ncanvasENCShowBuoyLabels=0\ncanvasENCShowLightDescriptions=1\ncanvasENCShowLights=1\ncanvasENCShowAnchorInfo=0\ncanvasENCShowDataQuality=0\ncanvasShowDepthUnits=0\ncanvasShowOutlines=0\ncanvasEnableBasemapTile=0\n",
+      "sha256Pixels": {
+        "chart": "cb35443e04162c2cb86bb002cc1d740a1c453cfc13539a5f3e97282444f51567",
+        "before": "c35634ae3f5c90b2e1d6ca39c5fd77b83baec3dc94578114cad26979ee52888d",
+        "after": "d3ca64deaa40831dc06d41bed54ef50ca9043fb3e8c2cecfb37d974b4abd8558"
+      },
+      "classFilter": null,
+      "chartFixture": "sharedEdge",
+      "sha256Cell": "4216ccc9107c0cadbf839b849c4072fa4272a4a9b03d031ad61ef0b5bb8289f1",
+      "nativeToDisplay": 4.09624475062385,
+      "emboss": {
+        "differentPixels": 2268,
+        "bounds": [
+          93,
+          11,
+          290,
+          43
+        ]
+      },
+      "referencePng": "privateMetaOff.png"
+    },
+    "sharedMetaOn": {
+      "camera": {
+        "scaleDenominator": 2929.512451171875,
+        "viewScalePpm": 2.6005200453042985,
+        "centerLat": 39.2121,
+        "centerLon": -76.5806,
+        "quilt": 1,
+        "centerX": 1061,
+        "centerY": 601.5,
+        "projectionType": 1,
+        "rotation": 0,
+        "skew": 0,
+        "displayWidthMM": 312,
+        "monitorWidthPixels": 3072,
+        "windowDpi": 192,
+        "deviceCapsDpiX": 192,
+        "deviceCapsDpiY": 192,
+        "wxContentScaleFactor": 1,
+        "wxDpiScaleFactor": 0.5,
+        "colorBits": [
+          10,
+          10,
+          10,
+          2
+        ],
+        "width": 2122,
+        "height": 1203,
+        "toolbarRect": [
+          4,
+          4,
+          88,
+          732
+        ],
+        "style": "MUI_flat",
+        "dialogFont": "Microsoft YaHei UI",
+        "dialogPointSize": 9,
+        "dialogBasedEmbossPointSize": 28,
+        "dialogBasedExtent": [
+          401,
+          100
+        ],
+        "controlPoints": [
+          {
+            "x": 0,
+            "y": 0,
+            "lon": -76.58426655091061,
+            "lat": 39.21371052979142
+          },
+          {
+            "x": 2121,
+            "y": 0,
+            "lon": -76.57693690483954,
+            "lat": 39.21371052979142
+          },
+          {
+            "x": 0,
+            "y": 1202,
+            "lon": -76.58426655091061,
+            "lat": 39.21049211088471
+          },
+          {
+            "x": 2121,
+            "y": 1202,
+            "lon": -76.57693690483954,
+            "lat": 39.21049211088471
+          }
+        ]
+      },
+      "senc": {
+        "M_COVR": 1,
+        "M_CSCL": 1,
+        "coveragePolygons": 1,
+        "noCoveragePolygons": 0,
+        "nativeScale": 12000
+      },
+      "mariner": {
+        "OpenCPN S52PLIB Shallow Contour": 2,
+        "OpenCPN S52PLIB ShowImportantTextOnly": false,
+        "OpenCPN Version Minor": 14,
+        "OpenCPN Version Patch": 2,
+        "OpenCPN S52PLIB ShowAnchorConditions": true,
+        "OpenCPN S52PLIB Deep Contour": 30,
+        "OpenCPN S52PLIB ColorShades": 0,
+        "OpenCPN S52PLIB MetaDisplay": true,
+        "OpenCPN Version Full": true,
+        "OpenCPN S52PLIB BoundaryStyle": 78,
+        "OpenCPN S52PLIB DeclutterText": true,
+        "OpenCPN S52PLIB ShowNationalText": false,
+        "OpenCPN Version Date": true,
+        "OpenCPN S52PLIB ShowQualityOfData": false,
+        "OpenCPN S52PLIB UseSUPER_SCAMIN": false,
+        "OpenCPN S52PLIB SymbolStyle": 76,
+        "OpenCPN Version Major": 5,
+        "OpenCPN S52PLIB Safety Depth": 10,
+        "OpenCPN S52PLIB UseSCAMIN": true,
+        "OpenCPN S52PLIB GlobalReconfig": true
+      },
+      "meta": true,
+      "configuredCategory": 79,
+      "captureConfig": "[Settings]\nConfigVersionString=Version 5.14.2-0+37fcbab Build 2026-09-28\nNavMessageShown=1\nLocale=en_US\nShowMenuBar=0\nShowStatusBar=0\nOpenGL=1\nGUIScaleFactor=0\nChartObjectScaleFactor=0\nENCSoundingScaleFactor=0\nENCTextScaleFactor=0\nShowCompassWindow=0\nShowChartBar=0\n[Settings/GlobalState]\nFrameMax=0\nFrameWinX=2150\nFrameWinY=1276\nFrameWinPosX=0\nFrameWinPosY=0\nbShowS57Text=1\nbShowS57ImportantTextOnly=0\nnDisplayCategory=79\nnSymbolStyle=76\nnBoundaryStyle=78\nbShowSoundg=0\nbShowMeta=1\nbUseSCAMIN=1\nbShowAtonText=0\nbShowLightDescription=1\nbExtendLightSectors=1\nbDeClutterText=1\nbShowNationalText=0\nS52_MAR_SAFETY_CONTOUR=10\nS52_MAR_SHALLOW_CONTOUR=2\nS52_MAR_DEEP_CONTOUR=30\nS52_MAR_TWO_SHADES=0\nS52_DEPTH_UNIT_SHOW=1\nZoomDetailFactorVector=0\nnColorScheme=1\n[Settings/MSWFonts]\nen_US-cdd49e1d=ChartTexts:1;9;-24;0;0;0;400;0;0;0;1;0;0;2;32;Microsoft YaHei UI:rgb(0, 0, 0)\n[Canvas]\nCanvasConfig=0\n[Canvas/CanvasConfig1]\ncanvasVPLatLon=39.2121000000,-76.5806000000\ncanvasVPScale=2.6\ncanvasVPRotation=0\ncanvasInitialdBIndex=0\ncanvasbFollow=0\ncanvasQuilt=1\ncanvasShowENCText=1\ncanvasENCDisplayCategory=79\ncanvasENCShowDepths=0\ncanvasENCShowBuoyLabels=0\ncanvasENCShowLightDescriptions=1\ncanvasENCShowLights=1\ncanvasENCShowAnchorInfo=0\ncanvasENCShowDataQuality=0\ncanvasShowDepthUnits=0\ncanvasShowOutlines=0\ncanvasEnableBasemapTile=0\n",
+      "sha256Pixels": {
+        "chart": "cb35443e04162c2cb86bb002cc1d740a1c453cfc13539a5f3e97282444f51567",
+        "before": "c35634ae3f5c90b2e1d6ca39c5fd77b83baec3dc94578114cad26979ee52888d",
+        "after": "d3ca64deaa40831dc06d41bed54ef50ca9043fb3e8c2cecfb37d974b4abd8558"
+      },
+      "classFilter": null,
+      "chartFixture": "sharedEdge",
+      "sha256Cell": "4216ccc9107c0cadbf839b849c4072fa4272a4a9b03d031ad61ef0b5bb8289f1",
+      "nativeToDisplay": 4.09624475062385,
+      "emboss": {
+        "differentPixels": 2268,
+        "bounds": [
+          93,
+          11,
+          290,
+          43
+        ]
+      },
+      "referencePng": "privateMetaOff.png"
+    },
+    "privateMetaOff": {
+      "camera": {
+        "scaleDenominator": 2929.512451171875,
+        "viewScalePpm": 2.6005200453042985,
+        "centerLat": 39.2121,
+        "centerLon": -76.5806,
+        "quilt": 1,
+        "centerX": 1061,
+        "centerY": 601.5,
+        "projectionType": 1,
+        "rotation": 0,
+        "skew": 0,
+        "displayWidthMM": 312,
+        "monitorWidthPixels": 3072,
+        "windowDpi": 192,
+        "deviceCapsDpiX": 192,
+        "deviceCapsDpiY": 192,
+        "wxContentScaleFactor": 1,
+        "wxDpiScaleFactor": 0.5,
+        "colorBits": [
+          10,
+          10,
+          10,
+          2
+        ],
+        "width": 2122,
+        "height": 1203,
+        "toolbarRect": [
+          4,
+          4,
+          88,
+          732
+        ],
+        "style": "MUI_flat",
+        "dialogFont": "Microsoft YaHei UI",
+        "dialogPointSize": 9,
+        "dialogBasedEmbossPointSize": 28,
+        "dialogBasedExtent": [
+          401,
+          100
+        ],
+        "controlPoints": [
+          {
+            "x": 0,
+            "y": 0,
+            "lon": -76.58426655091061,
+            "lat": 39.21371052979142
+          },
+          {
+            "x": 2121,
+            "y": 0,
+            "lon": -76.57693690483954,
+            "lat": 39.21371052979142
+          },
+          {
+            "x": 0,
+            "y": 1202,
+            "lon": -76.58426655091061,
+            "lat": 39.21049211088471
+          },
+          {
+            "x": 2121,
+            "y": 1202,
+            "lon": -76.57693690483954,
+            "lat": 39.21049211088471
+          }
+        ]
+      },
+      "senc": {
+        "M_COVR": 1,
+        "M_CSCL": 1,
+        "coveragePolygons": 1,
+        "noCoveragePolygons": 0,
+        "nativeScale": 12000
+      },
+      "mariner": {
+        "OpenCPN S52PLIB Shallow Contour": 2,
+        "OpenCPN S52PLIB ShowImportantTextOnly": false,
+        "OpenCPN Version Minor": 14,
+        "OpenCPN Version Patch": 2,
+        "OpenCPN S52PLIB ShowAnchorConditions": false,
+        "OpenCPN S52PLIB Deep Contour": 30,
+        "OpenCPN S52PLIB ColorShades": 0,
+        "OpenCPN S52PLIB MetaDisplay": false,
+        "OpenCPN Version Full": true,
+        "OpenCPN S52PLIB BoundaryStyle": 78,
+        "OpenCPN S52PLIB DeclutterText": true,
+        "OpenCPN S52PLIB ShowNationalText": false,
+        "OpenCPN Version Date": true,
+        "OpenCPN S52PLIB ShowQualityOfData": false,
+        "OpenCPN S52PLIB UseSUPER_SCAMIN": false,
+        "OpenCPN S52PLIB SymbolStyle": 76,
+        "OpenCPN Version Major": 5,
+        "OpenCPN S52PLIB Safety Depth": 10,
+        "OpenCPN S52PLIB UseSCAMIN": true,
+        "OpenCPN S52PLIB GlobalReconfig": true
+      },
+      "meta": false,
+      "configuredCategory": 79,
+      "captureConfig": "[Settings]\nConfigVersionString=Version 5.14.2-0+37fcbab Build 2026-09-28\nNavMessageShown=1\nLocale=en_US\nShowMenuBar=0\nShowStatusBar=0\nOpenGL=1\nGUIScaleFactor=0\nChartObjectScaleFactor=0\nENCSoundingScaleFactor=0\nENCTextScaleFactor=0\nShowCompassWindow=0\nShowChartBar=0\n[Settings/GlobalState]\nFrameMax=0\nFrameWinX=2150\nFrameWinY=1276\nFrameWinPosX=0\nFrameWinPosY=0\nbShowS57Text=1\nbShowS57ImportantTextOnly=0\nnDisplayCategory=79\nnSymbolStyle=76\nnBoundaryStyle=78\nbShowSoundg=0\nbShowMeta=0\nbUseSCAMIN=1\nbShowAtonText=0\nbShowLightDescription=1\nbExtendLightSectors=1\nbDeClutterText=1\nbShowNationalText=0\nS52_MAR_SAFETY_CONTOUR=10\nS52_MAR_SHALLOW_CONTOUR=2\nS52_MAR_DEEP_CONTOUR=30\nS52_MAR_TWO_SHADES=0\nS52_DEPTH_UNIT_SHOW=1\nZoomDetailFactorVector=0\nnColorScheme=1\n[Settings/MSWFonts]\nen_US-cdd49e1d=ChartTexts:1;9;-24;0;0;0;400;0;0;0;1;0;0;2;32;Microsoft YaHei UI:rgb(0, 0, 0)\n[Canvas]\nCanvasConfig=0\n[Canvas/CanvasConfig1]\ncanvasVPLatLon=39.2121000000,-76.5806000000\ncanvasVPScale=2.6\ncanvasVPRotation=0\ncanvasInitialdBIndex=0\ncanvasbFollow=0\ncanvasQuilt=1\ncanvasShowENCText=1\ncanvasENCDisplayCategory=79\ncanvasENCShowDepths=0\ncanvasENCShowBuoyLabels=0\ncanvasENCShowLightDescriptions=1\ncanvasENCShowLights=1\ncanvasENCShowAnchorInfo=0\ncanvasENCShowDataQuality=0\ncanvasShowDepthUnits=0\ncanvasShowOutlines=0\ncanvasEnableBasemapTile=0\n",
+      "sha256Pixels": {
+        "chart": "cb35443e04162c2cb86bb002cc1d740a1c453cfc13539a5f3e97282444f51567",
+        "before": "c35634ae3f5c90b2e1d6ca39c5fd77b83baec3dc94578114cad26979ee52888d",
+        "after": "d3ca64deaa40831dc06d41bed54ef50ca9043fb3e8c2cecfb37d974b4abd8558"
+      },
+      "classFilter": null,
+      "chartFixture": "privateEdge",
+      "sha256Cell": "6322b1294c376218e4034b3ff3f756e93594096d702cebd323cf8c6ed7c21e7c",
+      "nativeToDisplay": 4.09624475062385,
+      "emboss": {
+        "differentPixels": 2268,
+        "bounds": [
+          93,
+          11,
+          290,
+          43
+        ]
+      },
+      "referencePng": "privateMetaOff.png"
+    },
+    "privateMetaOn": {
+      "camera": {
+        "scaleDenominator": 2929.512451171875,
+        "viewScalePpm": 2.6005200453042985,
+        "centerLat": 39.2121,
+        "centerLon": -76.5806,
+        "quilt": 1,
+        "centerX": 1061,
+        "centerY": 601.5,
+        "projectionType": 1,
+        "rotation": 0,
+        "skew": 0,
+        "displayWidthMM": 312,
+        "monitorWidthPixels": 3072,
+        "windowDpi": 192,
+        "deviceCapsDpiX": 192,
+        "deviceCapsDpiY": 192,
+        "wxContentScaleFactor": 1,
+        "wxDpiScaleFactor": 0.5,
+        "colorBits": [
+          10,
+          10,
+          10,
+          2
+        ],
+        "width": 2122,
+        "height": 1203,
+        "toolbarRect": [
+          4,
+          4,
+          88,
+          732
+        ],
+        "style": "MUI_flat",
+        "dialogFont": "Microsoft YaHei UI",
+        "dialogPointSize": 9,
+        "dialogBasedEmbossPointSize": 28,
+        "dialogBasedExtent": [
+          401,
+          100
+        ],
+        "controlPoints": [
+          {
+            "x": 0,
+            "y": 0,
+            "lon": -76.58426655091061,
+            "lat": 39.21371052979142
+          },
+          {
+            "x": 2121,
+            "y": 0,
+            "lon": -76.57693690483954,
+            "lat": 39.21371052979142
+          },
+          {
+            "x": 0,
+            "y": 1202,
+            "lon": -76.58426655091061,
+            "lat": 39.21049211088471
+          },
+          {
+            "x": 2121,
+            "y": 1202,
+            "lon": -76.57693690483954,
+            "lat": 39.21049211088471
+          }
+        ]
+      },
+      "senc": {
+        "M_COVR": 1,
+        "M_CSCL": 1,
+        "coveragePolygons": 1,
+        "noCoveragePolygons": 0,
+        "nativeScale": 12000
+      },
+      "mariner": {
+        "OpenCPN S52PLIB Shallow Contour": 2,
+        "OpenCPN S52PLIB ShowImportantTextOnly": false,
+        "OpenCPN Version Minor": 14,
+        "OpenCPN Version Patch": 2,
+        "OpenCPN S52PLIB ShowAnchorConditions": false,
+        "OpenCPN S52PLIB Deep Contour": 30,
+        "OpenCPN S52PLIB ColorShades": 0,
+        "OpenCPN S52PLIB MetaDisplay": true,
+        "OpenCPN Version Full": true,
+        "OpenCPN S52PLIB BoundaryStyle": 78,
+        "OpenCPN S52PLIB DeclutterText": true,
+        "OpenCPN S52PLIB ShowNationalText": false,
+        "OpenCPN Version Date": true,
+        "OpenCPN S52PLIB ShowQualityOfData": false,
+        "OpenCPN S52PLIB UseSUPER_SCAMIN": false,
+        "OpenCPN S52PLIB SymbolStyle": 76,
+        "OpenCPN Version Major": 5,
+        "OpenCPN S52PLIB Safety Depth": 10,
+        "OpenCPN S52PLIB UseSCAMIN": true,
+        "OpenCPN S52PLIB GlobalReconfig": true
+      },
+      "meta": true,
+      "configuredCategory": 79,
+      "captureConfig": "[Settings]\nConfigVersionString=Version 5.14.2-0+37fcbab Build 2026-09-28\nNavMessageShown=1\nLocale=en_US\nShowMenuBar=0\nShowStatusBar=0\nOpenGL=1\nGUIScaleFactor=0\nChartObjectScaleFactor=0\nENCSoundingScaleFactor=0\nENCTextScaleFactor=0\nShowCompassWindow=0\nShowChartBar=0\n[Settings/GlobalState]\nFrameMax=0\nFrameWinX=2150\nFrameWinY=1276\nFrameWinPosX=0\nFrameWinPosY=0\nbShowS57Text=1\nbShowS57ImportantTextOnly=0\nnDisplayCategory=79\nnSymbolStyle=76\nnBoundaryStyle=78\nbShowSoundg=0\nbShowMeta=1\nbUseSCAMIN=1\nbShowAtonText=0\nbShowLightDescription=1\nbExtendLightSectors=1\nbDeClutterText=1\nbShowNationalText=0\nS52_MAR_SAFETY_CONTOUR=10\nS52_MAR_SHALLOW_CONTOUR=2\nS52_MAR_DEEP_CONTOUR=30\nS52_MAR_TWO_SHADES=0\nS52_DEPTH_UNIT_SHOW=1\nZoomDetailFactorVector=0\nnColorScheme=1\n[Settings/MSWFonts]\nen_US-cdd49e1d=ChartTexts:1;9;-24;0;0;0;400;0;0;0;1;0;0;2;32;Microsoft YaHei UI:rgb(0, 0, 0)\n[Canvas]\nCanvasConfig=0\n[Canvas/CanvasConfig1]\ncanvasVPLatLon=39.2121000000,-76.5806000000\ncanvasVPScale=2.6\ncanvasVPRotation=0\ncanvasInitialdBIndex=0\ncanvasbFollow=0\ncanvasQuilt=1\ncanvasShowENCText=1\ncanvasENCDisplayCategory=79\ncanvasENCShowDepths=0\ncanvasENCShowBuoyLabels=0\ncanvasENCShowLightDescriptions=1\ncanvasENCShowLights=1\ncanvasENCShowAnchorInfo=0\ncanvasENCShowDataQuality=0\ncanvasShowDepthUnits=0\ncanvasShowOutlines=0\ncanvasEnableBasemapTile=0\n",
+      "sha256Pixels": {
+        "chart": "fc65a63abf61c2a2e9ed7550d368278c8a7ff8a246fd5a2eb029b45596c81d84",
+        "before": "c35634ae3f5c90b2e1d6ca39c5fd77b83baec3dc94578114cad26979ee52888d",
+        "after": "d3ca64deaa40831dc06d41bed54ef50ca9043fb3e8c2cecfb37d974b4abd8558"
+      },
+      "classFilter": null,
+      "chartFixture": "privateEdge",
+      "sha256Cell": "6322b1294c376218e4034b3ff3f756e93594096d702cebd323cf8c6ed7c21e7c",
+      "nativeToDisplay": 4.09624475062385,
+      "emboss": {
+        "differentPixels": 2268,
+        "bounds": [
+          93,
+          11,
+          290,
+          43
+        ]
+      },
+      "referencePng": "privateMetaOn.png"
+    },
+    "privateClassOff": {
+      "camera": {
+        "scaleDenominator": 2929.512451171875,
+        "viewScalePpm": 2.6005200453042985,
+        "centerLat": 39.2121,
+        "centerLon": -76.5806,
+        "quilt": 1,
+        "centerX": 1061,
+        "centerY": 601.5,
+        "projectionType": 1,
+        "rotation": 0,
+        "skew": 0,
+        "displayWidthMM": 312,
+        "monitorWidthPixels": 3072,
+        "windowDpi": 192,
+        "deviceCapsDpiX": 192,
+        "deviceCapsDpiY": 192,
+        "wxContentScaleFactor": 1,
+        "wxDpiScaleFactor": 0.5,
+        "colorBits": [
+          10,
+          10,
+          10,
+          2
+        ],
+        "width": 2122,
+        "height": 1203,
+        "toolbarRect": [
+          4,
+          4,
+          88,
+          732
+        ],
+        "style": "MUI_flat",
+        "dialogFont": "Microsoft YaHei UI",
+        "dialogPointSize": 9,
+        "dialogBasedEmbossPointSize": 28,
+        "dialogBasedExtent": [
+          401,
+          100
+        ],
+        "controlPoints": [
+          {
+            "x": 0,
+            "y": 0,
+            "lon": -76.58426655091061,
+            "lat": 39.21371052979142
+          },
+          {
+            "x": 2121,
+            "y": 0,
+            "lon": -76.57693690483954,
+            "lat": 39.21371052979142
+          },
+          {
+            "x": 0,
+            "y": 1202,
+            "lon": -76.58426655091061,
+            "lat": 39.21049211088471
+          },
+          {
+            "x": 2121,
+            "y": 1202,
+            "lon": -76.57693690483954,
+            "lat": 39.21049211088471
+          }
+        ]
+      },
+      "senc": {
+        "M_COVR": 1,
+        "M_CSCL": 1,
+        "coveragePolygons": 1,
+        "noCoveragePolygons": 0,
+        "nativeScale": 12000
+      },
+      "mariner": {
+        "OpenCPN S52PLIB Shallow Contour": 2,
+        "OpenCPN S52PLIB ShowImportantTextOnly": false,
+        "OpenCPN Version Minor": 14,
+        "OpenCPN Version Patch": 2,
+        "OpenCPN S52PLIB ShowAnchorConditions": false,
+        "OpenCPN S52PLIB Deep Contour": 30,
+        "OpenCPN S52PLIB ColorShades": 0,
+        "OpenCPN S52PLIB MetaDisplay": true,
+        "OpenCPN Version Full": true,
+        "OpenCPN S52PLIB BoundaryStyle": 78,
+        "OpenCPN S52PLIB DeclutterText": true,
+        "OpenCPN S52PLIB ShowNationalText": false,
+        "OpenCPN Version Date": true,
+        "OpenCPN S52PLIB ShowQualityOfData": false,
+        "OpenCPN S52PLIB UseSUPER_SCAMIN": false,
+        "OpenCPN S52PLIB SymbolStyle": 76,
+        "OpenCPN Version Major": 5,
+        "OpenCPN S52PLIB Safety Depth": 10,
+        "OpenCPN S52PLIB UseSCAMIN": true,
+        "OpenCPN S52PLIB GlobalReconfig": true
+      },
+      "meta": true,
+      "configuredCategory": 77,
+      "captureConfig": "[Settings]\nConfigVersionString=Version 5.14.2-0+37fcbab Build 2026-09-28\nNavMessageShown=1\nLocale=en_US\nShowMenuBar=0\nShowStatusBar=0\nOpenGL=1\nGUIScaleFactor=0\nChartObjectScaleFactor=0\nENCSoundingScaleFactor=0\nENCTextScaleFactor=0\nShowCompassWindow=0\nShowChartBar=0\n[Settings/GlobalState]\nFrameMax=0\nFrameWinX=2150\nFrameWinY=1276\nFrameWinPosX=0\nFrameWinPosY=0\nbShowS57Text=1\nbShowS57ImportantTextOnly=0\nnDisplayCategory=77\nnSymbolStyle=76\nnBoundaryStyle=78\nbShowSoundg=0\nbShowMeta=1\nbUseSCAMIN=1\nbShowAtonText=0\nbShowLightDescription=1\nbExtendLightSectors=1\nbDeClutterText=1\nbShowNationalText=0\nS52_MAR_SAFETY_CONTOUR=10\nS52_MAR_SHALLOW_CONTOUR=2\nS52_MAR_DEEP_CONTOUR=30\nS52_MAR_TWO_SHADES=0\nS52_DEPTH_UNIT_SHOW=1\nZoomDetailFactorVector=0\nnColorScheme=1\n[Settings/MSWFonts]\nen_US-cdd49e1d=ChartTexts:1;9;-24;0;0;0;400;0;0;0;1;0;0;2;32;Microsoft YaHei UI:rgb(0, 0, 0)\n[Canvas]\nCanvasConfig=0\n[Canvas/CanvasConfig1]\ncanvasVPLatLon=39.2121000000,-76.5806000000\ncanvasVPScale=2.6\ncanvasVPRotation=0\ncanvasInitialdBIndex=0\ncanvasbFollow=0\ncanvasQuilt=1\ncanvasShowENCText=1\ncanvasENCDisplayCategory=77\ncanvasENCShowDepths=0\ncanvasENCShowBuoyLabels=0\ncanvasENCShowLightDescriptions=1\ncanvasENCShowLights=1\ncanvasENCShowAnchorInfo=0\ncanvasENCShowDataQuality=0\ncanvasShowDepthUnits=0\ncanvasShowOutlines=0\ncanvasEnableBasemapTile=0\n",
+      "sha256Pixels": {
+        "chart": "a8466ec6c037c486dd77758779a623e269acc5328827e17afe8e6800a5619b5a",
+        "before": "bda4ad352ae104ea19f483cdf01b8e2800a2226daa8e7e8c8273a19784f0302a",
+        "after": "892a16031a5970755c11843f78d49a9cc877af4fbc527329b20ac2ebe6db2ed9"
+      },
+      "classFilter": "",
+      "chartFixture": "privateEdge",
+      "sha256Cell": "6322b1294c376218e4034b3ff3f756e93594096d702cebd323cf8c6ed7c21e7c",
+      "nativeToDisplay": 4.09624475062385,
+      "emboss": {
+        "differentPixels": 2268,
+        "bounds": [
+          93,
+          11,
+          290,
+          43
+        ]
+      }
+    },
+    "privateClassOn": {
+      "camera": {
+        "scaleDenominator": 2929.512451171875,
+        "viewScalePpm": 2.6005200453042985,
+        "centerLat": 39.2121,
+        "centerLon": -76.5806,
+        "quilt": 1,
+        "centerX": 1061,
+        "centerY": 601.5,
+        "projectionType": 1,
+        "rotation": 0,
+        "skew": 0,
+        "displayWidthMM": 312,
+        "monitorWidthPixels": 3072,
+        "windowDpi": 192,
+        "deviceCapsDpiX": 192,
+        "deviceCapsDpiY": 192,
+        "wxContentScaleFactor": 1,
+        "wxDpiScaleFactor": 0.5,
+        "colorBits": [
+          10,
+          10,
+          10,
+          2
+        ],
+        "width": 2122,
+        "height": 1203,
+        "toolbarRect": [
+          4,
+          4,
+          88,
+          732
+        ],
+        "style": "MUI_flat",
+        "dialogFont": "Microsoft YaHei UI",
+        "dialogPointSize": 9,
+        "dialogBasedEmbossPointSize": 28,
+        "dialogBasedExtent": [
+          401,
+          100
+        ],
+        "controlPoints": [
+          {
+            "x": 0,
+            "y": 0,
+            "lon": -76.58426655091061,
+            "lat": 39.21371052979142
+          },
+          {
+            "x": 2121,
+            "y": 0,
+            "lon": -76.57693690483954,
+            "lat": 39.21371052979142
+          },
+          {
+            "x": 0,
+            "y": 1202,
+            "lon": -76.58426655091061,
+            "lat": 39.21049211088471
+          },
+          {
+            "x": 2121,
+            "y": 1202,
+            "lon": -76.57693690483954,
+            "lat": 39.21049211088471
+          }
+        ]
+      },
+      "senc": {
+        "M_COVR": 1,
+        "M_CSCL": 1,
+        "coveragePolygons": 1,
+        "noCoveragePolygons": 0,
+        "nativeScale": 12000
+      },
+      "mariner": {
+        "OpenCPN S52PLIB Shallow Contour": 2,
+        "OpenCPN S52PLIB ShowImportantTextOnly": false,
+        "OpenCPN Version Minor": 14,
+        "OpenCPN Version Patch": 2,
+        "OpenCPN S52PLIB ShowAnchorConditions": false,
+        "OpenCPN S52PLIB Deep Contour": 30,
+        "OpenCPN S52PLIB ColorShades": 0,
+        "OpenCPN S52PLIB MetaDisplay": true,
+        "OpenCPN Version Full": true,
+        "OpenCPN S52PLIB BoundaryStyle": 78,
+        "OpenCPN S52PLIB DeclutterText": true,
+        "OpenCPN S52PLIB ShowNationalText": false,
+        "OpenCPN Version Date": true,
+        "OpenCPN S52PLIB ShowQualityOfData": false,
+        "OpenCPN S52PLIB UseSUPER_SCAMIN": false,
+        "OpenCPN S52PLIB SymbolStyle": 76,
+        "OpenCPN Version Major": 5,
+        "OpenCPN S52PLIB Safety Depth": 10,
+        "OpenCPN S52PLIB UseSCAMIN": true,
+        "OpenCPN S52PLIB GlobalReconfig": true
+      },
+      "meta": true,
+      "configuredCategory": 77,
+      "captureConfig": "[Settings]\nConfigVersionString=Version 5.14.2-0+37fcbab Build 2026-09-28\nNavMessageShown=1\nLocale=en_US\nShowMenuBar=0\nShowStatusBar=0\nOpenGL=1\nGUIScaleFactor=0\nChartObjectScaleFactor=0\nENCSoundingScaleFactor=0\nENCTextScaleFactor=0\nShowCompassWindow=0\nShowChartBar=0\n[Settings/GlobalState]\nFrameMax=0\nFrameWinX=2150\nFrameWinY=1276\nFrameWinPosX=0\nFrameWinPosY=0\nbShowS57Text=1\nbShowS57ImportantTextOnly=0\nnDisplayCategory=77\nnSymbolStyle=76\nnBoundaryStyle=78\nbShowSoundg=0\nbShowMeta=1\nbUseSCAMIN=1\nbShowAtonText=0\nbShowLightDescription=1\nbExtendLightSectors=1\nbDeClutterText=1\nbShowNationalText=0\nS52_MAR_SAFETY_CONTOUR=10\nS52_MAR_SHALLOW_CONTOUR=2\nS52_MAR_DEEP_CONTOUR=30\nS52_MAR_TWO_SHADES=0\nS52_DEPTH_UNIT_SHOW=1\nZoomDetailFactorVector=0\nnColorScheme=1\n[Settings/MSWFonts]\nen_US-cdd49e1d=ChartTexts:1;9;-24;0;0;0;400;0;0;0;1;0;0;2;32;Microsoft YaHei UI:rgb(0, 0, 0)\n[Canvas]\nCanvasConfig=0\n[Canvas/CanvasConfig1]\ncanvasVPLatLon=39.2121000000,-76.5806000000\ncanvasVPScale=2.6\ncanvasVPRotation=0\ncanvasInitialdBIndex=0\ncanvasbFollow=0\ncanvasQuilt=1\ncanvasShowENCText=1\ncanvasENCDisplayCategory=77\ncanvasENCShowDepths=0\ncanvasENCShowBuoyLabels=0\ncanvasENCShowLightDescriptions=1\ncanvasENCShowLights=1\ncanvasENCShowAnchorInfo=0\ncanvasENCShowDataQuality=0\ncanvasShowDepthUnits=0\ncanvasShowOutlines=0\ncanvasEnableBasemapTile=0\n",
+      "sha256Pixels": {
+        "chart": "deea2d5139195f49265ae170c31049cf1c64a4c205e1374b02f7b979ead1bb45",
+        "before": "bda4ad352ae104ea19f483cdf01b8e2800a2226daa8e7e8c8273a19784f0302a",
+        "after": "892a16031a5970755c11843f78d49a9cc877af4fbc527329b20ac2ebe6db2ed9"
+      },
+      "classFilter": "M_CSCL",
+      "chartFixture": "privateEdge",
+      "sha256Cell": "6322b1294c376218e4034b3ff3f756e93594096d702cebd323cf8c6ed7c21e7c",
+      "nativeToDisplay": 4.09624475062385,
+      "emboss": {
+        "differentPixels": 2268,
+        "bounds": [
+          93,
+          11,
+          290,
+          43
+        ]
+      }
+    },
+    "below": {
+      "camera": {
+        "scaleDenominator": 3173.464599609375,
+        "viewScalePpm": 2.4004802068948745,
+        "centerLat": 39.2159234,
+        "centerLon": -76.5779364,
+        "quilt": 1,
+        "centerX": 1061,
+        "centerY": 601.5,
+        "projectionType": 1,
+        "rotation": 0,
+        "skew": 0,
+        "displayWidthMM": 312,
+        "monitorWidthPixels": 3072,
+        "windowDpi": 192,
+        "deviceCapsDpiX": 192,
+        "deviceCapsDpiY": 192,
+        "wxContentScaleFactor": 1,
+        "wxDpiScaleFactor": 0.5,
+        "colorBits": [
+          10,
+          10,
+          10,
+          2
+        ],
+        "width": 2122,
+        "height": 1203,
+        "toolbarRect": [
+          4,
+          4,
+          88,
+          732
+        ],
+        "style": "MUI_flat",
+        "dialogFont": "Microsoft YaHei UI",
+        "dialogPointSize": 9,
+        "dialogBasedEmbossPointSize": 28,
+        "dialogBasedExtent": [
+          401,
+          100
+        ],
+        "controlPoints": [
+          {
+            "x": 0,
+            "y": 0,
+            "lon": -76.58190849654667,
+            "lat": 39.21766804381704
+          },
+          {
+            "x": 2121,
+            "y": 0,
+            "lon": -76.5739680471824,
+            "lat": 39.21766804381704
+          },
+          {
+            "x": 0,
+            "y": 1202,
+            "lon": -76.58190849654667,
+            "lat": 39.21418161342694
+          },
+          {
+            "x": 2121,
+            "y": 1202,
+            "lon": -76.5739680471824,
+            "lat": 39.21418161342694
+          }
+        ]
+      },
+      "senc": {
+        "M_COVR": 1,
+        "M_CSCL": 0,
+        "coveragePolygons": 1,
+        "noCoveragePolygons": 0,
+        "nativeScale": 12000
+      },
+      "mariner": {
+        "OpenCPN S52PLIB Shallow Contour": 2,
+        "OpenCPN S52PLIB ShowImportantTextOnly": false,
+        "OpenCPN Version Minor": 14,
+        "OpenCPN Version Patch": 2,
+        "OpenCPN S52PLIB ShowAnchorConditions": false,
+        "OpenCPN S52PLIB Deep Contour": 30,
+        "OpenCPN S52PLIB ColorShades": 0,
+        "OpenCPN S52PLIB MetaDisplay": false,
+        "OpenCPN Version Full": true,
+        "OpenCPN S52PLIB BoundaryStyle": 78,
+        "OpenCPN S52PLIB DeclutterText": true,
+        "OpenCPN S52PLIB ShowNationalText": false,
+        "OpenCPN Version Date": true,
+        "OpenCPN S52PLIB ShowQualityOfData": false,
+        "OpenCPN S52PLIB UseSUPER_SCAMIN": false,
+        "OpenCPN S52PLIB SymbolStyle": 76,
+        "OpenCPN Version Major": 5,
+        "OpenCPN S52PLIB Safety Depth": 10,
+        "OpenCPN S52PLIB UseSCAMIN": true,
+        "OpenCPN S52PLIB GlobalReconfig": true
+      },
+      "meta": false,
+      "configuredCategory": 79,
+      "captureConfig": "[Settings]\nConfigVersionString=Version 5.14.2-0+37fcbab Build 2026-09-28\nNavMessageShown=1\nLocale=en_US\nShowMenuBar=0\nShowStatusBar=0\nOpenGL=1\nGUIScaleFactor=0\nChartObjectScaleFactor=0\nENCSoundingScaleFactor=0\nENCTextScaleFactor=0\nShowCompassWindow=0\nShowChartBar=0\n[Settings/GlobalState]\nFrameMax=0\nFrameWinX=2150\nFrameWinY=1276\nFrameWinPosX=0\nFrameWinPosY=0\nbShowS57Text=1\nbShowS57ImportantTextOnly=0\nnDisplayCategory=79\nnSymbolStyle=76\nnBoundaryStyle=78\nbShowSoundg=0\nbShowMeta=0\nbUseSCAMIN=1\nbShowAtonText=0\nbShowLightDescription=1\nbExtendLightSectors=1\nbDeClutterText=1\nbShowNationalText=0\nS52_MAR_SAFETY_CONTOUR=10\nS52_MAR_SHALLOW_CONTOUR=2\nS52_MAR_DEEP_CONTOUR=30\nS52_MAR_TWO_SHADES=0\nS52_DEPTH_UNIT_SHOW=1\nZoomDetailFactorVector=0\nnColorScheme=1\n[Settings/MSWFonts]\nen_US-cdd49e1d=ChartTexts:1;9;-24;0;0;0;400;0;0;0;1;0;0;2;32;Microsoft YaHei UI:rgb(0, 0, 0)\n[Canvas]\nCanvasConfig=0\n[Canvas/CanvasConfig1]\ncanvasVPLatLon=39.2159234000,-76.5779364000\ncanvasVPScale=2.4\ncanvasVPRotation=0\ncanvasInitialdBIndex=0\ncanvasbFollow=0\ncanvasQuilt=1\ncanvasShowENCText=1\ncanvasENCDisplayCategory=79\ncanvasENCShowDepths=0\ncanvasENCShowBuoyLabels=0\ncanvasENCShowLightDescriptions=1\ncanvasENCShowLights=1\ncanvasENCShowAnchorInfo=0\ncanvasENCShowDataQuality=0\ncanvasShowDepthUnits=0\ncanvasShowOutlines=0\ncanvasEnableBasemapTile=0\n",
+      "sha256Pixels": {
+        "chart": "2a766251d509c8f15aae56526558b573a1455fb3ebcbc8c31a034590c9d5fa84",
+        "before": "5ac19d2d6477cfb487b5e34481366d3bc1c2b1e4b4fc37c90d8516f54c4f9032",
+        "after": "5ac19d2d6477cfb487b5e34481366d3bc1c2b1e4b4fc37c90d8516f54c4f9032"
+      },
+      "classFilter": null,
+      "chartFixture": "original",
+      "sha256Cell": "7434fae893e2050ddb6d4fee275200309cacdd9bde85aa7b4433a6f76c9e9dcb",
+      "nativeToDisplay": 3.7813561876433384,
+      "emboss": {
+        "differentPixels": 0,
+        "bounds": null
+      }
+    },
+    "above": {
+      "camera": {
+        "scaleDenominator": 2929.35302734375,
+        "viewScalePpm": 2.6005200453042985,
+        "centerLat": 39.2159234,
+        "centerLon": -76.5779364,
+        "quilt": 1,
+        "centerX": 1061,
+        "centerY": 601.5,
+        "projectionType": 1,
+        "rotation": 0,
+        "skew": 0,
+        "displayWidthMM": 312,
+        "monitorWidthPixels": 3072,
+        "windowDpi": 192,
+        "deviceCapsDpiX": 192,
+        "deviceCapsDpiY": 192,
+        "wxContentScaleFactor": 1,
+        "wxDpiScaleFactor": 0.5,
+        "colorBits": [
+          10,
+          10,
+          10,
+          2
+        ],
+        "width": 2122,
+        "height": 1203,
+        "toolbarRect": [
+          4,
+          4,
+          88,
+          732
+        ],
+        "style": "MUI_flat",
+        "dialogFont": "Microsoft YaHei UI",
+        "dialogPointSize": 9,
+        "dialogBasedEmbossPointSize": 28,
+        "dialogBasedExtent": [
+          401,
+          100
+        ],
+        "controlPoints": [
+          {
+            "x": 0,
+            "y": 0,
+            "lon": -76.58160295091061,
+            "lat": 39.2175338420964
+          },
+          {
+            "x": 2121,
+            "y": 0,
+            "lon": -76.57427330483954,
+            "lat": 39.2175338420964
+          },
+          {
+            "x": 0,
+            "y": 1202,
+            "lon": -76.58160295091061,
+            "lat": 39.21431559843293
+          },
+          {
+            "x": 2121,
+            "y": 1202,
+            "lon": -76.57427330483954,
+            "lat": 39.21431559843293
+          }
+        ]
+      },
+      "senc": {
+        "M_COVR": 1,
+        "M_CSCL": 0,
+        "coveragePolygons": 1,
+        "noCoveragePolygons": 0,
+        "nativeScale": 12000
+      },
+      "mariner": {
+        "OpenCPN S52PLIB Shallow Contour": 2,
+        "OpenCPN S52PLIB ShowImportantTextOnly": false,
+        "OpenCPN Version Minor": 14,
+        "OpenCPN Version Patch": 2,
+        "OpenCPN S52PLIB ShowAnchorConditions": false,
+        "OpenCPN S52PLIB Deep Contour": 30,
+        "OpenCPN S52PLIB ColorShades": 0,
+        "OpenCPN S52PLIB MetaDisplay": false,
+        "OpenCPN Version Full": true,
+        "OpenCPN S52PLIB BoundaryStyle": 78,
+        "OpenCPN S52PLIB DeclutterText": true,
+        "OpenCPN S52PLIB ShowNationalText": false,
+        "OpenCPN Version Date": true,
+        "OpenCPN S52PLIB ShowQualityOfData": false,
+        "OpenCPN S52PLIB UseSUPER_SCAMIN": false,
+        "OpenCPN S52PLIB SymbolStyle": 76,
+        "OpenCPN Version Major": 5,
+        "OpenCPN S52PLIB Safety Depth": 10,
+        "OpenCPN S52PLIB UseSCAMIN": true,
+        "OpenCPN S52PLIB GlobalReconfig": true
+      },
+      "meta": false,
+      "configuredCategory": 79,
+      "captureConfig": "[Settings]\nConfigVersionString=Version 5.14.2-0+37fcbab Build 2026-09-28\nNavMessageShown=1\nLocale=en_US\nShowMenuBar=0\nShowStatusBar=0\nOpenGL=1\nGUIScaleFactor=0\nChartObjectScaleFactor=0\nENCSoundingScaleFactor=0\nENCTextScaleFactor=0\nShowCompassWindow=0\nShowChartBar=0\n[Settings/GlobalState]\nFrameMax=0\nFrameWinX=2150\nFrameWinY=1276\nFrameWinPosX=0\nFrameWinPosY=0\nbShowS57Text=1\nbShowS57ImportantTextOnly=0\nnDisplayCategory=79\nnSymbolStyle=76\nnBoundaryStyle=78\nbShowSoundg=0\nbShowMeta=0\nbUseSCAMIN=1\nbShowAtonText=0\nbShowLightDescription=1\nbExtendLightSectors=1\nbDeClutterText=1\nbShowNationalText=0\nS52_MAR_SAFETY_CONTOUR=10\nS52_MAR_SHALLOW_CONTOUR=2\nS52_MAR_DEEP_CONTOUR=30\nS52_MAR_TWO_SHADES=0\nS52_DEPTH_UNIT_SHOW=1\nZoomDetailFactorVector=0\nnColorScheme=1\n[Settings/MSWFonts]\nen_US-cdd49e1d=ChartTexts:1;9;-24;0;0;0;400;0;0;0;1;0;0;2;32;Microsoft YaHei UI:rgb(0, 0, 0)\n[Canvas]\nCanvasConfig=0\n[Canvas/CanvasConfig1]\ncanvasVPLatLon=39.2159234000,-76.5779364000\ncanvasVPScale=2.6\ncanvasVPRotation=0\ncanvasInitialdBIndex=0\ncanvasbFollow=0\ncanvasQuilt=1\ncanvasShowENCText=1\ncanvasENCDisplayCategory=79\ncanvasENCShowDepths=0\ncanvasENCShowBuoyLabels=0\ncanvasENCShowLightDescriptions=1\ncanvasENCShowLights=1\ncanvasENCShowAnchorInfo=0\ncanvasENCShowDataQuality=0\ncanvasShowDepthUnits=0\ncanvasShowOutlines=0\ncanvasEnableBasemapTile=0\n",
+      "sha256Pixels": {
+        "chart": "0b1ca39472d5ab31e3eb8e9d4d1d07a64a9729fd80f56004a024831f3d62405e",
+        "before": "08d5f845be925752074b8d028bb8b3d0b6ccc2e905b44ea7e7b7183fec099749",
+        "after": "a2435d10b8aa7ea38b81ce334d8132b5fd4d00997baf2c40b2a0509f46be23c6"
+      },
+      "classFilter": null,
+      "chartFixture": "original",
+      "sha256Cell": "7434fae893e2050ddb6d4fee275200309cacdd9bde85aa7b4433a6f76c9e9dcb",
+      "nativeToDisplay": 4.09646768006014,
+      "emboss": {
+        "differentPixels": 2268,
+        "bounds": [
+          93,
+          11,
+          290,
+          43
+        ]
+      }
+    },
+    "coverageOff": {
+      "camera": {
+        "scaleDenominator": 3173.464599609375,
+        "viewScalePpm": 2.4004802068948745,
+        "centerLat": 39.2159234,
+        "centerLon": -76.57535,
+        "quilt": 1,
+        "centerX": 1061,
+        "centerY": 601.5,
+        "projectionType": 1,
+        "rotation": 0,
+        "skew": 0,
+        "displayWidthMM": 312,
+        "monitorWidthPixels": 3072,
+        "windowDpi": 192,
+        "deviceCapsDpiX": 192,
+        "deviceCapsDpiY": 192,
+        "wxContentScaleFactor": 1,
+        "wxDpiScaleFactor": 0.5,
+        "colorBits": [
+          10,
+          10,
+          10,
+          2
+        ],
+        "width": 2122,
+        "height": 1203,
+        "toolbarRect": [
+          4,
+          4,
+          88,
+          732
+        ],
+        "style": "MUI_flat",
+        "dialogFont": "Microsoft YaHei UI",
+        "dialogPointSize": 9,
+        "dialogBasedEmbossPointSize": 28,
+        "dialogBasedExtent": [
+          401,
+          100
+        ],
+        "controlPoints": [
+          {
+            "x": 0,
+            "y": 0,
+            "lon": -76.57932209654668,
+            "lat": 39.21766804381704
+          },
+          {
+            "x": 2121,
+            "y": 0,
+            "lon": -76.5713816471824,
+            "lat": 39.21766804381704
+          },
+          {
+            "x": 0,
+            "y": 1202,
+            "lon": -76.57932209654668,
+            "lat": 39.21418161342694
+          },
+          {
+            "x": 2121,
+            "y": 1202,
+            "lon": -76.5713816471824,
+            "lat": 39.21418161342694
+          }
+        ]
+      },
+      "senc": {
+        "M_COVR": 1,
+        "M_CSCL": 0,
+        "coveragePolygons": 1,
+        "noCoveragePolygons": 0,
+        "nativeScale": 12000
+      },
+      "mariner": {
+        "OpenCPN S52PLIB Shallow Contour": 2,
+        "OpenCPN S52PLIB ShowImportantTextOnly": false,
+        "OpenCPN Version Minor": 14,
+        "OpenCPN Version Patch": 2,
+        "OpenCPN S52PLIB ShowAnchorConditions": false,
+        "OpenCPN S52PLIB Deep Contour": 30,
+        "OpenCPN S52PLIB ColorShades": 0,
+        "OpenCPN S52PLIB MetaDisplay": true,
+        "OpenCPN Version Full": true,
+        "OpenCPN S52PLIB BoundaryStyle": 78,
+        "OpenCPN S52PLIB DeclutterText": true,
+        "OpenCPN S52PLIB ShowNationalText": false,
+        "OpenCPN Version Date": true,
+        "OpenCPN S52PLIB ShowQualityOfData": false,
+        "OpenCPN S52PLIB UseSUPER_SCAMIN": false,
+        "OpenCPN S52PLIB SymbolStyle": 76,
+        "OpenCPN Version Major": 5,
+        "OpenCPN S52PLIB Safety Depth": 10,
+        "OpenCPN S52PLIB UseSCAMIN": true,
+        "OpenCPN S52PLIB GlobalReconfig": true
+      },
+      "meta": true,
+      "configuredCategory": 77,
+      "captureConfig": "[Settings]\nConfigVersionString=Version 5.14.2-0+37fcbab Build 2026-09-28\nNavMessageShown=1\nLocale=en_US\nShowMenuBar=0\nShowStatusBar=0\nOpenGL=1\nGUIScaleFactor=0\nChartObjectScaleFactor=0\nENCSoundingScaleFactor=0\nENCTextScaleFactor=0\nShowCompassWindow=0\nShowChartBar=0\n[Settings/GlobalState]\nFrameMax=0\nFrameWinX=2150\nFrameWinY=1276\nFrameWinPosX=0\nFrameWinPosY=0\nbShowS57Text=1\nbShowS57ImportantTextOnly=0\nnDisplayCategory=77\nnSymbolStyle=76\nnBoundaryStyle=78\nbShowSoundg=0\nbShowMeta=1\nbUseSCAMIN=1\nbShowAtonText=0\nbShowLightDescription=1\nbExtendLightSectors=1\nbDeClutterText=1\nbShowNationalText=0\nS52_MAR_SAFETY_CONTOUR=10\nS52_MAR_SHALLOW_CONTOUR=2\nS52_MAR_DEEP_CONTOUR=30\nS52_MAR_TWO_SHADES=0\nS52_DEPTH_UNIT_SHOW=1\nZoomDetailFactorVector=0\nnColorScheme=1\n[Settings/MSWFonts]\nen_US-cdd49e1d=ChartTexts:1;9;-24;0;0;0;400;0;0;0;1;0;0;2;32;Microsoft YaHei UI:rgb(0, 0, 0)\n[Canvas]\nCanvasConfig=0\n[Canvas/CanvasConfig1]\ncanvasVPLatLon=39.2159234000,-76.5753500000\ncanvasVPScale=2.4\ncanvasVPRotation=0\ncanvasInitialdBIndex=0\ncanvasbFollow=0\ncanvasQuilt=1\ncanvasShowENCText=1\ncanvasENCDisplayCategory=77\ncanvasENCShowDepths=0\ncanvasENCShowBuoyLabels=0\ncanvasENCShowLightDescriptions=1\ncanvasENCShowLights=1\ncanvasENCShowAnchorInfo=0\ncanvasENCShowDataQuality=0\ncanvasShowDepthUnits=0\ncanvasShowOutlines=0\ncanvasEnableBasemapTile=0\n",
+      "sha256Pixels": {
+        "chart": "db2b66b5cc2b9657f77fa657ce62f21f72f6e301591c104edc84a3054f6b5a0d",
+        "before": "f7336d6a312e29003e01a4878ae24fe0e28a8572a7777e28e778d66f38cffb6c",
+        "after": "f7336d6a312e29003e01a4878ae24fe0e28a8572a7777e28e778d66f38cffb6c"
+      },
+      "classFilter": "",
+      "chartFixture": "original",
+      "sha256Cell": "7434fae893e2050ddb6d4fee275200309cacdd9bde85aa7b4433a6f76c9e9dcb",
+      "nativeToDisplay": 3.7813561876433384,
+      "emboss": {
+        "differentPixels": 0,
+        "bounds": null
+      }
+    },
+    "coverageOn": {
+      "camera": {
+        "scaleDenominator": 3173.464599609375,
+        "viewScalePpm": 2.4004802068948745,
+        "centerLat": 39.2159234,
+        "centerLon": -76.57535,
+        "quilt": 1,
+        "centerX": 1061,
+        "centerY": 601.5,
+        "projectionType": 1,
+        "rotation": 0,
+        "skew": 0,
+        "displayWidthMM": 312,
+        "monitorWidthPixels": 3072,
+        "windowDpi": 192,
+        "deviceCapsDpiX": 192,
+        "deviceCapsDpiY": 192,
+        "wxContentScaleFactor": 1,
+        "wxDpiScaleFactor": 0.5,
+        "colorBits": [
+          10,
+          10,
+          10,
+          2
+        ],
+        "width": 2122,
+        "height": 1203,
+        "toolbarRect": [
+          4,
+          4,
+          88,
+          732
+        ],
+        "style": "MUI_flat",
+        "dialogFont": "Microsoft YaHei UI",
+        "dialogPointSize": 9,
+        "dialogBasedEmbossPointSize": 28,
+        "dialogBasedExtent": [
+          401,
+          100
+        ],
+        "controlPoints": [
+          {
+            "x": 0,
+            "y": 0,
+            "lon": -76.57932209654668,
+            "lat": 39.21766804381704
+          },
+          {
+            "x": 2121,
+            "y": 0,
+            "lon": -76.5713816471824,
+            "lat": 39.21766804381704
+          },
+          {
+            "x": 0,
+            "y": 1202,
+            "lon": -76.57932209654668,
+            "lat": 39.21418161342694
+          },
+          {
+            "x": 2121,
+            "y": 1202,
+            "lon": -76.5713816471824,
+            "lat": 39.21418161342694
+          }
+        ]
+      },
+      "senc": {
+        "M_COVR": 1,
+        "M_CSCL": 0,
+        "coveragePolygons": 1,
+        "noCoveragePolygons": 0,
+        "nativeScale": 12000
+      },
+      "mariner": {
+        "OpenCPN S52PLIB Shallow Contour": 2,
+        "OpenCPN S52PLIB ShowImportantTextOnly": false,
+        "OpenCPN Version Minor": 14,
+        "OpenCPN Version Patch": 2,
+        "OpenCPN S52PLIB ShowAnchorConditions": false,
+        "OpenCPN S52PLIB Deep Contour": 30,
+        "OpenCPN S52PLIB ColorShades": 0,
+        "OpenCPN S52PLIB MetaDisplay": true,
+        "OpenCPN Version Full": true,
+        "OpenCPN S52PLIB BoundaryStyle": 78,
+        "OpenCPN S52PLIB DeclutterText": true,
+        "OpenCPN S52PLIB ShowNationalText": false,
+        "OpenCPN Version Date": true,
+        "OpenCPN S52PLIB ShowQualityOfData": false,
+        "OpenCPN S52PLIB UseSUPER_SCAMIN": false,
+        "OpenCPN S52PLIB SymbolStyle": 76,
+        "OpenCPN Version Major": 5,
+        "OpenCPN S52PLIB Safety Depth": 10,
+        "OpenCPN S52PLIB UseSCAMIN": true,
+        "OpenCPN S52PLIB GlobalReconfig": true
+      },
+      "meta": true,
+      "configuredCategory": 77,
+      "captureConfig": "[Settings]\nConfigVersionString=Version 5.14.2-0+37fcbab Build 2026-09-28\nNavMessageShown=1\nLocale=en_US\nShowMenuBar=0\nShowStatusBar=0\nOpenGL=1\nGUIScaleFactor=0\nChartObjectScaleFactor=0\nENCSoundingScaleFactor=0\nENCTextScaleFactor=0\nShowCompassWindow=0\nShowChartBar=0\n[Settings/GlobalState]\nFrameMax=0\nFrameWinX=2150\nFrameWinY=1276\nFrameWinPosX=0\nFrameWinPosY=0\nbShowS57Text=1\nbShowS57ImportantTextOnly=0\nnDisplayCategory=77\nnSymbolStyle=76\nnBoundaryStyle=78\nbShowSoundg=0\nbShowMeta=1\nbUseSCAMIN=1\nbShowAtonText=0\nbShowLightDescription=1\nbExtendLightSectors=1\nbDeClutterText=1\nbShowNationalText=0\nS52_MAR_SAFETY_CONTOUR=10\nS52_MAR_SHALLOW_CONTOUR=2\nS52_MAR_DEEP_CONTOUR=30\nS52_MAR_TWO_SHADES=0\nS52_DEPTH_UNIT_SHOW=1\nZoomDetailFactorVector=0\nnColorScheme=1\n[Settings/MSWFonts]\nen_US-cdd49e1d=ChartTexts:1;9;-24;0;0;0;400;0;0;0;1;0;0;2;32;Microsoft YaHei UI:rgb(0, 0, 0)\n[Canvas]\nCanvasConfig=0\n[Canvas/CanvasConfig1]\ncanvasVPLatLon=39.2159234000,-76.5753500000\ncanvasVPScale=2.4\ncanvasVPRotation=0\ncanvasInitialdBIndex=0\ncanvasbFollow=0\ncanvasQuilt=1\ncanvasShowENCText=1\ncanvasENCDisplayCategory=77\ncanvasENCShowDepths=0\ncanvasENCShowBuoyLabels=0\ncanvasENCShowLightDescriptions=1\ncanvasENCShowLights=1\ncanvasENCShowAnchorInfo=0\ncanvasENCShowDataQuality=0\ncanvasShowDepthUnits=0\ncanvasShowOutlines=0\ncanvasEnableBasemapTile=0\n",
+      "sha256Pixels": {
+        "chart": "db2b66b5cc2b9657f77fa657ce62f21f72f6e301591c104edc84a3054f6b5a0d",
+        "before": "f7336d6a312e29003e01a4878ae24fe0e28a8572a7777e28e778d66f38cffb6c",
+        "after": "f7336d6a312e29003e01a4878ae24fe0e28a8572a7777e28e778d66f38cffb6c"
+      },
+      "classFilter": "M_COVR",
+      "chartFixture": "original",
+      "sha256Cell": "7434fae893e2050ddb6d4fee275200309cacdd9bde85aa7b4433a6f76c9e9dcb",
+      "nativeToDisplay": 3.7813561876433384,
+      "emboss": {
+        "differentPixels": 0,
+        "bounds": null
+      },
+      "referencePng": "coverageOn.png"
+    },
+    "scaleOff": {
+      "camera": {
+        "scaleDenominator": 2929.512451171875,
+        "viewScalePpm": 2.6005200453042985,
+        "centerLat": 39.2121,
+        "centerLon": -76.5806,
+        "quilt": 1,
+        "centerX": 1061,
+        "centerY": 601.5,
+        "projectionType": 1,
+        "rotation": 0,
+        "skew": 0,
+        "displayWidthMM": 312,
+        "monitorWidthPixels": 3072,
+        "windowDpi": 192,
+        "deviceCapsDpiX": 192,
+        "deviceCapsDpiY": 192,
+        "wxContentScaleFactor": 1,
+        "wxDpiScaleFactor": 0.5,
+        "colorBits": [
+          10,
+          10,
+          10,
+          2
+        ],
+        "width": 2122,
+        "height": 1203,
+        "toolbarRect": [
+          4,
+          4,
+          88,
+          732
+        ],
+        "style": "MUI_flat",
+        "dialogFont": "Microsoft YaHei UI",
+        "dialogPointSize": 9,
+        "dialogBasedEmbossPointSize": 28,
+        "dialogBasedExtent": [
+          401,
+          100
+        ],
+        "controlPoints": [
+          {
+            "x": 0,
+            "y": 0,
+            "lon": -76.58426655091061,
+            "lat": 39.21371052979142
+          },
+          {
+            "x": 2121,
+            "y": 0,
+            "lon": -76.57693690483954,
+            "lat": 39.21371052979142
+          },
+          {
+            "x": 0,
+            "y": 1202,
+            "lon": -76.58426655091061,
+            "lat": 39.21049211088471
+          },
+          {
+            "x": 2121,
+            "y": 1202,
+            "lon": -76.57693690483954,
+            "lat": 39.21049211088471
+          }
+        ]
+      },
+      "senc": {
+        "M_COVR": 1,
+        "M_CSCL": 1,
+        "coveragePolygons": 1,
+        "noCoveragePolygons": 0,
+        "nativeScale": 12000
+      },
+      "mariner": {
+        "OpenCPN S52PLIB Shallow Contour": 2,
+        "OpenCPN S52PLIB ShowImportantTextOnly": false,
+        "OpenCPN Version Minor": 14,
+        "OpenCPN Version Patch": 2,
+        "OpenCPN S52PLIB ShowAnchorConditions": false,
+        "OpenCPN S52PLIB Deep Contour": 30,
+        "OpenCPN S52PLIB ColorShades": 0,
+        "OpenCPN S52PLIB MetaDisplay": true,
+        "OpenCPN Version Full": true,
+        "OpenCPN S52PLIB BoundaryStyle": 78,
+        "OpenCPN S52PLIB DeclutterText": true,
+        "OpenCPN S52PLIB ShowNationalText": false,
+        "OpenCPN Version Date": true,
+        "OpenCPN S52PLIB ShowQualityOfData": false,
+        "OpenCPN S52PLIB UseSUPER_SCAMIN": false,
+        "OpenCPN S52PLIB SymbolStyle": 76,
+        "OpenCPN Version Major": 5,
+        "OpenCPN S52PLIB Safety Depth": 10,
+        "OpenCPN S52PLIB UseSCAMIN": true,
+        "OpenCPN S52PLIB GlobalReconfig": true
+      },
+      "meta": true,
+      "configuredCategory": 77,
+      "captureConfig": "[Settings]\nConfigVersionString=Version 5.14.2-0+37fcbab Build 2026-09-28\nNavMessageShown=1\nLocale=en_US\nShowMenuBar=0\nShowStatusBar=0\nOpenGL=1\nGUIScaleFactor=0\nChartObjectScaleFactor=0\nENCSoundingScaleFactor=0\nENCTextScaleFactor=0\nShowCompassWindow=0\nShowChartBar=0\n[Settings/GlobalState]\nFrameMax=0\nFrameWinX=2150\nFrameWinY=1276\nFrameWinPosX=0\nFrameWinPosY=0\nbShowS57Text=1\nbShowS57ImportantTextOnly=0\nnDisplayCategory=77\nnSymbolStyle=76\nnBoundaryStyle=78\nbShowSoundg=0\nbShowMeta=1\nbUseSCAMIN=1\nbShowAtonText=0\nbShowLightDescription=1\nbExtendLightSectors=1\nbDeClutterText=1\nbShowNationalText=0\nS52_MAR_SAFETY_CONTOUR=10\nS52_MAR_SHALLOW_CONTOUR=2\nS52_MAR_DEEP_CONTOUR=30\nS52_MAR_TWO_SHADES=0\nS52_DEPTH_UNIT_SHOW=1\nZoomDetailFactorVector=0\nnColorScheme=1\n[Settings/MSWFonts]\nen_US-cdd49e1d=ChartTexts:1;9;-24;0;0;0;400;0;0;0;1;0;0;2;32;Microsoft YaHei UI:rgb(0, 0, 0)\n[Canvas]\nCanvasConfig=0\n[Canvas/CanvasConfig1]\ncanvasVPLatLon=39.2121000000,-76.5806000000\ncanvasVPScale=2.6\ncanvasVPRotation=0\ncanvasInitialdBIndex=0\ncanvasbFollow=0\ncanvasQuilt=1\ncanvasShowENCText=1\ncanvasENCDisplayCategory=77\ncanvasENCShowDepths=0\ncanvasENCShowBuoyLabels=0\ncanvasENCShowLightDescriptions=1\ncanvasENCShowLights=1\ncanvasENCShowAnchorInfo=0\ncanvasENCShowDataQuality=0\ncanvasShowDepthUnits=0\ncanvasShowOutlines=0\ncanvasEnableBasemapTile=0\n",
+      "sha256Pixels": {
+        "chart": "a8466ec6c037c486dd77758779a623e269acc5328827e17afe8e6800a5619b5a",
+        "before": "bda4ad352ae104ea19f483cdf01b8e2800a2226daa8e7e8c8273a19784f0302a",
+        "after": "892a16031a5970755c11843f78d49a9cc877af4fbc527329b20ac2ebe6db2ed9"
+      },
+      "classFilter": "",
+      "chartFixture": "sharedEdge",
+      "sha256Cell": "4216ccc9107c0cadbf839b849c4072fa4272a4a9b03d031ad61ef0b5bb8289f1",
+      "nativeToDisplay": 4.09624475062385,
+      "emboss": {
+        "differentPixels": 2268,
+        "bounds": [
+          93,
+          11,
+          290,
+          43
+        ]
+      }
+    },
+    "scaleOn": {
+      "camera": {
+        "scaleDenominator": 2929.512451171875,
+        "viewScalePpm": 2.6005200453042985,
+        "centerLat": 39.2121,
+        "centerLon": -76.5806,
+        "quilt": 1,
+        "centerX": 1061,
+        "centerY": 601.5,
+        "projectionType": 1,
+        "rotation": 0,
+        "skew": 0,
+        "displayWidthMM": 312,
+        "monitorWidthPixels": 3072,
+        "windowDpi": 192,
+        "deviceCapsDpiX": 192,
+        "deviceCapsDpiY": 192,
+        "wxContentScaleFactor": 1,
+        "wxDpiScaleFactor": 0.5,
+        "colorBits": [
+          10,
+          10,
+          10,
+          2
+        ],
+        "width": 2122,
+        "height": 1203,
+        "toolbarRect": [
+          4,
+          4,
+          88,
+          732
+        ],
+        "style": "MUI_flat",
+        "dialogFont": "Microsoft YaHei UI",
+        "dialogPointSize": 9,
+        "dialogBasedEmbossPointSize": 28,
+        "dialogBasedExtent": [
+          401,
+          100
+        ],
+        "controlPoints": [
+          {
+            "x": 0,
+            "y": 0,
+            "lon": -76.58426655091061,
+            "lat": 39.21371052979142
+          },
+          {
+            "x": 2121,
+            "y": 0,
+            "lon": -76.57693690483954,
+            "lat": 39.21371052979142
+          },
+          {
+            "x": 0,
+            "y": 1202,
+            "lon": -76.58426655091061,
+            "lat": 39.21049211088471
+          },
+          {
+            "x": 2121,
+            "y": 1202,
+            "lon": -76.57693690483954,
+            "lat": 39.21049211088471
+          }
+        ]
+      },
+      "senc": {
+        "M_COVR": 1,
+        "M_CSCL": 1,
+        "coveragePolygons": 1,
+        "noCoveragePolygons": 0,
+        "nativeScale": 12000
+      },
+      "mariner": {
+        "OpenCPN S52PLIB Shallow Contour": 2,
+        "OpenCPN S52PLIB ShowImportantTextOnly": false,
+        "OpenCPN Version Minor": 14,
+        "OpenCPN Version Patch": 2,
+        "OpenCPN S52PLIB ShowAnchorConditions": false,
+        "OpenCPN S52PLIB Deep Contour": 30,
+        "OpenCPN S52PLIB ColorShades": 0,
+        "OpenCPN S52PLIB MetaDisplay": true,
+        "OpenCPN Version Full": true,
+        "OpenCPN S52PLIB BoundaryStyle": 78,
+        "OpenCPN S52PLIB DeclutterText": true,
+        "OpenCPN S52PLIB ShowNationalText": false,
+        "OpenCPN Version Date": true,
+        "OpenCPN S52PLIB ShowQualityOfData": false,
+        "OpenCPN S52PLIB UseSUPER_SCAMIN": false,
+        "OpenCPN S52PLIB SymbolStyle": 76,
+        "OpenCPN Version Major": 5,
+        "OpenCPN S52PLIB Safety Depth": 10,
+        "OpenCPN S52PLIB UseSCAMIN": true,
+        "OpenCPN S52PLIB GlobalReconfig": true
+      },
+      "meta": true,
+      "configuredCategory": 77,
+      "captureConfig": "[Settings]\nConfigVersionString=Version 5.14.2-0+37fcbab Build 2026-09-28\nNavMessageShown=1\nLocale=en_US\nShowMenuBar=0\nShowStatusBar=0\nOpenGL=1\nGUIScaleFactor=0\nChartObjectScaleFactor=0\nENCSoundingScaleFactor=0\nENCTextScaleFactor=0\nShowCompassWindow=0\nShowChartBar=0\n[Settings/GlobalState]\nFrameMax=0\nFrameWinX=2150\nFrameWinY=1276\nFrameWinPosX=0\nFrameWinPosY=0\nbShowS57Text=1\nbShowS57ImportantTextOnly=0\nnDisplayCategory=77\nnSymbolStyle=76\nnBoundaryStyle=78\nbShowSoundg=0\nbShowMeta=1\nbUseSCAMIN=1\nbShowAtonText=0\nbShowLightDescription=1\nbExtendLightSectors=1\nbDeClutterText=1\nbShowNationalText=0\nS52_MAR_SAFETY_CONTOUR=10\nS52_MAR_SHALLOW_CONTOUR=2\nS52_MAR_DEEP_CONTOUR=30\nS52_MAR_TWO_SHADES=0\nS52_DEPTH_UNIT_SHOW=1\nZoomDetailFactorVector=0\nnColorScheme=1\n[Settings/MSWFonts]\nen_US-cdd49e1d=ChartTexts:1;9;-24;0;0;0;400;0;0;0;1;0;0;2;32;Microsoft YaHei UI:rgb(0, 0, 0)\n[Canvas]\nCanvasConfig=0\n[Canvas/CanvasConfig1]\ncanvasVPLatLon=39.2121000000,-76.5806000000\ncanvasVPScale=2.6\ncanvasVPRotation=0\ncanvasInitialdBIndex=0\ncanvasbFollow=0\ncanvasQuilt=1\ncanvasShowENCText=1\ncanvasENCDisplayCategory=77\ncanvasENCShowDepths=0\ncanvasENCShowBuoyLabels=0\ncanvasENCShowLightDescriptions=1\ncanvasENCShowLights=1\ncanvasENCShowAnchorInfo=0\ncanvasENCShowDataQuality=0\ncanvasShowDepthUnits=0\ncanvasShowOutlines=0\ncanvasEnableBasemapTile=0\n",
+      "sha256Pixels": {
+        "chart": "a8466ec6c037c486dd77758779a623e269acc5328827e17afe8e6800a5619b5a",
+        "before": "bda4ad352ae104ea19f483cdf01b8e2800a2226daa8e7e8c8273a19784f0302a",
+        "after": "892a16031a5970755c11843f78d49a9cc877af4fbc527329b20ac2ebe6db2ed9"
+      },
+      "classFilter": "M_CSCL",
+      "chartFixture": "sharedEdge",
+      "sha256Cell": "4216ccc9107c0cadbf839b849c4072fa4272a4a9b03d031ad61ef0b5bb8289f1",
+      "nativeToDisplay": 4.09624475062385,
+      "emboss": {
+        "differentPixels": 2268,
+        "bounds": [
+          93,
+          11,
+          290,
+          43
+        ]
+      }
+    },
+    "scaleMetaOff": {
+      "camera": {
+        "scaleDenominator": 2929.512451171875,
+        "viewScalePpm": 2.6005200453042985,
+        "centerLat": 39.2121,
+        "centerLon": -76.5806,
+        "quilt": 1,
+        "centerX": 1061,
+        "centerY": 601.5,
+        "projectionType": 1,
+        "rotation": 0,
+        "skew": 0,
+        "displayWidthMM": 312,
+        "monitorWidthPixels": 3072,
+        "windowDpi": 192,
+        "deviceCapsDpiX": 192,
+        "deviceCapsDpiY": 192,
+        "wxContentScaleFactor": 1,
+        "wxDpiScaleFactor": 0.5,
+        "colorBits": [
+          10,
+          10,
+          10,
+          2
+        ],
+        "width": 2122,
+        "height": 1203,
+        "toolbarRect": [
+          4,
+          4,
+          88,
+          732
+        ],
+        "style": "MUI_flat",
+        "dialogFont": "Microsoft YaHei UI",
+        "dialogPointSize": 9,
+        "dialogBasedEmbossPointSize": 28,
+        "dialogBasedExtent": [
+          401,
+          100
+        ],
+        "controlPoints": [
+          {
+            "x": 0,
+            "y": 0,
+            "lon": -76.58426655091061,
+            "lat": 39.21371052979142
+          },
+          {
+            "x": 2121,
+            "y": 0,
+            "lon": -76.57693690483954,
+            "lat": 39.21371052979142
+          },
+          {
+            "x": 0,
+            "y": 1202,
+            "lon": -76.58426655091061,
+            "lat": 39.21049211088471
+          },
+          {
+            "x": 2121,
+            "y": 1202,
+            "lon": -76.57693690483954,
+            "lat": 39.21049211088471
+          }
+        ]
+      },
+      "senc": {
+        "M_COVR": 1,
+        "M_CSCL": 1,
+        "coveragePolygons": 1,
+        "noCoveragePolygons": 0,
+        "nativeScale": 12000
+      },
+      "mariner": {
+        "OpenCPN S52PLIB Shallow Contour": 2,
+        "OpenCPN S52PLIB ShowImportantTextOnly": false,
+        "OpenCPN Version Minor": 14,
+        "OpenCPN Version Patch": 2,
+        "OpenCPN S52PLIB ShowAnchorConditions": false,
+        "OpenCPN S52PLIB Deep Contour": 30,
+        "OpenCPN S52PLIB ColorShades": 0,
+        "OpenCPN S52PLIB MetaDisplay": false,
+        "OpenCPN Version Full": true,
+        "OpenCPN S52PLIB BoundaryStyle": 78,
+        "OpenCPN S52PLIB DeclutterText": true,
+        "OpenCPN S52PLIB ShowNationalText": false,
+        "OpenCPN Version Date": true,
+        "OpenCPN S52PLIB ShowQualityOfData": false,
+        "OpenCPN S52PLIB UseSUPER_SCAMIN": false,
+        "OpenCPN S52PLIB SymbolStyle": 76,
+        "OpenCPN Version Major": 5,
+        "OpenCPN S52PLIB Safety Depth": 10,
+        "OpenCPN S52PLIB UseSCAMIN": true,
+        "OpenCPN S52PLIB GlobalReconfig": true
+      },
+      "meta": false,
+      "configuredCategory": 77,
+      "captureConfig": "[Settings]\nConfigVersionString=Version 5.14.2-0+37fcbab Build 2026-09-28\nNavMessageShown=1\nLocale=en_US\nShowMenuBar=0\nShowStatusBar=0\nOpenGL=1\nGUIScaleFactor=0\nChartObjectScaleFactor=0\nENCSoundingScaleFactor=0\nENCTextScaleFactor=0\nShowCompassWindow=0\nShowChartBar=0\n[Settings/GlobalState]\nFrameMax=0\nFrameWinX=2150\nFrameWinY=1276\nFrameWinPosX=0\nFrameWinPosY=0\nbShowS57Text=1\nbShowS57ImportantTextOnly=0\nnDisplayCategory=77\nnSymbolStyle=76\nnBoundaryStyle=78\nbShowSoundg=0\nbShowMeta=0\nbUseSCAMIN=1\nbShowAtonText=0\nbShowLightDescription=1\nbExtendLightSectors=1\nbDeClutterText=1\nbShowNationalText=0\nS52_MAR_SAFETY_CONTOUR=10\nS52_MAR_SHALLOW_CONTOUR=2\nS52_MAR_DEEP_CONTOUR=30\nS52_MAR_TWO_SHADES=0\nS52_DEPTH_UNIT_SHOW=1\nZoomDetailFactorVector=0\nnColorScheme=1\n[Settings/MSWFonts]\nen_US-cdd49e1d=ChartTexts:1;9;-24;0;0;0;400;0;0;0;1;0;0;2;32;Microsoft YaHei UI:rgb(0, 0, 0)\n[Canvas]\nCanvasConfig=0\n[Canvas/CanvasConfig1]\ncanvasVPLatLon=39.2121000000,-76.5806000000\ncanvasVPScale=2.6\ncanvasVPRotation=0\ncanvasInitialdBIndex=0\ncanvasbFollow=0\ncanvasQuilt=1\ncanvasShowENCText=1\ncanvasENCDisplayCategory=77\ncanvasENCShowDepths=0\ncanvasENCShowBuoyLabels=0\ncanvasENCShowLightDescriptions=1\ncanvasENCShowLights=1\ncanvasENCShowAnchorInfo=0\ncanvasENCShowDataQuality=0\ncanvasShowDepthUnits=0\ncanvasShowOutlines=0\ncanvasEnableBasemapTile=0\n",
+      "sha256Pixels": {
+        "chart": "a8466ec6c037c486dd77758779a623e269acc5328827e17afe8e6800a5619b5a",
+        "before": "bda4ad352ae104ea19f483cdf01b8e2800a2226daa8e7e8c8273a19784f0302a",
+        "after": "892a16031a5970755c11843f78d49a9cc877af4fbc527329b20ac2ebe6db2ed9"
+      },
+      "classFilter": "M_CSCL",
+      "chartFixture": "sharedEdge",
+      "sha256Cell": "4216ccc9107c0cadbf839b849c4072fa4272a4a9b03d031ad61ef0b5bb8289f1",
+      "nativeToDisplay": 4.09624475062385,
+      "emboss": {
+        "differentPixels": 2268,
+        "bounds": [
+          93,
+          11,
+          290,
+          43
+        ]
+      }
+    }
+  },
+  "chartDifferences": {
+    "coverageOn-coverageOff": {
+      "differentPixels": 0,
+      "bounds": null
+    },
+    "scaleOn-scaleOff": {
+      "differentPixels": 0,
+      "bounds": null
+    },
+    "scaleMetaOff-scaleOff": {
+      "differentPixels": 0,
+      "bounds": null
+    },
+    "privateMetaOn-privateMetaOff": {
+      "differentPixels": 363,
+      "bounds": [
+        984,
+        546,
+        1136,
+        681
+      ]
+    },
+    "privateClassOn-privateClassOff": {
+      "differentPixels": 682,
+      "bounds": [
+        975,
+        538,
+        1138,
+        689
+      ]
+    },
+    "sharedMetaOn-sharedMetaOff": {
+      "differentPixels": 0,
+      "bounds": null
+    }
+  }
+}

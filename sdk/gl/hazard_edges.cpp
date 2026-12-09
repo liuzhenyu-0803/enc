@@ -73,6 +73,7 @@ void HazardEdges::append(ChartBaseMesh& mesh,const ChartBase& base,const ChartBa
         const auto style=hazardStyle(edge.rules,display);
         if ((display.displayCategory<2 && !style.displayBase) ||
             (!style.ignoreScaleMinimum && edge.scamin>0 && v.scaleDenominator>edge.scamin)) continue;
+        if (!style.showBoundary) continue;
         if (style.fill) appendChartArea(mesh,base,v,edge.areas,edge.object,style.priority,
             palette[std::size_t(*style.fill)],1,{},origin_,edge.centerY);
         if (style.foulPattern) {
@@ -81,7 +82,8 @@ void HazardEdges::append(ChartBaseMesh& mesh,const ChartBase& base,const ChartBa
         }
         const int primitive=edge.rules.geometry==HazardGeometry::Area ? 3 : 2;
         const auto* low=symbols.areas().line(style.lowAccuracyEdgeColor(edge.rules.geometry)==ChartColor::CHGRD ? "LOWACC31" : "LOWACC41");
-        const auto* boundary=style.symbolizedBoundary ? symbols.areas().line("NAVARE51") : nullptr;
+        const auto* boundary=style.symbolizedBoundary ? symbols.areas().line("NAVARE51") :
+            edge.rules.kind==HazardKind::Wreck && style.lowAccuracy ? low : nullptr;
         if (boundary || (style.useEdgeQuality && low)) {
             std::vector<ScreenPoint> path;
             const LineGraphic* selected=nullptr;

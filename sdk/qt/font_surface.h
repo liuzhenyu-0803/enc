@@ -6,5 +6,6 @@
 namespace enc::qt::font {
 struct FontDesc { QString family; int pixels,weight; };
 portrayal::TextMetrics measure(const QString& text,const FontDesc& desc);
-QImage whiteOnBlack(const QString& text,const FontDesc& desc,QSize size);
+// 普通图文从黑底白字取透明度，浮雕从 (1,1) 起绘的白底黑字取对角差分。
+QImage glyphSurface(const QString& text,const FontDesc& desc,QSize size,bool darkInk = false);
 }

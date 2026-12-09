@@ -7,5 +7,5 @@ struct SencStrokePath {
     std::vector<SencVertex> vertices;
     std::vector<std::pair<std::size_t,std::size_t>> segments;
 };
-SencStrokePath prepareSencEdge(const Ring&,bool reversed,GeoPoint origin,double tolerance);
+SencStrokePath prepareSencEdge(const Ring&,bool reversed,bool connectorReversed,GeoPoint origin,double tolerance);
 }

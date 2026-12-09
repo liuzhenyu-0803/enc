@@ -4,6 +4,8 @@
 
 ## 构建及运行数据
 
+创建 `ChartQuiltLayer` 或直接调用 `readDayChart` 时，可用 `SencBuildSettings` 传入设备每毫米的物理像素数。要复现固定版建库行为，使用原版同一显示密度和默认的 2 像素简化档。本组 PC 原图为 3072 px / 312 mm。该参数决定危险物位于浅深水域交界时使用哪条水域记录。建库后更换显示器或简化档时，以新设置重建图层及解码缓存。[实图边界对照](../verification/associated-waters.md)
+
 移动宿主的文字服务按文本、颜色、字体参数、布局和物理 DPI 复用同一字形对象。以纹理字节数设置 LRU 上限，超限时依最久未访问的顺序逐项释放，以便密集港口内平移时保留仍在使用的字形。
 
 | 项目 | 在 Android 宿主中的交付方式 |
@@ -28,6 +30,10 @@ cmake --build build/android-arm64 --target enc_gl
 ```
 
 编出静态库后，将它链接进 JNI 共享库，核实共享库及其动态依赖都是 AArch64，在目标设备实际加载。此步骤能发现静态归档阶段尚未解析的 GDAL/PNG 或其他传递依赖。再用 US5BALBA 原始基础及更新，核对读出版次 6、更新 3。
+
+### 参考图幅与放大提示
+
+单幅叠加可用 `isChartOverzoom(cell.scale, view.scaleDenominator)`；多幅叠加从当前 `ChartQuiltFrame` 读取 `referenceScale()` 和 `overzoom()`。项目的拼图优先使用成功绘制且覆盖视口中心的单元；中心落在空白处时采用当前可见单元中的最高优先级。宿主如另有参考图幅选择策略，可把其分母直接传给同一判定函数。超过 3.9 倍时，PC 画布在海图上方显示 OverZoom。Mapbox 可在自己的界面显示同一状态，透明海图层继续按原版执行 M_COVR、M_CSCL 的图示规则。[固定版实测](../verification/opencpn-scale-reference.md)
 
 ## 独立 EGL 宿主实测
 

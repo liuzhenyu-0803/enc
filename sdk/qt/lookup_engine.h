@@ -34,6 +34,7 @@ public:
     bool ready() const;
     QString error() const;
     // 先取指定表和对象类，再按编码属性优先次序匹配；可禁用未知类通配回退。
+    const enc::LookupRules* sourceRules() const;
     const LookupRule* find(const FeatureInfo& feature, LookupTable table, bool fallback = true) const;
     // 供带专用定位逻辑的灯光复用同一份毫米制矢量笔迹。
     const lookup::Graphic* symbolGraphic(const QString& name) const;

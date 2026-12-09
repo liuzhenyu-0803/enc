@@ -254,6 +254,22 @@ void readAreasAndLines(GDALDataset& dataset, DayChart& result, s57::HazardReader
         edges.try_emplace(entry.first);
     if (!edges.empty())
         readEdgeTopology(dataset, edges, nodes, cancelled);
+    std::set<int> coverageEdges;
+    auto& uses=result.sencEdgeUses;
+    for (const auto& use:uses) {
+        const auto& name=result.objects[use.object].objectClass;
+        if (name=="M_COVR" || name=="M_CSCL") coverageEdges.insert(use.edge);
+    }
+    for (auto& use:uses) {
+        const auto pos=edges.find(use.edge);
+        use.closed=pos!=edges.end() && pos->second.firstNode && pos->second.firstNode==pos->second.lastNode &&
+                   pos->second.interior.size()>=2;
+        use.coverageBoundary=coverageEdges.count(use.edge)!=0;
+    }
+    uses.erase(std::remove_if(uses.begin(),uses.end(),[](const SencEdgeUse& use) {
+        return !use.closed && !use.coverageBoundary;
+    }),uses.end());
+    uses.shrink_to_fit();
     if (!nodes.empty() || hazards.hasPendingPoints(s57::PointNode::Connected) || lookup.needsNodes(120))
         readConnectedNodes(dataset, nodes, hazards, lookup, cancelled);
     for (const auto& entry : edges) {
@@ -359,7 +375,7 @@ void readSoundings(GDALDataset& dataset, DayChart& result, s57::HazardReader& ha
 }
 
 // 仅当全部目标图层读取完成时才发布单元，避免半幅图和过期请求上屏。
-DayChart readChart(const std::filesystem::path& file, const Cell* indexed, const CancelCheck& cancelled)
+DayChart readChart(const std::filesystem::path& file, const Cell* indexed, const CancelCheck& cancelled,SencBuildSettings build)
 {
     if (cancelled && cancelled())
         return {};
@@ -374,7 +390,7 @@ DayChart readChart(const std::filesystem::path& file, const Cell* indexed, const
             throw std::runtime_error("缺少海图覆盖图层，请检查单元和 S-57 对象字典");
         DayChart result;
         result.compilationScale=cell.scale;
-        s57::HazardReader hazards(result);
+        s57::HazardReader hazards(result,build);
         for (const auto& [layer, kind] : {std::pair{"WRECKS", HazardKind::Wreck},
                                          std::pair{"OBSTRN", HazardKind::Obstruction},
                                          std::pair{"UWTROC", HazardKind::Rock}}) {
@@ -421,13 +437,23 @@ DayChart readChart(const std::filesystem::path& file, const Cell* indexed, const
 // 直接读取调用时目录中的完整单元版本。
 DayChart readDayChart(const std::filesystem::path& file, const CancelCheck& cancelled)
 {
-    return readChart(file, nullptr, cancelled);
+    return readChart(file, nullptr, cancelled,{});
+}
+// 宿主可传入本次 SENC 建库使用的显示密度与简化档位。
+DayChart readDayChart(const std::filesystem::path& file,const CancelCheck& cancelled,SencBuildSettings build)
+{
+    return readChart(file,nullptr,cancelled,build);
 }
 
 // 与目录索引比对基础文件和每一个实际应用的更新，避免新图叠在旧覆盖上。
 DayChart readDayChart(const Cell& cell, const CancelCheck& cancelled)
 {
-    return readChart(cell.sourcePath, &cell, cancelled);
+    return readChart(cell.sourcePath, &cell, cancelled,{});
+}
+// 同样核对单元索引指定的输入版本，再应用宿主固定的建库参数。
+DayChart readDayChart(const Cell& cell,const CancelCheck& cancelled,SencBuildSettings build)
+{
+    return readChart(cell.sourcePath,&cell,cancelled,build);
 }
 
 } // namespace enc

@@ -28,6 +28,13 @@ def main():
     try:
         meta = json.loads(opts.manifest.read_text(encoding="utf-8"))
         source = meta["reference"]
+        # 新基准还从原程序读取实际启用的配色；旧清单保留其原始身份。
+        expected_scheme = {"DAY_BRIGHT": 1, "DUSK": 2, "NIGHT": 3}[meta["display"]["scheme"]]
+        if meta["camera"].get("appColorScheme", 1) != expected_scheme:
+            raise ValueError("Manifest color scheme differs from the running OpenCPN capture")
+        if ("marinerSymbolStyle" in meta["camera"] and
+                meta["camera"]["marinerSymbolStyle"] != ord("L" if meta["display"]["simplifiedPoints"] else "R")):
+            raise ValueError("Manifest point table differs from the running OpenCPN capture")
         symbols = Path(os.environ.get("ENC_S52_DATA_DIR", opts.basemap.parent.parent / "s57data"))
         for name, digest in source["sha256SymbolFiles"].items():
             if hashlib.sha256((symbols / name).read_bytes()).hexdigest() != digest:

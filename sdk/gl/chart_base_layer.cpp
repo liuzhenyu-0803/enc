@@ -44,7 +44,7 @@ bool ChartBaseLayer::draw(const ChartBaseView& view, const std::array<int,4>& sc
             palette[i] = rgb;
         }
         try {
-            auto mesh = chart_->mesh(view,settings,palette);
+            auto mesh = chart_->mesh(view,settings,palette,true,AreaClip::Gpu);
             if (!renderer_.upload(mesh.vertices,error)) return false;
             mesh_ = std::move(mesh);
         } catch (const std::exception& failure) {

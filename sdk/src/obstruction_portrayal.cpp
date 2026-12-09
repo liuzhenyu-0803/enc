@@ -1,4 +1,4 @@
-// 简化点、普通边界查找表和 OBSTRN07 条件规则。水下岩礁与普通碍航物共用危险判定。
+// OpenCPN 五种查找表和 OBSTRN04 条件规则。水下岩礁与普通碍航物共用危险判定。
 #include "obstruction_portrayal.h"
 
 namespace enc {
@@ -68,7 +68,7 @@ HazardGlyph ordinaryPoint(const HazardRules& rules, bool& showDepth)
 }
 
 // 实测值控制标深及边线。推定的水深仅决定孤立危险，透明面保留海底水域的颜色。
-void selectObstruction(const HazardRules& rules, const DepthDisplaySettings& settings, HazardStyle& style)
+void selectObstruction(const HazardRules& rules, HazardStyle& style)
 {
     const bool isolated = style.glyph == HazardGlyph::ISODGR51;
     if (rules.geometry == HazardGeometry::Point) {
@@ -78,27 +78,25 @@ void selectObstruction(const HazardRules& rules, const DepthDisplaySettings& set
     }
 
     style.boundaryColor = ChartColor::CHBLK;
-    const bool deep = rules.depth && *rules.depth > settings.safetyDepth;
-    style.showDepth = rules.depth.has_value() && !isolated;
+    const bool deep = rules.depth && *rules.depth > 20.;
+    style.useEdgeQuality = false;
     if (rules.geometry == HazardGeometry::Line) {
-        style.lowAccuracy = false; // 线定位质量逐空间边表达。
-        // OBSTRN04 的线分支遇到孤立危险即提交点线边并返回；普通线仅标出不超过 20 米的实测水深。
-        if (isolated) style.glyph=HazardGlyph::None;
-        style.showDepth=rules.depth && *rules.depth<=20. && !isolated;
+        // 固定版尝试将 CSQUAPNT01 的 SY 字符串当成数值，实测低精度线直接返回空指令。
+        style.showBoundary = !rules.lowAccuracy;
+        style.lowAccuracy = false;
+        style.glyph = HazardGlyph::None;
+        style.showDepth = style.showBoundary && !isolated && rules.depth && !deep;
         style.boundaryStyle = !isolated && deep ? StrokePattern::Dashes : StrokePattern::Dots;
         return;
     }
-    // 面的定位质量通过中心标记表达；OBSTRN07 C 另行选择各边界的简单线型。
-    style.useEdgeQuality = false;
-    style.foulPattern = isolated || rules.category == 6;
+    // 有实测值的普通面只绘黑色边线和标深。缺测面按 WATLEV 选填色，CATOBS=6 仅在 3/5 时加底纹。
     if (isolated) {
         style.fill = ChartColor::DEPVS;
+        style.foulPattern = true;
     } else if (rules.depth) {
-        if (deep && rules.category != 6) {
-            style.boundaryStyle = StrokePattern::Dashes;
-            style.boundaryColor = ChartColor::CHGRD;
-        }
-    } else if (rules.category != 6) {
+        style.showDepth = true;
+        style.boundaryStyle = deep ? StrokePattern::Dashes : StrokePattern::Dots;
+    } else {
         if (rules.waterLevel == 1 || rules.waterLevel == 2) {
             style.fill = ChartColor::CHBRN;
             style.boundaryStyle = StrokePattern::Solid;
@@ -109,6 +107,7 @@ void selectObstruction(const HazardRules& rules, const DepthDisplaySettings& set
             style.boundaryColor = ChartColor::CSTLN;
         } else {
             style.fill = ChartColor::DEPVS;
+            style.foulPattern = rules.category == 6 && (rules.waterLevel == 3 || rules.waterLevel == 5);
         }
     }
 }

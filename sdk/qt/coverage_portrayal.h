@@ -34,6 +34,8 @@ public:
     static void noData(QPainter& painter, const QRectF& screen, double dpi, ColorScheme scheme);
     static void indication(QPainter& painter, const QRectF& screen, double displayScale, int finest,
                            ColorScheme scheme);
+    // 原版画布最后叠加的过比例浮雕，位置为不含工具栏的画布左上角。
+    static void overzoom(QPainter& painter, QPoint origin, ColorScheme scheme);
     // 实际共有的边，仅包含线段，点接触和裁切外框均无输出。
     const QPainterPath& boundary(int index) const;
 private:

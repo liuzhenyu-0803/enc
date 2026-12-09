@@ -86,7 +86,7 @@ struct ChartQuiltLayer::Impl {
     std::set<std::shared_ptr<ChartLayer>> initialized;
     std::shared_ptr<const ChartQuiltFrame> drawn;
 
-    Impl(Catalog data,std::size_t budget):catalog(std::move(data)),cache(budget) {
+    Impl(Catalog data,std::size_t budget,SencBuildSettings build):catalog(std::move(data)),cache(budget,build) {
         if (!OGRGeometryFactory::haveGEOS()) throw std::runtime_error("Chart quilting requires GDAL with GEOS");
         for (const auto& cell:catalog.cells) footprints.emplace_back(cell);
     }
@@ -157,7 +157,9 @@ struct ChartQuiltLayer::Impl {
     }
 };
 
-ChartQuiltLayer::ChartQuiltLayer(Catalog c,std::size_t budget):impl_(std::make_unique<Impl>(std::move(c),budget)) {}
+ChartQuiltLayer::ChartQuiltLayer(Catalog c,std::size_t budget):ChartQuiltLayer(std::move(c),budget,{}) {}
+ChartQuiltLayer::ChartQuiltLayer(Catalog c,std::size_t budget,SencBuildSettings build)
+    :impl_(std::make_unique<Impl>(std::move(c),budget,build)) {}
 ChartQuiltLayer::~ChartQuiltLayer()=default;
 
 std::shared_ptr<const ChartQuiltFrame> ChartQuiltLayer::prepare(const ChartBaseView& v,const std::function<bool()>& cancel) {
@@ -179,6 +181,7 @@ std::shared_ptr<const ChartQuiltFrame> ChartQuiltLayer::prepare(const ChartBaseV
     };
     const auto visible=screen(.5),buffered=screen(.625);
     std::vector<std::size_t> assigned;
+    bool hasCentralReference=false;
     const auto nearby=s.nearby(v,buffered);
     for (auto it=s.masks.begin();it!=s.masks.end();)
         if (std::find(nearby.begin(),nearby.end(),it->first)==nearby.end()) it=s.masks.erase(it); else ++it;
@@ -210,6 +213,13 @@ std::shared_ptr<const ChartQuiltFrame> ChartQuiltLayer::prepare(const ChartBaseV
             ++s.cache.stats.preparedLayers;
         } else ++s.cache.stats.hits;
         s.cache.retain(index,mask.cutters,layer);
+        // 使用发布成功且拥有屏幕中心的单元。中心无覆盖时采用可见列表中最高优先级的单元。
+        if (!hasCentralReference) {
+            const double copy = std::round(v.centerX - (extent.MinX + extent.MaxX) * .5);
+            const OGRPoint center(v.centerX - copy, v.centerY);
+            hasCentralReference = owned.Intersects(&center);
+            if (frame->visible_.empty() || hasCentralReference) frame->referenceScale_ = cell.scale;
+        }
         frame->visible_.push_back(cell.id);
         frame->layers_.push_back(std::move(layer));
         assigned.push_back(index);

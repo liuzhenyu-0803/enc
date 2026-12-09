@@ -9,7 +9,7 @@ namespace enc::qt {
 // OpenCPN 的 ProcessSymbols 为每种配色裁取相同的像素矩形，位置保留原图的 pivot。
 const HazardBitmap* hazardBitmap(HazardGlyph glyph, ColorScheme scheme)
 {
-    static constexpr auto count = static_cast<std::size_t>(HazardGlyph::ISODGR51) + 1;
+    static constexpr auto count = static_cast<std::size_t>(HazardGlyph::LOWACC03) + 1;
     const auto index = static_cast<std::size_t>(glyph);
     if (index >= count || glyph == HazardGlyph::None) return nullptr;
     static const auto bitmaps = [] {

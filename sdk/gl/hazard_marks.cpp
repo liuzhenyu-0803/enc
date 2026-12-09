@@ -238,10 +238,10 @@ std::vector<HazardMark> HazardMarks::layout(const ChartBaseView& view,const Dept
             append(hazardSymbolName(style.glyph));
             if (style.showSafeClearance) append(hazardSymbolName(HazardGlyph::WRECKS07));
             const bool qualityBeforeDepth=it->rules.kind==HazardKind::Wreck && mark.primitive==3;
-            if (qualityBeforeDepth && style.lowAccuracy) append(hazardSymbolName(HazardGlyph::LOWACC01));
+            if (qualityBeforeDepth && style.lowAccuracy) append(hazardSymbolName(style.qualityGlyph));
             if (style.showDepth && it->rules.depth)
                 for (const auto& name:soundingSymbolNames(*it->rules.depth,settings.safetyDepth,it->rules.swept,it->rules.unreliable)) append(name);
-            if (!qualityBeforeDepth && style.lowAccuracy) append(hazardSymbolName(HazardGlyph::LOWACC01));
+            if (!qualityBeforeDepth && style.lowAccuracy) append(hazardSymbolName(style.qualityGlyph));
             mark.wantsWreckLabel=style.showWreckLabel && (settings.textGroups.count(-1) || settings.textGroups.count(21));
             if (mark.wantsWreckLabel && label) {
                 const auto& image=label->image;

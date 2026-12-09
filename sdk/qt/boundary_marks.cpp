@@ -61,7 +61,7 @@ void DayPortrayal::visitBoundaryEdges(const QTransform& projection, const QRectF
         const auto& mode = lookupMode(item, settings);
         const auto& object = objects_[item.objectIndex];
         const bool dash = gl && object.objectClass == "FAIRWY" && mode.commands.contains("LS(DASH,");
-        if (mode.category > settings.displayCategory ||
+        if (mode.category > settings.displayCategory || !settings.showsMetadata(object.objectClass, mode.category) ||
             (mode.category && item.scaleMinimum > 0 && scale > item.scaleMinimum) ||
             (!dash && !mode.commands.contains("LC(MARSYS51)")))
             continue;

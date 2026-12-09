@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <set>
 
 namespace {
 
@@ -62,6 +64,7 @@ private slots:
         enc::Wreck previous{{9.5, 10.2}, {}, {}, 3.5, 1, 2, 3, 4, 500, 6, {7}, {8}, {9}, {}};
         QVERIFY(previous.kind == enc::HazardKind::Wreck && previous.geometry == enc::HazardGeometry::Point);
         QVERIFY(previous.depth == 3.5 && previous.position.lon == 9.5 && previous.objectIndex == 6);
+        QVERIFY(!previous.portrayalWaters.has_value());
         QVERIFY(enc::Obstruction{}.kind == enc::HazardKind::Obstruction);
     }
 
@@ -79,6 +82,8 @@ private slots:
         QCOMPARE(w->scaleMinimum, 29999);
         QCOMPARE(w->waters.size(), std::size_t{1});
         const auto& water = w->waters.front();
+        QVERIFY(w->portrayalWaters && w->portrayalWaters->size()==1);
+        QCOMPARE(w->portrayalWaters->front().recordId,373);
         QVERIFY(water.objectClass == "DEPARE" && water.recordId == 373 && water.underlying);
         QVERIFY(water.depthMin == 1.8 && water.depthMax == 3.6);
     }
@@ -100,6 +105,8 @@ private slots:
             QCOMPARE(w->scaleMinimum, 200000);
             QCOMPARE(w->waters.size(), std::size_t{1});
             const auto& water = w->waters.front();
+            QVERIFY(w->portrayalWaters && w->portrayalWaters->size()==1);
+            QCOMPARE(w->portrayalWaters->front().recordId,111);
             QVERIFY(water.objectClass == "DEPARE" && water.recordId == 111 && water.underlying);
             QVERIFY(water.depthMin == 10 && water.depthMax == 30);
             if (id == 113) {
@@ -136,12 +143,185 @@ private slots:
         const auto& wet = chart.wrecks.at(0).waters;
         QVERIFY(wet.size() == 1 && wet[0].objectClass == "DRGARE" && wet[0].underlying);
         const auto& hole = chart.wrecks.at(1).waters;
+        QVERIFY(chart.wrecks[0].portrayalWaters && chart.wrecks[0].portrayalWaters->size()==1);
+        QVERIFY(chart.wrecks[1].portrayalWaters && chart.wrecks[1].portrayalWaters->empty());
+        QVERIFY(chart.wrecks[4].portrayalWaters && chart.wrecks[4].portrayalWaters->empty());
         QVERIFY(hole.size() == 1 && hole[0].objectClass == "UNSARE" && !hole[0].depthMin);
         const auto& rim = chart.wrecks.at(2).waters;
         QVERIFY(rim.size() == 1 && rim[0].recordId == 17 && rim[0].underlying);
         QVERIFY(chart.wrecks.at(3).waters.empty());
         const auto& adjacent = chart.wrecks.at(4).waters;
         QVERIFY(adjacent.size() == 1 && adjacent[0].recordId == 17 && !adjacent[0].underlying);
+    }
+
+    // 逐条对照原版程序实际生成的 SENC 三角网，以全单元 FID 关联到双方的源对象。
+    void realSencWaters_data()
+    {
+        QTest::addColumn<QString>("cell");
+        QTest::addColumn<double>("density");
+        for (const char* name:{"US5BALBA","AA5DBASE","AA5OTHER"}) {
+            QTest::newRow(qPrintable(QString("%1-full").arg(name))) << QString(name) << 0.;
+            QTest::newRow(qPrintable(QString("%1-screen").arg(name))) << QString(name) << (3072./312.);
+        }
+    }
+    void realSencWaters()
+    {
+        QFETCH(QString,cell);
+        QFETCH(double,density);
+        const auto dir=qEnvironmentVariable("ENC_S64_DISPLAY_DIR",QStringLiteral(ENC_S64_DEFAULT_DIR));
+        const auto file=cell=="US5BALBA" ? QDir(QStringLiteral(ENC_UPDATE_FIXTURE_DIR)).filePath(cell+".000") :
+            QDir(dir).filePath((cell=="AA5DBASE"?"Base":"Other")+QString("/ENC_ROOT/")+cell+".000");
+        if (cell!="US5BALBA" && !QFileInfo::exists(file) && !qEnvironmentVariableIsSet("ENC_S64_DISPLAY_DIR") &&
+            qEnvironmentVariableIntValue("ENC_REQUIRE_REFERENCE_PORTRAYAL")!=1) QSKIP("未提供 IHO S-64 样本");
+        const auto chart=enc::readDayChart(std::filesystem::u8path(file.toStdString()),{},{density});
+        QVERIFY2(chart.error.empty(),chart.error.c_str());
+        QFile input(QFINDTESTDATA("data/portrayal-reference/associated-waters.csv"));
+        QVERIFY(input.open(QIODevice::ReadOnly));
+        std::map<int,std::pair<std::string,int>> expected;
+        while (!input.atEnd()) {
+            const auto row=input.readLine().trimmed().split(',');
+            if (row.size()==5 && row[0]==cell.toUtf8())
+                expected[row[2].toInt()]={row[3].toStdString(),row[4].toInt()};
+        }
+        QCOMPARE(expected.size(),cell=="US5BALBA" ? std::size_t{36} : std::size_t{14});
+        std::set<int> checked;
+        const auto check=[&](const enc::UnderwaterHazard& item) {
+            const int fid=int(chart.objects.at(item.objectIndex).sourceOrder);
+            QVERIFY(expected.count(fid) && item.portrayalWaters.has_value());
+            const auto& reference=expected.at(fid);
+            QCOMPARE(item.portrayalWaters->size(),std::size_t(reference.second>=0));
+            if (reference.second>=0) {
+                const auto& chosen=item.portrayalWaters->front();
+                QCOMPARE(chosen.objectClass,reference.first);
+                const auto water=std::find_if(chart.objects.begin(),chart.objects.end(),[&](const auto& object) {
+                    return object.objectClass==chosen.objectClass && object.recordId==chosen.recordId;
+                });
+                QVERIFY(water!=chart.objects.end());
+                QCOMPARE(water->sourceOrder,std::int64_t(reference.second));
+            }
+            checked.insert(fid);
+        };
+        for (const auto& item:chart.wrecks) check(item);
+        for (const auto& item:chart.obstructions) check(item);
+        QCOMPARE(checked.size(),expected.size());
+    }
+
+    // 整条记录的参考点落在凹面缺口内。两个覆盖该点的水域里最早的 SENC 对象获选，
+    // 与当前 GDAL 图层的遍历次序无关，完整交集仍只保留真正与凹面相交的水域。
+    void concaveAssociationAndOrder()
+    {
+        enc::DayChart chart;
+        enc::s57::HazardReader reader(chart);
+        reader.append(*makeFeature("WRECKS",1,3,
+            "POLYGON((0 0,4 0,4 1,1 1,1 3,4 3,4 4,0 4,0 0))"),enc::HazardKind::Wreck);
+        reader.append(*makeFeature("UWTROC",2,1,"POINT(2 2)"),enc::HazardKind::Rock);
+        reader.append(*makeFeature("OBSTRN",3,1,"POINT(9 9)"),enc::HazardKind::Obstruction);
+        reader.index();
+        auto water=[&](const char* layer,int id,int fid,const char* geometry) {
+            auto feature=makeFeature(layer,id,3,geometry);
+            feature->SetFID(fid);
+            reader.associate(*feature);
+        };
+        const char* gap="POLYGON((1.5 1.5,2.5 1.5,2.5 2.5,1.5 2.5,1.5 1.5))";
+        water("UNSARE",8,0,gap);
+        water("DEPARE",9,3,"POLYGON((0 1,0.75 1,0.75 3,0 3,0 1))");
+        water("DEPARE",10,30,gap);
+        water("DRGARE",11,20,gap);
+        water("DEPARE",12,40,gap);
+        for (const auto* item:std::array<const enc::UnderwaterHazard*,2>{&chart.wrecks[0],&chart.obstructions[0]}) {
+            QVERIFY(item->portrayalWaters && item->portrayalWaters->size()==1);
+            QCOMPARE(item->portrayalWaters->front().objectClass,std::string("DRGARE"));
+            QCOMPARE(item->portrayalWaters->front().recordId,11);
+        }
+        QCOMPARE(chart.wrecks.front().waters.size(),std::size_t{1});
+        QCOMPARE(chart.wrecks.front().waters.front().recordId,9);
+        QCOMPARE(chart.obstructions[0].waters.size(),std::size_t{4});
+        QVERIFY(chart.obstructions[1].portrayalWaters && chart.obstructions[1].portrayalWaters->empty());
+    }
+
+    // 独立生成两档 SENC。用固定经纬度复验简化前后的真实水域，以及落在 S-64 顶点和边线的查询。
+    void sencBoundaryDensity_data()
+    {
+        QTest::addColumn<QString>("cell");
+        QTest::addColumn<int>("lod");
+        for (const auto* name : {"US5BALBA", "AA5DBASE"})
+            for (int lod : {0, 2})
+                QTest::newRow(qPrintable(QString("%1-lod%2").arg(name).arg(lod))) << QString(name) << lod;
+    }
+    void sencBoundaryDensity()
+    {
+        QFETCH(QString,cell);
+        QFETCH(int,lod);
+        const bool baltimore=cell=="US5BALBA";
+        const auto dir=qEnvironmentVariable("ENC_S64_DISPLAY_DIR",QStringLiteral(ENC_S64_DEFAULT_DIR));
+        const auto path=baltimore ? QDir(QStringLiteral(ENC_UPDATE_FIXTURE_DIR)).filePath(cell+".000")
+                                  : QDir(dir).filePath("Base/ENC_ROOT/AA5DBASE.000");
+        if (!baltimore && !QFileInfo::exists(path) && !qEnvironmentVariableIsSet("ENC_S64_DISPLAY_DIR") &&
+            qEnvironmentVariableIntValue("ENC_REQUIRE_REFERENCE_PORTRAYAL")!=1) QSKIP("未提供 IHO S-64 样本");
+        const auto file=std::filesystem::u8path(path.toUtf8().toStdString());
+        const enc::SencBuildSettings build{3072./312.,lod};
+        auto chart=enc::readDayChart(file,{},build);
+        QVERIFY2(chart.error.empty(),chart.error.c_str());
+        enc::s57::HazardReader reader(chart,build);
+        const auto first=chart.wrecks.size();
+        // 期望值取原版缓存的 FID，和 GDAL 的全单元 FID 核对；RCID 另供物标查询使用。
+        struct Probe { const char* wkt; int rawFid, defaultFid; };
+        const std::vector<Probe> points=baltimore ? std::vector<Probe>{
+            {"POINT(-76.5773321 39.2147716)",379,372}, {"POINT(-76.6008045 39.1518843)",463,-1},
+            {"POINT(-76.5772638 39.2244433)",454,431}
+        } : std::vector<Probe>{
+            {"POINT(10 10)",-1,-1}, {"POINT(9.999999 10.000001)",110,110},
+            {"POINT(9.999999 10)",-1,-1}, {"POINT(10 10.000001)",110,110},
+            {"POINT(10.000001 10.000001)",-1,-1}
+        };
+        for (std::size_t i=0;i<points.size();++i)
+            reader.append(*makeFeature("WRECKS",int(i)+1,1,points[i].wkt),enc::HazardKind::Wreck);
+        reader.index();
+        auto data=enc::s57::openCell(enc::s57::findCellFiles(file),true);
+        std::map<int,int> waterFids;
+        for (const auto name:{"DEPARE","DRGARE"}) {
+            auto* layer=data.dataset->GetLayerByName(name);
+            if (!layer) continue;
+            layer->ResetReading();
+            while (auto feature=OGRFeatureUniquePtr(layer->GetNextFeature())) {
+                if (feature->GetFieldAsInteger("PRIM")!=3) continue;
+                reader.associate(*feature);
+                if (std::string_view(name)=="DEPARE")
+                    waterFids.emplace(feature->GetFieldAsInteger("RCID"),int(feature->GetFID()));
+            }
+        }
+        for (std::size_t i=0;i<points.size();++i) {
+            const auto& selected=chart.wrecks[first+i].portrayalWaters;
+            const auto expected=lod==0 ? points[i].rawFid : points[i].defaultFid;
+            QVERIFY(selected.has_value());
+            QCOMPARE(selected->size(),std::size_t(expected>=0));
+            if (expected>=0) {
+                QCOMPARE(selected->front().objectClass,std::string("DEPARE"));
+                QCOMPARE(waterFids.at(selected->front().recordId),expected);
+            }
+        }
+    }
+
+    // 高纬外包框按墨卡托米取中点。跨日期线的多部件共用完整源范围，中心不必在任何部件内。
+    void commonSourceReference()
+    {
+        enc::DayChart chart;
+        enc::s57::HazardReader reader(chart);
+        reader.append(*makeFeature("OBSTRN",1,2,"LINESTRING(-2 60,2 80)"),enc::HazardKind::Obstruction);
+        reader.append(*makeFeature("OBSTRN",2,2,
+            "MULTILINESTRING((179 0,179.2 1),(-179.2 0,-179 1))"),enc::HazardKind::Obstruction);
+        reader.index();
+        reader.associate(*makeFeature("DEPARE",12,3,
+            "POLYGON((-0.1 72,0.1 72,0.1 73,-0.1 73,-0.1 72))"));
+        reader.associate(*makeFeature("DEPARE",13,3,
+            "POLYGON((179.8 0,-179.8 0,-179.8 1,179.8 1,179.8 0))"));
+        QCOMPARE(chart.obstructions.size(),std::size_t{3});
+        for (std::size_t i=0;i<chart.obstructions.size();++i) {
+            const auto& item=chart.obstructions[i];
+            QVERIFY(item.waters.empty());
+            QVERIFY(item.portrayalWaters && item.portrayalWaters->size()==1);
+            QCOMPARE(item.portrayalWaters->front().recordId,i==0?12:13);
+        }
     }
 
     // 三类障碍共用节点和水域索引；多条线在日界线和共享端点附近仍各取自己的可见边。

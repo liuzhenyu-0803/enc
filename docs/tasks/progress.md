@@ -2,12 +2,14 @@
 
 ## 现场
 
-PC 前置验收已收尾，当前无进行中的任务。海图 SDK 已具备开始接入 Android Mapbox OpenGL ES 自定义图层的条件。移动端首轮按平面 Mercator、正北向上、零倾斜验证。
+五表原生执行已覆盖 171 个海上地理或元对象类。既有整图已核对昼、昏、夜、陆标、顶标、沉船、碍航区和比例尺接边。剩余实图范围包括同位符号、注记避让和危险物在复杂水域边界上的显示。
 
 ## 下一步
 
-下个任务是在 Android 真机的 Mapbox 渲染回调中链接 arm64 SDK，接上移动字形服务，核对底图与海图控制点、接缝、上下文恢复和真机帧耗时。[接入设计、依赖和操作步骤](../design/mapbox-android-layer.md)
+先跟踪巴尔的摩灯光 #29 的 Qt 文字复放波动，重现时用保留的实际帧核对字形和落点。[实测记录](../verification/opencpn-scale-reference.md)
+
+从真实图中选择同位航标与名称注记，在同一相机下分别开关注记避让，记录独立 OpenCPN 图像、对应 S-57 记录和改变的像素。水域邻接继续检查包含多组三角图元的退化边界。
 
 ## 验证
 
-固定桌面环境下八幅 OpenCPN 参考图全部整幅 RGB 零差异。独立 EGL 宿主可绘制、拾取并重建相同图像。三幅真实 NOAA 海图的连续拖动在目标 PC 上分别测得桌面 GL 和 ANGLE ES 的 P95 为 21.66 ms 和 24.55 ms。其它图示分支继续按固定场景增加对照，正式 S-52 显示库任务维持暂停。[画面对照](../verification/native-gl-overlay.md) · [计时和内存](../verification/native-route-performance.md)
+每个新场景要在固定设置下对整幅 RGB 逐像素核对，并确认目标对象对图面产生的变化。规则已执行的范围、独立原图和待核边界分别登记。[五表执行](../verification/native-rule-coverage.md) · [固定整图](../verification/native-gl-overlay.md) · [水域关联](../verification/associated-waters.md)

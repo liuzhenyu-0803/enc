@@ -29,6 +29,10 @@ public:
                   std::shared_ptr<const enc::gl::HazardSymbols> symbols = {}, std::string cellId = {});
     void setSafety(double contour, double depth);
     void setSoundings(bool enabled);
+    // 图集和色表一起发布；当前相机与图幅数据在播放不同配色时复用。
+    void setChartPalette(enc::ColorScheme scheme, std::shared_ptr<const enc::gl::HazardSymbols> symbols);
+    // 元对象开关同时交给原生层和 Qt 对照。
+    void setShowMeta(bool enabled);
     void setNativeBackend(bool enabled);
     // 网格准备、Qt 画面与点选共用同一组参考设置。
     static enc::DepthDisplaySettings referenceSettings();
@@ -68,5 +72,6 @@ private:
     double initialScale_, pixelsPerUnit_ = 0;
     QLabel* hit_;
     enc::DepthDisplaySettings settings_;
+    enc::ColorScheme scheme_ = enc::ColorScheme::Day;
     bool layerVisible_ = true, dragging_ = false, atInitialView_ = true;
 };

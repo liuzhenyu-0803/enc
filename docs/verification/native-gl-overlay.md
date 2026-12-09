@@ -2,18 +2,24 @@
 
 ## 完整图层
 
-在 Qt Demo 的参考场景选择“原生 OpenGL · 巴尔的摩港完整海图”，或运行 `run-demo.cmd --scene native-gl-chart`。拖动和缩放后可以点选实际物标，在同一视口开启、关闭测深点。S-64 独立安全设置场景用 `--scene native-gl-s64-hazards` 打开，可分别改变安全等深线和安全水深，点击沉船 #113 或岩礁 #114 查询原始记录。
+在 Qt Demo 的参考场景选择“原生 OpenGL · 巴尔的摩港完整海图”，或在仓库根目录运行 `.\build\task15\Release\run-demo.cmd --scene native-gl-chart`。可在同一视口切换日间、黄昏、夜间色表及元对象和测深点，拖动、缩放或点选真实物标。S-64 独立安全设置场景用 `--scene native-gl-s64-hazards` 打开，可分别改变安全等深线和安全水深，点击沉船 #113 或岩礁 #114 查询原始记录。
 
 | 原生路径的固定参考画面 | 实图验证 |
 | --- | --- |
 | 巴尔的摩港，测深关及开 | 两幅分别比对全部 2,552,766 个 RGB 像素。开关实测改变 22,150 个像素，位置、前后颜色均与原版相同。[测深证据](native-soundings.md) |
 | AA5DBASE 水下危险物 | 五组安全值各比较 2122 × 1203 全幅，固定版来源和两个独立参数的控制实验已登记。[安全设置原图](aa5dbase-reference.md) |
 | AA5STNDR 灯光 | 比对扇区、灯芒、灯质、重叠笔迹和航渡线所在的完整视口。[原图与复跑](native-lights.md) |
+| 巴尔的摩港昼、昏、夜 | 固定相机，三种配色均与独立启动的原版逐像素核对。新增两幅暗色原图。[配色核对](native-palettes.md) |
+| AA5OTHER 陆标 | 15 种点状陆标和一个部分可见的面；保留原版完整海图比较，另用去除陆标的画面对照。[陆标核对](native-landmarks.md) |
+| AA5OTHER 相邻的两处沉船 | 核对缺少水深、类别和水面状态时的普通点状沉船与同一画面中有明确类别的残骸。[原版画面及设置](../../tests/data/portrayal-reference/aa5other-wrecks-opencpn-gl.json) |
+| AA5OTHER 水下障碍区 | 两条路径重放同一相机，验证障碍面、边界符号和一条缓斜的陆水边界。原生层在有效覆盖内保留邻近顶点，由 GPU 裁剪三角形，CPU 几何查询仍返回视口内的网格。[障碍物实图](obstructions.md) |
+| 局部编图比例区与过比例 | 同一空间边被航道共用或单独属于比例区，分别打开与关闭元要素，阈值两侧另对照原版宿主提示。[尺度原图](opencpn-scale-reference.md) |
+| AA5STNDR 顶标 #196 | 同一相机切换简化点与纸图点，整图中只改变目标顶标 158 个像素。两种模式分别用 Qt 和原生 GL 重放。[原版两张表的实图](native-rule-coverage.md) |
 | 三幅 NOAA 图的接边 | 核对单元归属、半像素接缝、完整跨界笔迹、覆盖孔洞、远图驻留和缓存复用。[路线与机器](native-route-performance.md) |
 
 桌面整图的验收条件是同一图幅、相机、字体、显示参数和图形环境下 RGB 差异为零。其它设备分别核验实际投影、字形、覆盖、点选和耗时。[Android Mapbox 接入说明](../design/mapbox-android-layer.md)
 
-本轮 Windows x64 Release 共 57 个 CTest 套件通过，QtTest 日志中跳过项为 0。另指定 ANGLE / D3D11 运行宿主状态、Qt 实窗、三幅拼图、普通图示和灯光五个套件，全部通过。独立 EGL 消费程序从头关闭 PC 构建，链接并运行后，重建上下文前后的 393,216 个 RGBA 像素完全相同。[EGL 构建与复跑](../design/mapbox-android-layer.md)
+本轮原生桌面基准共有 15 个固定画面，另有共边或独立边与元要素开关组成的 4 个场景。固定图幅、相机与显示设置后，各幅图都按全部 RGB 像素比较。Windows x64 Release 最终 75 个 CTest 套件全部通过，QtTest 记录为 0 跳过。同机另指定 ANGLE / D3D11，原生实窗和三幅拼图两个套件共 17 个用例通过。独立 EGL 消费程序从头关闭 PC 构建，链接并运行后，重建上下文前后的 393,216 个 RGBA 像素完全相同。[EGL 构建与复跑](../design/mapbox-android-layer.md)
 
 ## 双对象历史用例
 

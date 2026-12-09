@@ -51,7 +51,7 @@ std::shared_ptr<const gl::SoundingFont> nativeSoundingFont(double dpi,double pix
     for (std::size_t i=3;i<texture->rgba.size();i+=4) texture->rgba[i]=0;
     for (int digit=0;digit<10;++digit) {
         result->digits[digit]={digit*cellWidth,0,metrics[digit].width+metrics[1].width/10,metrics[digit].height};
-        const auto image=font::whiteOnBlack(QString::number(digit),spec(finalSize,memoryDpi),QSize(cellWidth,height));
+        const auto image=font::glyphSurface(QString::number(digit),spec(finalSize,memoryDpi),QSize(cellWidth,height));
         if (image.isNull()) throw std::runtime_error("Cannot render sounding digit with current host font");
         for (int y=0;y<height;++y) {
             const auto* row=reinterpret_cast<const QRgb*>(image.constScanLine(y));

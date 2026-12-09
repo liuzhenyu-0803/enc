@@ -58,6 +58,24 @@ private slots:
         QVERIFY(cached.entries>0 && cached.bytes<=cached.budgetBytes);
         quilt.release();
     }
+    // 同一显示分母下跨过用途接边，港图仍然可见，但 HUD 必须使用中心的沿岸图。
+    void centerReferenceAcrossSeam()
+    {
+        enc::gl::ChartQuiltLayer quilt(enc::readCatalog(ENC_QUILT_FIXTURE_DIR));
+        auto frame=quilt.prepare(view(west,20000));
+        QVERIFY(frame && frame->errors().empty());
+        QCOMPARE(frame->referenceScale(),12000);
+        QVERIFY(!frame->overzoom());
+        frame=quilt.prepare(view(north,20000));
+        QVERIFY(frame && frame->errors().empty() && frame->visibleCells().size()>1);
+        QCOMPARE(frame->referenceScale(),180000);
+        QVERIFY(frame->overzoom());
+        auto empty=quilt.prepare(view({0,0},20000));
+        QVERIFY(empty && empty->visibleCells().empty());
+        QCOMPARE(empty->referenceScale(),0);
+        QVERIFY(!empty->overzoom());
+    }
+
     // 真实宿主中跨比例尺调图，半像素接边、世界副本和绘制结束后的点选必须一致。
     void threeCharts() {
         auto cat=enc::readCatalog(ENC_QUILT_FIXTURE_DIR);
@@ -75,6 +93,8 @@ private slots:
         QVERIFY(frame->matchesView(overview));
         QVERIFY(!frame->matchesView(detail));
         QCOMPARE(frame->visibleCells(),std::vector<std::string>{"US3MD1AA"});
+        QCOMPARE(frame->referenceScale(),180000);
+        QVERIFY(!frame->overzoom());
         host.paint(quilt,frame);
         owns(quilt,pixel(overview,west),"US3MD1AA");
         QVERIFY(qAlpha(host.paint(quilt,{}).pixel(400,300))==0);

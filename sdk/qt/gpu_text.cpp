@@ -50,7 +50,7 @@ TextMetrics measure(const QString& text, const FontDesc& desc)
     return {int(size.cx),int(size.cy),int(metrics.tmDescent)};
 }
 
-QImage whiteOnBlack(const QString& text, const FontDesc& desc, QSize size)
+QImage glyphSurface(const QString& text, const FontDesc& desc, QSize size, bool darkInk)
 {
     FontDC device(desc);
     if (!device.font) return {};
@@ -65,10 +65,10 @@ QImage whiteOnBlack(const QString& text, const FontDesc& desc, QSize size)
     HBITMAP bitmap = CreateDIBSection(device.dc,&info,DIB_RGB_COLORS,&pixels,nullptr,0);
     if (!bitmap) return {};
     auto saved = SelectObject(device.dc,bitmap);
-    PatBlt(device.dc,0,0,size.width(),size.height(),BLACKNESS);
+    PatBlt(device.dc,0,0,size.width(),size.height(),darkInk ? WHITENESS : BLACKNESS);
     SetBkMode(device.dc,TRANSPARENT);
-    SetTextColor(device.dc,RGB(255,255,255));
-    const bool ok = TextOutW(device.dc,0,0,reinterpret_cast<LPCWSTR>(text.utf16()),text.size());
+    SetTextColor(device.dc,darkInk ? RGB(0,0,0) : RGB(255,255,255));
+    const bool ok = TextOutW(device.dc,int(darkInk),int(darkInk),reinterpret_cast<LPCWSTR>(text.utf16()),text.size());
     GdiFlush();
     const auto image = ok ? QImage(static_cast<uchar*>(pixels),size.width(),size.height(),QImage::Format_RGB32).copy() : QImage{};
     SelectObject(device.dc,saved);
@@ -91,15 +91,15 @@ TextMetrics measure(const QString& text, const FontDesc& desc)
     return {metrics.horizontalAdvance(text),metrics.height(),metrics.descent()};
 }
 
-QImage whiteOnBlack(const QString& text, const FontDesc& desc, QSize size)
+QImage glyphSurface(const QString& text, const FontDesc& desc, QSize size, bool darkInk)
 {
     QImage image(size,QImage::Format_RGB32);
-    image.fill(Qt::black);
+    image.fill(darkInk ? Qt::white : Qt::black);
     const auto font = qtFont(desc);
     QPainter painter(&image);
     painter.setFont(font);
-    painter.setPen(Qt::white);
-    painter.drawText(QPoint(0,QFontMetrics(font).ascent()),text);
+    painter.setPen(darkInk ? Qt::black : Qt::white);
+    painter.drawText(QPoint(int(darkInk),QFontMetrics(font).ascent()+int(darkInk)),text);
     return image;
 }
 #endif
@@ -144,7 +144,7 @@ Glyph measureGlyph(const QString& text, const QFont& ui, int bodyPoints, int wei
 
 QImage tintedGlyph(const QString& text, const Glyph& glyph, QColor color)
 {
-    const auto coverage = whiteOnBlack(text,glyph.rasterFont,glyph.size);
+    const auto coverage = glyphSurface(text,glyph.rasterFont,glyph.size);
     if (coverage.isNull()) return {};
     // RGBA8888 既能由 QPainter 合成，也可直接放进原生 GL 图集。
     QImage image(glyph.size,QImage::Format_RGBA8888);

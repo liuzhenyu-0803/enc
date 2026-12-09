@@ -145,6 +145,7 @@ bool DayPortrayal::visibleHazard(const Item& item, int copy, const QTransform& p
 {
     const auto& hazard = hazards_[item.symbolIndex];
     const auto style = hazardStyle(hazard.rules, settings);
+    if (!style.showBoundary && hazard.rules.geometry == HazardGeometry::Line) return false;
     if (item.scaleMinimum > 0 && displayScale > item.scaleMinimum && !style.ignoreScaleMinimum)
         return false;
     const QPointF shift(copy * geo::period, 0);
@@ -164,7 +165,7 @@ bool DayPortrayal::visibleHazard(const Item& item, int copy, const QTransform& p
     if (style.showSafeClearance)
         mark = mark.united(markBounds(HazardGlyph::WRECKS07));
     if (style.lowAccuracy)
-        mark = mark.united(markBounds(HazardGlyph::LOWACC01));
+        mark = mark.united(markBounds(style.qualityGlyph));
     if (style.showDepth) {
         constexpr double half = soundingMarginMm * 96. / 25.4;
         mark = mark.united(QRectF(-half, -half, 2 * half, 2 * half));
@@ -180,6 +181,7 @@ void DayPortrayal::drawHazard(QPainter& painter, const Item& item, const QTransf
 {
     const auto& hazard = hazards_[item.symbolIndex];
     const auto style = hazardStyle(hazard.rules, settings);
+    if (!style.showBoundary && hazard.rules.geometry == HazardGeometry::Line) return;
     const double mm = dpi / 25.4;
     const bool openGl = painter.paintEngine()->type() == QPaintEngine::OpenGL2;
     if (pass != PaintPass::Details && (style.fill || style.foulPattern)) {
@@ -216,7 +218,8 @@ void DayPortrayal::drawHazard(QPainter& painter, const Item& item, const QTransf
         if (style.symbolizedBoundary) {
             lookupEngine().draw(painter,"LC(NAVARE51)",objects_[item.objectIndex],transform.map(visibleEdge),{},screen,dpi,scheme,{},
                                 nullptr,settings.displayPixelsPerMm);
-        } else if (edge.lowAccuracy && style.useEdgeQuality) {
+        } else if (style.useEdgeQuality && (edge.lowAccuracy ||
+                   (hazard.rules.kind == HazardKind::Wreck && style.lowAccuracy))) {
             drawLowAccuracy(painter, transform.map(visibleEdge), screen, mm, scheme, style.lowAccuracyEdgeColor(hazard.rules.geometry));
         } else if (openGl) {
             const auto type = style.boundaryStyle == StrokePattern::Dots ? Qt::DotLine

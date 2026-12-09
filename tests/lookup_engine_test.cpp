@@ -647,7 +647,7 @@ private slots:
         QVERIFY(!ink(absent).isEmpty());
         QVERIFY(absent!=render("LC(QUESMRK1)",{},edge));
         QVERIFY(ink(absent.copy(50,75,120,65)).height()>10);
-        QVERIFY(lookupCondition("DATCVR01",{"M_COVR"},false,3)->isEmpty());
+        QCOMPARE(*lookupCondition("DATCVR01",{"M_COVR"},false,3),QStringLiteral("LC(HODATA01)"));
         QVERIFY(!lookupCondition("OWNSHP02",{},false,1));
     }
 

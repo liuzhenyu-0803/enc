@@ -1,5 +1,6 @@
 // 海图顶标、覆盖边界和新对象的条件过程。自船、避险线等航海员叠加有独立数据来源。
 #include "lookup_conditions.h"
+#include <enc/area_procedure.h>
 #include "../src/symins.h"
 #include <array>
 
@@ -26,10 +27,7 @@ std::optional<QString> lookupCondition(const QString& procedure, const FeatureIn
                                        bool floatingPlatform, int)
 {
     if (procedure=="TOPMAR01") return topmark(feature,floatingPlatform);
-    if (procedure=="DATCVR01") {
-        // 合成地图决定有效覆盖、航用等级接边和超比例区，局部环不能决定最终边线。
-        return QString();
-    }
+    if (procedure=="DATCVR01") return QString::fromLatin1(dataCoverageLine);
     if (procedure=="SYMINS01") {
         const auto raw=encodedSymbolInstructions(feature);
         return QString::fromUtf8(raw.data(),int(raw.size()));

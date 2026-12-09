@@ -2,11 +2,45 @@
 #include "../sdk/qt/day_portrayal.h"
 #include "../sdk/qt/lookup_engine.h"
 #include <QImage>
+#include <QFile>
 #include <QPainter>
 #include <QtTest>
+#include <cmath>
 
 using namespace enc;
 using namespace enc::qt;
+
+// 按显示器实际消费的字段恢复 OBSTRN04 或直接表行的图形指令，核对笔型、符号和测深次序。
+static QByteArray obstructionCommands(const HazardRules& rules,const HazardStyle& style,double safetyDepth,bool direct)
+{
+    QList<QByteArray> out;
+    const auto symbol = [&](HazardGlyph glyph) {
+        if (glyph != HazardGlyph::None) out << QByteArray("SY(") + hazardSymbolName(glyph) + ')';
+    };
+    if (direct) symbol(style.glyph);
+    if (style.fill) {
+        const auto color = *style.fill == ChartColor::CHBRN ? "CHBRN" : *style.fill == ChartColor::DEPIT ? "DEPIT" : "DEPVS";
+        out << QByteArray("AC(") + color + ')';
+    }
+    if (style.foulPattern) out << "AP(FOULAR01)";
+    if (rules.geometry != HazardGeometry::Point && style.showBoundary) {
+        if (style.symbolizedBoundary) out << "LC(NAVARE51)";
+        else {
+            const auto color = style.boundaryColor == ChartColor::CHBLK ? "CHBLK" :
+                style.boundaryColor == ChartColor::CHGRD ? "CHGRD" : style.boundaryColor == ChartColor::CHMGD ? "CHMGD" : "CSTLN";
+            const auto stroke = style.boundaryStyle == StrokePattern::Solid ? "SOLD" :
+                style.boundaryStyle == StrokePattern::Dashes ? "DASH" : "DOTT";
+            out << QByteArray("LS(") + stroke + ',' + QByteArray::number(style.boundaryWidth) + ',' + color + ')';
+        }
+    }
+    if (!direct) symbol(style.glyph);
+    if (style.showDepth && rules.depth) {
+        for (const auto& digit : soundingSymbolNames(*rules.depth,safetyDepth,rules.swept,rules.unreliable))
+            out << QByteArray("SY(") + QByteArray::fromStdString(digit) + ')';
+    }
+    if (style.lowAccuracy) symbol(style.qualityGlyph);
+    return out.join(';');
+}
 
 // 构造控制变量，检查每种几何的直接查找、危险提升及分支顺序。
 class ObstructionPortrayalTest final : public QObject {
@@ -35,7 +69,7 @@ private slots:
         QCOMPARE(style.boundaryColor, ChartColor::CSTLN);
     }
 
-    // 水深区浅限与用户设置均取等号。覆盖海底、临边水域和未测水域分别影响推定值。
+    // EXPSOU=1 保留未知深度，原版不把关联面的浅限当作该岩礁的测深。
     void rockOnDepthBoundary()
     {
         Obstruction rock;
@@ -44,14 +78,15 @@ private slots:
         rock.exposition = 1;
         rock.waters = {{"DEPARE", 11, 4., 10., true}, {"DEPARE", 12, 10., 20., false}};
         auto rules = prepareHazard(rock);
-        QCOMPARE(rules.dangerDepth, 4.);
+        QVERIFY(std::isinf(rules.dangerDepth));
         auto style = hazardStyle(rules, {10, 10});
-        QCOMPARE(style.glyph, HazardGlyph::ISODGR51);
-        QVERIFY(style.ignoreScaleMinimum && !style.showDepth);
+        QCOMPARE(style.glyph, HazardGlyph::UWTROC03);
+        QVERIFY(!style.ignoreScaleMinimum && !style.showDepth);
         style = hazardStyle(rules, {11, 10});
         QCOMPARE(style.glyph, HazardGlyph::UWTROC03);
         QVERIFY(!style.ignoreScaleMinimum && !style.showDepth);
         rock.waters.push_back({"UNSARE", 13, {}, {}, true});
+        rock.exposition = 3;
         QCOMPARE(prepareHazard(rock).dangerDepth, 0.01);
         rock.waterLevel = 2;
         style = hazardStyle(prepareHazard(rock), {10, 10});
@@ -97,7 +132,7 @@ private slots:
         glyph(0, HazardGlyph::UWTROC04, false);
     }
 
-    // 线的定位质量由每条边处理；普通浅水边、深水边和危险面图案彼此独立。
+    // 对象自身的低精度会让固定版 OBSTRN04 线分支提前返回；面的质量标志仍在中心。
     void lineAndAreaWater()
     {
         Obstruction obstruction;
@@ -105,12 +140,13 @@ private slots:
         obstruction.positionQuality = 4;
         obstruction.depth = 11;
         auto style = hazardStyle(prepareHazard(obstruction), {10, 10});
-        QCOMPARE(style.boundaryStyle, StrokePattern::Dashes);
+        QVERIFY(!style.showBoundary);
         QCOMPARE(style.boundaryColor, ChartColor::CHBLK);
-        QVERIFY(!style.lowAccuracy && style.showDepth);
+        QVERIFY(!style.lowAccuracy && !style.showDepth);
         obstruction.geometry = HazardGeometry::Area;
         style = hazardStyle(prepareHazard(obstruction), {10, 10});
-        QCOMPARE(style.boundaryColor, ChartColor::CHGRD);
+        QCOMPARE(style.boundaryColor, ChartColor::CHBLK);
+        QCOMPARE(style.boundaryStyle, StrokePattern::Dots);
         QVERIFY(style.lowAccuracy && !style.fill);
         obstruction.waters.push_back({"DRGARE", 17, 11., 20., true});
         style = hazardStyle(prepareHazard(obstruction), {11, 10});
@@ -193,7 +229,7 @@ private slots:
         QCOMPARE(hazardBitmap(HazardGlyph::ISODGR01,ColorScheme::Day)->image.pixelColor(10,10).alpha(),0);
     }
 
-    // LOWACC01 的问号偏离标位。视口只含问号时仍须从同一套图集绘制和点中真实对象。
+    // QUAPOS01 偏离标位。视口只含质量标志时仍须从同一套图集绘制和点中真实对象。
     void lowAccuracyOutsideAnchor()
     {
         DayChart chart;
@@ -206,7 +242,7 @@ private slots:
         chart.obstructions = {point};
         const DayPortrayal portrayal(chart,0);
         const auto camera = QTransform::fromScale(200.,200.);
-        const auto* mark = hazardBitmap(HazardGlyph::LOWACC01,ColorScheme::Day);
+        const auto* mark = hazardBitmap(HazardGlyph::QUAPOS01,ColorScheme::Day);
         QVERIFY(mark);
         QPoint probe;
         for (int y = 0; y < 8; ++y)
@@ -258,6 +294,43 @@ private slots:
             QCOMPARE(hits.front().feature.recordId, 96);
         }
         QVERIFY(portrayal.hitTest({22, 22}, camera, mask, viewport, {}, 0, 96).empty());
+    }
+
+    // 262 行来自上游条件过程；另 34 行逐行覆盖固定显示库五张表的直接查找行。
+    void upstreamCases()
+    {
+        QFile file(QFINDTESTDATA("data/portrayal-reference/obstrn04-cases.tsv"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        file.readLine();
+        int rows=0;
+        while (!file.atEnd()) {
+            auto line=file.readLine();
+            while (line.endsWith('\n') || line.endsWith('\r')) line.chop(1);
+            const auto v=line.split('\t');
+            QCOMPARE(v.size(),14);
+            Obstruction object;
+            object.kind=v[1]=="UWTROC" ? HazardKind::Rock : HazardKind::Obstruction;
+            object.geometry=v[2]=="point" ? HazardGeometry::Point : v[2]=="line" ? HazardGeometry::Line : HazardGeometry::Area;
+            DepthDisplaySettings settings{v[3].toDouble(),v[4].toDouble()};
+            settings.symbolizedBoundaries=v[2]=="symbolized";
+            settings.simplifiedPoints=!v[0].startsWith("Paper-");
+            if (v[5]!="none") {
+                WreckWater water{"DEPARE",1,{},40.,true};
+                if (v[5]!="missing") water.depthMin=v[5].toDouble();
+                object.waters.push_back(water);
+            }
+            object.category=v[6].toInt(); object.waterLevel=v[7].toInt();
+            if (!v[8].isEmpty()) object.depth=v[8].toDouble();
+            for (const auto& q:v[9].split(',')) if (!q.isEmpty()) object.quality.push_back(q.toInt());
+            object.positionQuality=v[10].toInt(); object.exposition=v[11].toInt();
+            const auto rules=prepareHazard(object);
+            const auto style=hazardStyle(rules,settings);
+            const auto actual=obstructionCommands(rules,style,settings.safetyDepth,v[0]!="OBSTRN04");
+            QVERIFY2(actual==v[12],(line+" actual: "+actual).constData());
+            QVERIFY2(style.displayBase==bool(v[13].toInt()),line.constData());
+            ++rows;
+        }
+        QCOMPARE(rows,296);
     }
 };
 

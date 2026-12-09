@@ -65,6 +65,8 @@ public:
     void fitAll();
     // 切换同一视口的绘图设备，保留相机、已加载的单元和点选状态。
     void setGpuRenderingEnabled(bool enabled);
+    // 在独立 PC 海图上选择项目的附加尺度辅助显示。
+    void setScaleGuidesEnabled(bool enabled);
     // 首帧使用硬件 OpenGL 引擎后返回 true。
     bool gpuRenderingEnabled() const;
     // 返回当前硬件渲染器名称；普通 QWidget 绘图时返回空字符串。
@@ -114,6 +116,8 @@ private:
     QTransform mapTransform() const;
     // 同一拼图共享选择区间；跨档时等待新归属后再绘制或点选。
     bool frameScaleMatches() const;
+    // 只有独立 PC 宿主开启尺度辅助时，才计算用途接边和局部尺度区域。
+    void rebuildScaleGuides();
     // 以屏幕坐标寻找处于当前绘制次序最上方的命中单元。
     int pickCell(const QPointF& screen) const;
 
@@ -124,6 +128,7 @@ private:
     std::shared_ptr<const ChartQuilt> quilt_;
     std::vector<QuiltLayer> layers_;
     bool quiltFrame_ = false;
+    bool scaleGuidesEnabled_ = false;
     ColorScheme scheme_ = ColorScheme::Day;
     DepthDisplaySettings depthSettings_;
     QPointF center_;

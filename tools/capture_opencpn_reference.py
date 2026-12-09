@@ -18,12 +18,14 @@ import subprocess
 import tempfile
 import time
 import zipfile
+from xml.etree import ElementTree
 
 from PIL import Image
 
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_TAG = "Release_5.14.2"
+SCHEME_IDS = {"DAY_BRIGHT": 1, "DUSK": 2, "NIGHT": 3}
 
 
 def import_library(work, image):
@@ -53,7 +55,7 @@ def build_plugin(work, install, source, wx):
     return plugin
 
 
-def configure(folder, charts, lat, lon, ppm, safety, symbolized, config_version, show_soundings, separate_depth=None, class_filter=""):
+def configure(folder, charts, lat, lon, ppm, safety, symbolized, config_version, show_soundings, separate_depth=None, class_filter="", scheme="DAY_BRIGHT", paper_points=False):
     config = f"""[Settings]
 ConfigVersionString={config_version}
 NavMessageShown=1
@@ -76,7 +78,7 @@ FrameWinPosY=0
 bShowS57Text=1
 bShowS57ImportantTextOnly=0
 nDisplayCategory=79
-nSymbolStyle=76
+nSymbolStyle={ord("R" if paper_points else "L")}
 nBoundaryStyle={ord("O" if symbolized else "N")}
 bShowSoundg={int(show_soundings)}
 bShowMeta=0
@@ -92,7 +94,7 @@ S52_MAR_DEEP_CONTOUR=30
 S52_MAR_TWO_SHADES=0
 S52_DEPTH_UNIT_SHOW=1
 ZoomDetailFactorVector=0
-nColorScheme=1
+nColorScheme={SCHEME_IDS[scheme]}
 [Settings/MSWFonts]
 en_US-cdd49e1d=ChartTexts:1;9;-24;0;0;0;400;0;0;0;1;0;0;2;32;Microsoft YaHei UI:rgb(0, 0, 0)
 [Canvas]
@@ -150,8 +152,14 @@ def capture(exe, profile, charts, plugin, args, cell_id):
     profile.mkdir()
     (profile / "plugins").mkdir()
     shutil.copy(plugin, profile / "plugins")
-    config = configure(profile, charts, args.lat, args.lon, args.ppm, args.safety, bool(args.s64_base or args.s64_standard),
-                       args.config_version, args.show_soundings, args.safety_depth, args.class_filter)
+    config = configure(profile, charts, args.lat, args.lon, args.ppm, args.safety, bool(args.s64_chart),
+                       args.config_version, args.show_soundings, args.safety_depth, args.class_filter, args.scheme, args.paper_points)
+    sparse_land = None
+    if args.standard_scene == "topmark":
+        # 顶标落在陆面，大部分窗口为 LANDA。简化表留空时，不能用最少颜色数筛掉正确帧。
+        color = ElementTree.parse(exe.parent / "s57data/chartsymbols.xml").find(
+            f".//color-table[@name='{args.scheme}']/color[@name='LANDA']")
+        sparse_land = tuple(int(color.get(channel)) for channel in "rgb")
     capture_dir = profile / "capture"
     capture_dir.mkdir()
     process = subprocess.Popen([str(exe), "-p", "-c", str(profile), "-D"], cwd=exe.parent,
@@ -179,7 +187,14 @@ def capture(exe, profile, charts, plugin, args, cell_id):
                         colors = image.getcolors(image.width * image.height)
                         # SENC conversion finishes asynchronously; ignore startup/base-map frames.
                         senc = exe.parent / "SENC"
-                        if len(colors) > 12 and any(senc.glob(f"*_{cell_id}.S57")):
+                        if sparse_land is None:
+                            chart_colors = len(colors) > 12
+                        else:
+                            # 原版以通道值/256 着色，在颜色缓冲取整后可与 RGB 表相差一个色阶。
+                            count, dominant = max(colors)
+                            chart_colors = (count > image.width * image.height // 2 and
+                                            all(abs(a-b) <= 1 for a,b in zip(dominant,sparse_land)))
+                        if chart_colors and any(senc.glob(f"*_{cell_id}.S57")):
                             stable = stable + 1 if pixels == previous else 0
                             previous = pixels
                             if stable >= 2:
@@ -188,6 +203,13 @@ def capture(exe, profile, charts, plugin, args, cell_id):
                                 if mariner.exists():
                                     state = json.loads(mariner.read_text(encoding="utf-8"))
                                     camera["marinerSafetyDepth"] = state["OpenCPN S52PLIB Safety Depth"]
+                                    symbol_style = state["OpenCPN S52PLIB SymbolStyle"]
+                                    if symbol_style != ord("R" if args.paper_points else "L"):
+                                        raise RuntimeError(f"OpenCPN symbol style differs from requested: {symbol_style}")
+                                    if args.standard_scene == "topmark" or args.paper_points:
+                                        camera["marinerSymbolStyle"] = symbol_style
+                                    if camera["appColorScheme"] != SCHEME_IDS[args.scheme]:
+                                        raise RuntimeError(f"OpenCPN did not apply {args.scheme}: {camera}")
                                     expected = (args.safety, args.safety_depth if args.safety_depth is not None else args.safety)
                                     if (camera["marinerSafetyContour"], camera["marinerSafetyDepth"]) != expected:
                                         raise RuntimeError(f"Mariner settings differ from requested {expected}: {camera}")
@@ -224,8 +246,13 @@ def main():
     cells = parser.add_mutually_exclusive_group()
     cells.add_argument("--s64-base", type=Path, help="IHO S-64 3.0(.3) 的原始 AA5DBASE.000，聚焦沉船与岩礁")
     cells.add_argument("--s64-standard", type=Path, help="IHO S-64 3.0(.3) 中带普通灯与扇区灯的 AA5STNDR.000")
+    cells.add_argument("--s64-other", type=Path, help="IHO S-64 3.0(.3) 的 AA5OTHER.000")
+    parser.add_argument("--other-scene", choices=("landmarks", "wrecks", "obstructions"), help="AA5OTHER 的固定局部，默认陆标组")
+    parser.add_argument("--standard-scene", choices=("lights","topmark"), help="AA5STNDR 的灯光组或独立顶标")
+    parser.add_argument("--paper-points", action="store_true", help="切换原版到纸图点表")
     parser.add_argument("--mariner-hide", metavar="CLASS", help="逐类诊断，MARINERS_STANDARD 模式开启除指定类以外的全部类。传 NONE 为全开对照")
     parser.add_argument("--show-soundings", action="store_true", help="在相同相机下打开独立 SOUNDG")
+    parser.add_argument("--scheme", choices=tuple(SCHEME_IDS), default="DAY_BRIGHT", help="原版应用的海图配色")
     parser.add_argument("--safety", type=int, default=10, choices=(5,10,11),
                         help="原版只公开一个开关，同时应用于安全等深线和安全水深")
     parser.add_argument("--source-build", type=Path, help="capture_opencpn_reference_build.py 生成的独立参考构建目录")
@@ -234,6 +261,11 @@ def main():
     parser.add_argument("--lon", type=float)
     parser.add_argument("--ppm", type=float)
     args = parser.parse_args()
+    if args.other_scene and not args.s64_other:
+        parser.error("--other-scene requires --s64-other")
+    if args.standard_scene and not args.s64_standard:
+        parser.error("--standard-scene requires --s64-standard")
+    args.s64_chart = args.s64_base or args.s64_standard or args.s64_other
     args.class_filter = ""
     if args.mariner_hide:
         with (args.install / "s57data/s57objectclasses.csv").open(encoding="latin1", newline="") as stream:
@@ -245,7 +277,10 @@ def main():
         parser.error("--source-build and --safety-depth must be supplied together with --s64-base")
     center = (10.00525,9.84318,1.6) if args.s64_base else (39.2159234,-76.5779364,1.25)
     if args.s64_standard:
-        center = (10.1486,10.1535,.72)
+        center = (10.11207,10.00572,2.) if args.standard_scene == "topmark" else (10.1486,10.1535,.72)
+    if args.s64_other:
+        center = {"landmarks": (10.1111,10.1770,1.1), "wrecks": (10.01313,10.2831,1.25),
+                  "obstructions": (10.0895,10.26375,.82)}[args.other_scene or "landmarks"]
     args.lat, args.lon, args.ppm = (value if value is not None else default
                                     for value, default in zip((args.lat,args.lon,args.ppm),center))
     with tempfile.TemporaryDirectory(prefix="enc-reference-") as temp:
@@ -269,13 +304,14 @@ def main():
             shutil.copyfile(application, runtime / "opencpn.exe")
             source_build = {"sourceBuild": provenance}
             args.config_version = provenance["configVersion"]
-        if args.s64_base or args.s64_standard:
+        if args.s64_chart:
             # 校验官方单元本体，只把这一份基础单元交给两个互相隔离的原版进程。
-            base = (args.s64_base or args.s64_standard).resolve()
+            base = args.s64_chart.resolve()
             digest = hashlib.sha256(base.read_bytes()).hexdigest()
-            cell_id = "AA5DBASE" if args.s64_base else "AA5STNDR"
+            cell_id = "AA5DBASE" if args.s64_base else "AA5STNDR" if args.s64_standard else "AA5OTHER"
             known = {"AA5DBASE": "012d08bfc42a3c7e7a2e2032020365bb76eca00501efb9ae2c42975c4c77c743",
-                     "AA5STNDR": "a6e931ce13ba771bd69041c08357771b8b9579680110b55054219b47bca20430"}
+                     "AA5STNDR": "a6e931ce13ba771bd69041c08357771b8b9579680110b55054219b47bca20430",
+                     "AA5OTHER": "719bcc67c2ee27ae7cf6993ce3f07aa4b3e9361dee16a527b5f7f0d921050e01"}
             if base.name.upper() != cell_id + ".000" or digest != known[cell_id]:
                 raise ValueError(f"Expected the verified S-64 {cell_id} edition 1, update 0")
             cell = {"id":cell_id, "edition":1, "update":0}
@@ -284,6 +320,10 @@ def main():
             charts.mkdir()
             shutil.copyfile(base, charts / (cell_id + ".000"))
             stem = ("aa5stndr-lights-opencpn-gl" if args.s64_standard else f"aa5dbase-safety-{args.safety}-opencpn-gl")
+            if args.standard_scene == "topmark":
+                stem = "aa5stndr-topmark-" + ("paper" if args.paper_points else "simple") + "-opencpn-gl"
+            if args.s64_other:
+                stem = "aa5other-" + (args.other_scene or "landmarks") + "-opencpn-gl"
             if args.source_build:
                 stem = f"aa5dbase-contour-{args.safety}-depth-{args.safety_depth}-opencpn-source-gl"
         else:
@@ -296,8 +336,12 @@ def main():
             stem = "us5balba-352-opencpn-gl" if args.safety == 10 else f"us5balba-352-safety-{args.safety}-opencpn-gl"
         if args.mariner_hide:
             stem = stem.replace("-opencpn", "-mariner-hide-" + args.mariner_hide.lower() + "-opencpn")
+        if args.paper_points and args.standard_scene != "topmark":
+            stem = stem.replace("-opencpn", "-paper-opencpn")
         if args.show_soundings:
             stem = stem.replace("-opencpn", "-soundings-opencpn")
+        if args.scheme != "DAY_BRIGHT":
+            stem = stem.replace("-opencpn", "-" + args.scheme.lower() + "-opencpn")
         second_runtime = work / "OpenCPN2"
         shutil.copytree(runtime, second_runtime)
         first, camera, config = capture(runtime / "opencpn.exe", work / "run1", charts, plugin, args, cell["id"])
@@ -318,11 +362,11 @@ def main():
             "cell": cell,
             "camera": camera,
             "display": {"logicalDpiX":camera["windowDpi"], "logicalDpiY":camera["windowDpi"],
-                        "devicePixelRatio":1, "samples":camera["samples"], "scheme":"DAY_BRIGHT",
+                        "devicePixelRatio":1, "samples":camera["samples"], "scheme":args.scheme,
                         "safetyDepth":camera["marinerSafetyDepth"], "safetyContour":camera["marinerSafetyContour"],
                         "showSoundings":args.show_soundings, "displayCategory":2,
                         **({"upstreamCategory":"MARINERS_STANDARD", "hiddenClass":args.mariner_hide} if args.mariner_hide else {}),
-                        "symbolizedBoundaries":bool(args.s64_base or args.s64_standard), "simplifiedPoints":True, "textGroups":[-1], "showQuality":False,
+                        "symbolizedBoundaries":bool(args.s64_chart), "simplifiedPoints":not args.paper_points, "textGroups":[-1], "showQuality":False,
                         "showAtonText":False, "showLightDescriptions":True, "declutterText":True, "showAnchorInfo":False},
             "reference": {"file":filename, "version":("Release_5.14.2 source build" if source_build else "5.14.2-0+37fcbab"),
                           "captureStage":"OVERLAY_CHARTS", **source_build,

@@ -17,7 +17,7 @@ enum class PointNode { Isolated, Connected };
 class HazardReader {
 public:
     // 将读取结果写入与其他图层共享的单元。
-    explicit HazardReader(DayChart& chart) : chart_(chart) {}
+    explicit HazardReader(DayChart& chart,SencBuildSettings build={});
     // 读取更新后的点、线、面、空间引用与原始属性。
     void append(const OGRFeature& feature, HazardKind kind);
     // 在遍历水域之前固定索引条目的地址。
@@ -38,6 +38,7 @@ public:
 
 private:
     DayChart& chart_;
+    double tolerance_; // PolyTessGeo 外环简化容差，米。
     std::array<std::unordered_map<int, std::vector<std::size_t>>, 2> pointNodes_;
     // 连续经度平面几何，用于水域交集和线、面符号定位；下标指向对应类别的结果集合。
     struct Part {
@@ -46,8 +47,11 @@ private:
         std::size_t index;
         HazardKind kind;
         int anchorEdgeOrder = -1; // 部分掩蔽的线以源次序第一条可见边定位中心标记。
+        GeoPoint reference{}; // 整条源记录的 SENC 参考点，位于本部件的连续经度副本。
+        std::optional<std::int64_t> waterOrder; // 已命中的最早 SENC 序号，跨水域图层比较。
     };
     std::vector<Part> parts_;
+    std::optional<GeoPoint> cellOrigin_; // 通用 M_COVR 图层读完后取得共同的 SENC 投影原点。
     UnderwaterHazard& hazard(const Part& part);
     std::unique_ptr<CPLQuadTree, decltype(&CPLQuadTreeDestroy)> tree_{nullptr, CPLQuadTreeDestroy};
 };

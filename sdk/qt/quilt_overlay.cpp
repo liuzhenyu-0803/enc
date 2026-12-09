@@ -34,9 +34,13 @@ detail::LocalFrame drawingFrame(const OverlayFrame& frame, const ViewportCharts&
 } // namespace
 
 QuiltOverlay::QuiltOverlay(std::shared_ptr<const Catalog> catalog)
+    : QuiltOverlay(std::move(catalog),{}) {}
+
+// 普通拼图与预读沿用宿主在 UI 线程取得的建库显示密度。
+QuiltOverlay::QuiltOverlay(std::shared_ptr<const Catalog> catalog,SencBuildSettings build)
     : catalog_(catalog ? std::move(catalog) : std::make_shared<const Catalog>()),
       quilt_(*catalog_, OverlayProjection::WebMercator),
-      cache_(ChartCache::defaultBudgetBytes, OverlayProjection::WebMercator)
+      cache_(ChartCache::defaultBudgetBytes, OverlayProjection::WebMercator,build)
 {
 }
 

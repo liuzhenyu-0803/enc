@@ -3,6 +3,9 @@
 #include "chart_palette.h"
 #include "day_portrayal.h"
 #include "geo_path.h"
+#include "font_surface.h"
+#include <QFontDatabase>
+#include <QApplication>
 #include "lookup_engine.h"
 #include <enc/day_chart.h>
 #include <ogr_geometry.h>
@@ -172,6 +175,54 @@ void CoveragePortrayal::noData(QPainter& painter, const QRectF& screen, double d
     QPainterPath path;
     path.addRect(screen);
     lookupEngine().draw(painter,"AP(NODATA03)",{},path,{},screen,dpi,scheme,{});
+}
+
+// 上游画布用系统对话框粗体生成浮雕。黑白采样的对角差分决定阴影方向与透明度。
+void CoveragePortrayal::overzoom(QPainter& painter, QPoint origin, ColorScheme scheme)
+{
+    const double dpr = painter.device()->devicePixelRatioF();
+    const double screenDpi = painter.device()->logicalDpiY() * dpr;
+    const QString text = QCoreApplication::translate("ChartCanvas", "OverZoom");
+    auto dialogFont = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
+#ifdef Q_OS_WIN
+    if (qobject_cast<QApplication*>(QCoreApplication::instance())) dialogFont = QApplication::font("QMessageBox");
+#endif
+    const QString face = dialogFont.family();
+    struct Cached { QString face,text; double dpi=0; ColorScheme scheme{}; QImage image; };
+    static thread_local Cached cache;
+    if (cache.dpi != screenDpi || cache.scheme != scheme || cache.text != text || cache.face != face) {
+        int points = 40;
+        font::FontDesc glyph{face,0,7};
+        for (;;) {
+            glyph.pixels = qRound(points * screenDpi / 72.);
+            const auto metrics = font::measure(text,glyph);
+            if (points <= 10 || (metrics.width <= 500 && metrics.height <= 100)) break;
+            --points;
+        }
+#ifdef Q_OS_WIN
+        // wxMemoryDC 的字体度量位于 96 DPI 的内存设备上。
+        glyph.pixels = qRound(points * 96. / 72.);
+#endif
+        const auto metrics = font::measure(text,glyph);
+        const QSize size(std::min(metrics.width+10,metrics.width*105/100),
+                         std::min(metrics.height+10,metrics.height*105/100));
+        const auto ink = font::glyphSurface(text,glyph,size,true);
+        QImage tile(size,QImage::Format_ARGB32_Premultiplied);
+        tile.fill(Qt::transparent);
+        const int divisor = scheme == ColorScheme::Day ? 1 : scheme == ColorScheme::Dusk ? 2 : 4;
+        for (int y=1; !ink.isNull() && y<size.height()-1; ++y)
+            for (int x=1; x<size.width()-1; ++x) {
+                const int diff = (qRed(ink.pixel(x+1,y+1))-qRed(ink.pixel(x-1,y-1))) / divisor;
+                const int shade = diff>0 ? 0 : 255;
+                tile.setPixel(x,y,qPremultiply(qRgba(shade,shade,shade,std::abs(diff))));
+            }
+        cache = {face,text,screenDpi,scheme,std::move(tile)};
+    }
+    painter.save();
+    painter.resetTransform();
+    painter.setRenderHint(QPainter::SmoothPixmapTransform,false);
+    painter.drawImage(QRectF(origin.x()+4/dpr,origin.y(),cache.image.width()/dpr,cache.image.height()/dpr),cache.image);
+    painter.restore();
 }
 
 void CoveragePortrayal::indication(QPainter& painter, const QRectF& screen, double scale, int finest, ColorScheme scheme)

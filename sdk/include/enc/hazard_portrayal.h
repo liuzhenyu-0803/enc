@@ -11,7 +11,8 @@ namespace enc {
 // 标识与显示库的具体符号一一对应，None 表示无需中心符号。
 enum class HazardGlyph { None, DANGER01, DANGER02, DANGER03, WRECKS01, WRECKS04, WRECKS05, ISODGR01,
                          FOULGND1, FLTHAZ02, ACHARE02, OBSTRN01, OBSTRN03, OBSTRN11, UWTROC03, UWTROC04,
-                         LOWACC01, DANGER51, DANGER52, WRECKS07, LNDARE01, DANGER53, ISODGR51 };
+                         LOWACC01, DANGER51, DANGER52, WRECKS07, LNDARE01, DANGER53, ISODGR51,
+                         QUAPOS01, QUAPOS02, QUAPOS03, LOWACC03 };
 
 // 解码后即可确定的测深、符号属性与邻接水域阈值。推定深度只用来判断危险。
 struct HazardRules {
@@ -22,6 +23,7 @@ struct HazardRules {
     HazardGeometry geometry = HazardGeometry::Point;
     bool lowAccuracy = false, swept = false, unreliable = false;
     bool safeClearance = false; // QUASOU 列表含 7，所标数值保证净空，实际最浅水深未知。
+    int positionQuality = 0, exposition = 0;
 };
 
 // 同一份动态选择同时控制绘制、比例尺过滤和点选排序。
@@ -35,6 +37,8 @@ struct HazardStyle {
     ChartColor boundaryColor = ChartColor::CSTLN;
     StrokePattern boundaryStyle = StrokePattern::Dots;
     bool showWreckLabel = false, showSafeClearance = false; // WRECKS02 的 Wk（文字组 21）和 WRECKS07。
+    HazardGlyph qualityGlyph = HazardGlyph::LOWACC01; // lowAccuracy 为真时所用的位置质量图示。
+    bool showBoundary = true; // 线条件过程可返回空指令串，绘制和点选同时跳过其空间边。
     // 简单边线沿用显示库的 0.32 mm 宽度单位，虚线的节距独立于笔宽。
     double boundaryWidthMm() const { return boundaryWidth * 0.32; }
     std::optional<std::array<double, 2>> dashPatternMm() const;

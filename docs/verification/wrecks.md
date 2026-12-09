@@ -24,7 +24,29 @@ IHO S-64 第 73 页的基本显示图采用日间、1:60 000、两项水深均�
 
 普通有标深点状沉船的实现基线为 OpenCPN 标签 `Release_5.14.2`（`bd6986a08`）。WRECKS02 在普通点分支以“最浅水深低于请求安全等深线”为 DANGER51 的条件，等于或大于时选 DANGER52。两者都生成 Wk（文字组 21）和独立于文字组的标深。#352 的图块取自同版配色图集。项目尚未取得目标版 IHO S-52 Annex A 4.0(.4) 完整显示库，该版对 #352 的正式预期待任务 08.7 对版。[OpenCPN 条件判断与文字指令](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52cnsy.cpp#L3395) · [同版符号资源](https://github.com/OpenCPN/OpenCPN/tree/Release_5.14.2/data/s57data) · [IHO 资料状态](s52-sources.md)
 
-## OpenCPN 实机画面的 #352
+## OpenCPN 条件过程及整图对照
+
+### 点状与面状条件分支
+
+对 `Release_5.14.2` 的 `WRECKS02`、`_DEPVAL01`、`_UDWHAZ03`、`CSQUAPNT01` 和 `SNDFRM02` 原函数进行了两次独立编译和运行。每次输入 87 组点属性及相同的 87 组面属性，记录完整绘制指令和原函数实际写回的 `DISPLAYBASE` 标志。两次 174 行 TSV 的 SHA-256 均为 `1f582ea42a3f595739e442f246f1c9c8c61f1401fcc3435809755544b2b8fde0`。这些是受控属性组合。真实图幅的坐标、空间关联和像素另见上表及独立整图。[原始指令与输入](../../tests/data/portrayal-reference/wrecks02-cases.tsv) · [源码采集器](../../tools/capture_opencpn_hazard_rules.py) · [SDK 逐行比较](../../tests/wreck_portrayal_test.cpp)
+
+| 输入 | 原版输出中可观察的行为 |
+| --- | --- |
+| 无 `VALSOU`，`CATWRK=1` | 推定 20 米，仅供孤立危险判断。安全等深线和关联水域浅限都为 20 米时可升级，水域浅限降为 19.99 米时不升级。 |
+| 无 `VALSOU`，缺 `CATWRK` | `WATLEV=3` 推定 0.01 米，`WATLEV=5` 推定 0 米。非孤立普通点缺 `CATWRK` 或 `WATLEV` 时不产生普通沉船主符号。 |
+| `QUASOU` 列表含 7 | 点与面均跳过孤立危险判断。有测深的点还在 `Wk` 后、标深前输出净空图示 `WRECKS07`。 |
+| 面的已知 `VALSOU` 在 20 米两侧 | 普通面在 20 米用黑色点线并标深，20.01 米用黑色虚线，省略数字。该边线阈值固定，数字深浅色由安全水深控制。 |
+| `QUAPOS` 为 2 至 9 | 4、5、7/8 分别给出 `QUAPOS01`、`QUAPOS02`、`QUAPOS03`，其余给出 `LOWACC03`。固定版图集缺 `LOWACC03`，沿用上游缺图回退 `QUESMRK1`。面还给出 `LC(LOWACC41)`，中心质量标记排在测深前。 |
+
+复现时，在 x86 MSVC 开发者命令行运行原有采集器，并追加 `--wreck-matrix` 指定 TSV 输出。SDK 的 `wreck_portrayal` 测试逐项对照每行指令和显示类别。`CATWRK=3` 的分散残骸由查找表中的直接指令先行处理，另由该测试的 `distributedRemains` 用例覆盖。[上游 WRECKS02](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib/src/s52cnsy.cpp#L3239-L3533) · [上游危险判断](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib/src/s52cnsy.cpp#L482-L620) · [上游质量符号](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib/src/s52cnsy.cpp#L2177-L2215)
+
+### AA5OTHER 中缺少属性的沉船
+
+`AA5OTHER.000` 第 1 版、更新 0 中的点状沉船 #63 缺少 `VALSOU`、`CATWRK` 和 `WATLEV`，邻近的 #62 编码为 `CATWRK=3`。固定相机为北纬 10.01313°、东经 10.2831°，实测比例尺约 1:7745。发布版 OpenCPN 在两次隔离启动中生成相同的 2122 × 1203 RGB 帧。以锚点为中心检查 91 × 91 像素窗口，#63 周围是均匀水色，#62 的分散残骸图示有 379 个像素与水色不同。修复前 SDK 在 #63 处多画 877 个像素。[原版完整画面](../../tests/data/portrayal-reference/aa5other-wrecks-opencpn-gl.png) · [原版相机、程序、输入与指纹](../../tests/data/portrayal-reference/aa5other-wrecks-opencpn-gl.json)
+
+修复后的 Qt GL 和原生 GL 分别重绘完整视口，两次均为 **0 / 2,552,766 像素差异**，RGB SHA-256 为 `ae90b06f27812eee47cf5bbb2f158e0487a9a4b5698cac0879055392c83d0cd7`。在启用 `ENC_TEST_OPENCPN_PIXELS` 的固定环境构建中，运行 `ctest --test-dir build/task15 -C Release -R '^opencpn_s64_wrecks_native$' --output-on-failure` 可复放原生整图。
+
+### 巴尔的摩港实图
 
 用固定标签的原始 WRECKS02 及其调用的深度、质量和孤立危险函数独立重放 #352。输入为表中的 S-57 属性、水深面 #373 和 10 米安全设置，米制。上游依次输出 `SY(DANGER51)`、`TX('Wk',3,1,2,'15110',2,0,CHBLK,21)`、`SY(SOUNDS13)` 和 `SY(SOUNDS51)`。仅把安全等深线改为 3.1 米，首指令变为 `SY(DANGER52)`。以 QUASOU=7 构造安全净空用例时，上游在文字之后、数字之前插入 `SY(WRECKS07)`。[条件函数源代码](https://github.com/OpenCPN/OpenCPN/blob/bd6986a0854d89c662a3d3cab011e629337fcb88/libs/s52plib/src/s52cnsy.cpp#L3239) · [SDK 规则与原始图块回归](../../tests/wreck_portrayal_test.cpp)
 

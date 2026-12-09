@@ -57,6 +57,10 @@ void MainWindow::addDisplayControls(QToolBar* bar)
         connect(map_, &enc::qt::MapView::depthDisplayChanged, this, sync);
         sync();
     };
+    auto* guides = menu->addAction(tr("附加尺度提示（用途接边和局部倍率）"));
+    guides->setObjectName("scaleGuides");
+    guides->setCheckable(true);
+    connect(guides, &QAction::toggled, map_, &enc::qt::MapView::setScaleGuidesEnabled);
     auto* cats = new QActionGroup(menu);
     const QStringList titles{tr("基本显示"), tr("标准显示"), tr("其他显示（全部类别）")};
     for (int i = 0; i < titles.size(); ++i)
@@ -67,8 +71,10 @@ void MainWindow::addDisplayControls(QToolBar* bar)
          [](Settings& s,bool value){s.symbolizedBoundaries = value;});
     bind(menu,tr("简化点符号"), "simplifiedPoints", nullptr, [](const Settings& s){return s.simplifiedPoints;},
          [](Settings& s,bool value){s.simplifiedPoints = value;});
+    bind(menu,tr("海图元对象"), "showMeta", nullptr, [](const Settings& s){return s.showMeta;},
+         [](Settings& s,bool value){s.showMeta = value;});
     bind(menu,tr("测量质量叠加"), "showQuality", nullptr, [](const Settings& s){return s.showQuality;},
-         [](Settings& s,bool value){s.showQuality = value;});
+         [](Settings& s,bool value){s.showQuality = value; if (value) s.showMeta = true;});
     bind(menu,tr("锚泊信息"), "showAnchorInfo", nullptr, [](const Settings& s){return s.showAnchorInfo;},
          [](Settings& s,bool value){s.showAnchorInfo = value;});
     bind(menu,tr("航标名称"), "showAtonText", nullptr, [](const Settings& s){return s.showAtonText;},

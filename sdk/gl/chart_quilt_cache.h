@@ -11,7 +11,7 @@ namespace enc::gl::quilt {
 inline std::size_t decodedBytes(const DayChart& c) {
     using namespace memory;
     auto b=sizeof(c)+c.error.capacity()+storage(c.features)+storage(c.soundings)+records(c.objects)+storage(c.navPoints)+
-           storage(c.wrecks)+storage(c.obstructions)+storage(c.lookupFeatures)+storage(c.seabedEdges);
+           storage(c.wrecks)+storage(c.obstructions)+storage(c.lookupFeatures)+storage(c.seabedEdges)+storage(c.sencEdgeUses);
     for (const auto& f:c.features) {
         b+=polygons(f.areas)+rings(f.lines)+storage(f.lineEdges);
         for(const auto& edges:f.lineEdges) b+=storage(edges);
@@ -22,6 +22,10 @@ inline std::size_t decodedBytes(const DayChart& c) {
             b+=polygons(h.areas)+storage(h.edges)+storage(h.quality)+storage(h.technique)+storage(h.status)+storage(h.waters);
             for (const auto& e:h.edges) b+=storage(e.points);
             for (const auto& w:h.waters) b+=w.objectClass.capacity();
+            if (h.portrayalWaters) {
+                b+=storage(*h.portrayalWaters);
+                for (const auto& w:*h.portrayalWaters) b+=w.objectClass.capacity();
+            }
         }
     };
     hazards(c.wrecks); hazards(c.obstructions);
@@ -47,13 +51,25 @@ class Cache {
         std::list<Key>::iterator position;
     };
     std::list<Key> recent_;
+    const SencBuildSettings build_;
     std::map<Key,Entry> entries_;
     void trim(std::size_t reserve) {
         while (stats.bytes>stats.budgetBytes-reserve) {
             auto old=entries_.find(recent_.back());
+            // 轮到编译图层时，先回收最久未用且已有编译图层的源副本；独立的预读源图维持原有顺序。
+            if (old->second.layer) {
+                for (auto key=recent_.rbegin();key!=recent_.rend();++key) {
+                    if (key->compiled) continue;
+                    const auto layer=entries_.lower_bound({key->id,true,{}});
+                    if (layer!=entries_.end() && layer->first.id==key->id) {
+                        old=entries_.find(*key);
+                        break;
+                    }
+                }
+            }
             stats.bytes-=old->second.bytes;
             if (old->second.layer) --stats.compiledEntries; else --stats.entries;
-            recent_.pop_back();
+            recent_.erase(old->second.position);
             entries_.erase(old);
             ++stats.evictions;
         }
@@ -68,7 +84,7 @@ class Cache {
     }
 public:
     QuiltCacheStats stats;
-    explicit Cache(std::size_t budget) { stats.budgetBytes=budget; }
+    Cache(std::size_t budget,SencBuildSettings build) : build_(build) { stats.budgetBytes=budget; }
     // GL 线程发布已完成的容量快照。工作队列只读原子字节数，淘汰仅移除缓存对图层的持有。
     void refresh() {
         for (auto& pair:entries_) {
@@ -99,7 +115,7 @@ public:
             ++stats.prefetchDecodes;
         }
         ++stats.decodes;
-        auto value=std::make_shared<DayChart>(readDayChart(cell,cancel));
+        auto value=std::make_shared<DayChart>(readDayChart(cell,cancel,build_));
         if (!value->error.empty() || (cancel && cancel())) return value;
         const auto bytes=decodedBytes(*value);
         if (bytes>stats.budgetBytes || (prefetch && bytes>stats.budgetBytes-stats.bytes)) return value;

@@ -70,6 +70,20 @@ OverlayCanvas::OverlayCanvas(std::shared_ptr<const enc::qt::ChartOverlay> refere
     native_->setGeometry(rect());
 }
 
+void OverlayCanvas::setChartPalette(enc::ColorScheme scheme, std::shared_ptr<const enc::gl::HazardSymbols> symbols)
+{
+    scheme_=scheme;
+    if (native_) native_->setSymbols(std::move(symbols));
+    update();
+}
+
+void OverlayCanvas::setShowMeta(bool enabled)
+{
+    settings_.showMeta=enabled;
+    if (native_) native_->update();
+    update();
+}
+
 // 独立测深点沿用原生与 Qt 共用的显示设置。
 void OverlayCanvas::setSoundings(bool enabled)
 {
@@ -147,7 +161,7 @@ void OverlayCanvas::paintEvent(QPaintEvent*)
         if (quilt_)
             quilt_->paint(painter, view, settings_);
         else
-            overlay_->paint(painter, view, settings_);
+            overlay_->paint(painter, view, settings_, scheme_);
     }
 }
 

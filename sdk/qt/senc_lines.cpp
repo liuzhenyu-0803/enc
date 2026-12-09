@@ -1,5 +1,6 @@
 // o_senc.cpp 的制图线简化先作用于一条原始空间边的中间点，连接节点单独保留。
 #include "senc_lines.h"
+#include "lookup_engine.h"
 #include "../src/senc_coordinates.h"
 #include "../src/senc_edge_order.h"
 #include <algorithm>
@@ -10,10 +11,12 @@ namespace {
 constexpr double rad = senc::radians, radius = senc::radius;
 using senc::northing;
 }
-SencLines::SencLines(const GeoPoint& origin, int scale, double longitude, OverlayProjection projection)
-    : origin_(origin), north_(northing(origin.lat)), scale_(scale), longitude_(longitude),
+SencLines::SencLines(const GeoPoint& origin, const DayChart& chart, double longitude, OverlayProjection projection)
+    : origin_(origin), north_(northing(origin.lat)), scale_(chart.compilationScale), longitude_(longitude),
       projection_(projection)
 {
+    for (bool symbolized : {false,true})
+        connectors_[symbolized]=senc::connectorDirections(chart.sencEdgeUses,chart.objects,lookupEngine(),symbolized);
 }
 
 int SencLines::add(const Ring& points, const std::vector<LineEdgeEnd>& edges)
@@ -36,7 +39,7 @@ int SencLines::addEdge(const Ring& points, bool reversed, int recordId)
         if (found != edgeIndices_.end())
             return found->second;
     }
-    const auto i = add(points, {{points.size() - 1, reversed}});
+    const auto i = add(points, {{points.size() - 1, reversed, recordId}});
     if (recordId > 0)
         edgeIndices_.emplace(key, i);
     return i;
@@ -81,7 +84,7 @@ QPainterPath SencLines::compile(const Line& line, double tolerance) const
         const auto last = edge.end;
         if (last <= first || last >= line.meters.size())
             break;
-        senc::edgeRuns(first,edge,tolerance,[&](std::size_t i) {
+        senc::edgeRuns(first,edge,senc::connectorReversed(connectors_[symbolized_],edge.recordId,edge.reversed),tolerance,[&](std::size_t i) {
             const auto p=line.meters[i];
             return std::make_pair(p.x(),p.y());
         },[&](const auto& indices) {
@@ -93,9 +96,10 @@ QPainterPath SencLines::compile(const Line& line, double tolerance) const
     return result;
 }
 
-const QPainterPath& SencLines::cached(int index, double pixelsPerMm) const
+const QPainterPath& SencLines::cached(int index, double pixelsPerMm, bool symbolized) const
 {
-    if (density_ != pixelsPerMm) {
+    if (density_ != pixelsPerMm || symbolized_ != symbolized) {
+        symbolized_ = symbolized;
         for (const auto& l : lines_)
             l.path = {};
         density_ = pixelsPerMm;
@@ -106,18 +110,18 @@ const QPainterPath& SencLines::cached(int index, double pixelsPerMm) const
     return line.path;
 }
 
-QPainterPath SencLines::path(int index, double pixelsPerMm) const
+QPainterPath SencLines::path(int index, double pixelsPerMm, bool symbolized) const
 {
     const std::lock_guard<std::mutex> guard(mutex_);
-    return cached(index, pixelsPerMm);
+    return cached(index, pixelsPerMm, symbolized);
 }
 
-QPainterPath SencLines::path(const std::vector<int>& indices, double pixelsPerMm) const
+QPainterPath SencLines::path(const std::vector<int>& indices, double pixelsPerMm, bool symbolized) const
 {
     const std::lock_guard<std::mutex> guard(mutex_);
     QPainterPath lines;
     for (int i : indices)
-        lines.addPath(cached(i, pixelsPerMm));
+        lines.addPath(cached(i, pixelsPerMm, symbolized));
     return lines;
 }
 std::size_t SencLines::bytes() const
@@ -125,6 +129,7 @@ std::size_t SencLines::bytes() const
     const std::lock_guard<std::mutex> guard(mutex_);
     std::size_t n = sizeof(*this) + sizeof(Line) * lines_.capacity() +
                     edgeIndices_.size() * (sizeof(void*) * 4 + sizeof(int) * 3);
+    for (const auto& table:connectors_) n+=table.size()*(sizeof(void*)*4+sizeof(std::pair<int,bool>));
     for (const auto& l : lines_)
         n += l.meters.capacity() * sizeof(QPointF) + l.edges.capacity() * sizeof(LineEdgeEnd) +
              std::size_t(l.path.capacity()) * sizeof(QPainterPath::Element);

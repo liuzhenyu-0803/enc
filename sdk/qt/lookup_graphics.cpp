@@ -386,15 +386,16 @@ void paintComplexLine(QPainter& painter, const Graphic& graphic, const Palette& 
         if (!pending.isEmpty()) submit(pending,pendingColor,pendingWidth);
         pending = QPainterPath{};
     };
-    const auto stroke = [&](const QPainterPath& line, QColor color, double width) {
+    const auto stroke = [&](const QPainterPath& line, QColor color, double width, bool batchable = true) {
         if (!gl) { submit(line,color,width); return; }
-        if (pendingColor != color || pendingWidth != width || color.alpha() != 255) flush();
-        if (color.alpha() != 255) { submit(line,color,width); return; }
+        if (pendingColor != color || pendingWidth != width || !batchable) flush();
+        if (!batchable) { submit(line,color,width); return; }
         pendingColor = color;
         pendingWidth = width;
         pending.addPath(line);
     };
     const auto box=graphic.inkBounds;
+    double tailWidth=1.5; // draw_lc_poly 的初始 GL 线宽，完整图案会将其改为最后一笔的宽度。
     const double reach=std::hypot(std::max(std::abs(box.left()),std::abs(box.right())),
                                   std::max(std::abs(box.top()),std::abs(box.bottom()))) * pixelsPerMm + 2;
     const auto visible = clip.adjusted(-reach, -reach, reach, reach);
@@ -412,14 +413,16 @@ void paintComplexLine(QPainter& painter, const Graphic& graphic, const Palette& 
         // 在直边参数上裁出可见区间，即使极长的边横贯一个像素窗口也不遍历整条边。
         const double mid = QPointF::dotProduct(visible.center() - edge.p1(), u);
         const double half = .5 * (std::abs(u.x()) * visible.width() + std::abs(u.y()) * visible.height());
-        const double first = std::max(0., std::floor((mid - half) / step) * step);
+        const double first = std::max(0., std::floor((mid - half) / step));
         const double last = std::min(length, mid + half);
-        if (first > last) continue;
+        if (first * step > last) continue;
         const double radians = gl ? std::atan2(float(edge.dy()),float(edge.dx())) : std::atan2(u.y(),u.x());
         const double angle = radians * 180.0 / 3.141592653589793;
         // draw_lc_poly 的条件为 s + sym_len < seg_len，恰好一个周期也只画短线。
-        const double full = std::max(0.,std::ceil(length / step)-1.) * step;
-        for (double d = first; d < full && d <= last; d += step) {
+        const double count = std::max(0.,std::ceil(length / step)-1.);
+        const double full = count * step;
+        for (double repeat = first; repeat < count && repeat * step <= last; ++repeat) {
+            const double d = repeat * step;
             const auto anchor = edge.p1() + u*d;
             QTransform placement;
             placement.translate(anchor.x(),anchor.y());
@@ -442,23 +445,26 @@ void paintComplexLine(QPainter& painter, const Graphic& graphic, const Palette& 
                 else {
                     const double pixelWidth = ink.penWidth * std::max(1.,std::floor(pixelsPerMm*ratio/5.));
                     if (gl) {
-                        // ST0 是实墨，直接提交着色器对应的 RGB8。经 Qt 预乘一次会将
-                        // 底图引入本应同色的连续笔迹；半透明各档仍保留真实覆盖率。
-                        if (ink.transparency == 0) color = glChartColor(painter,color);
-                        else color = QColor::fromRgbF(color.red()/256.,color.green()/256.,color.blue()/256.,
-                                                     (4-ink.transparency)/4.);
-                        stroke(glHpglStroke(ink.centerline,placement,anchor,radians,pixelsPerMm),color,pixelWidth);
+                        // RenderFromHPGL 以 256 归一化笔刷的 alpha，ST0 对应 255/256。
+                        if (ink.transparency == 0) {
+                            color = glChartColor(painter,color);
+                            color.setAlphaF(255./256.);
+                        } else color = QColor::fromRgbF(color.red()/256.,color.green()/256.,color.blue()/256.,
+                                                       (4-ink.transparency)/4.);
+                        stroke(glHpglStroke(ink.centerline,placement,anchor,radians,pixelsPerMm),color,pixelWidth,
+                               ink.transparency == 0);
                     } else {
                         stroke(placement.map(ink.centerline),color,pixelWidth);
                     }
                 }
             }
         }
+        if (gl && full>0) tailWidth=graphic.ink.back().penWidth*std::max(1.,std::floor(pixelsPerMm*ratio/5.));
         if (!visibleSource && last >= full && length > full) {
             const auto color = palette.colors.value(graphic.ink.front().color);
             QPainterPath tail(edge.p1() + u * full);
             tail.lineTo(edge.p2());
-            stroke(tail,gl ? glChartColor(painter,color) : color,gl ? 2. : 1.);
+            stroke(tail,gl ? glChartColor(painter,color) : color,gl ? tailWidth : 1.);
         }
     }
     flush();

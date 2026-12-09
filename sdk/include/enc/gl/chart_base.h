@@ -44,6 +44,9 @@ struct ChartBaseMesh {
     std::vector<int> objectsAt(double x, double y, int priority = -1, double worldPixels = 1., bool covered = true) const;
 };
 
+// CPU 顶点查询裁到视口。原生渲染器可保留邻近端点，由 GPU 决定屏幕边缘的亚像素覆盖。
+enum class AreaClip { Viewport, Gpu };
+
 // 按单元准备有效覆盖、地理路径与安全线候选；不需要窗口系统或 GL 上下文。
 // 支持有深度的 DEPARE、面 LNDARE、实线/虚线/雷达岸线、等深线和海底拓扑安全边。
 // 复杂定位质量岸线、未测水域图案、点符号和注记属于基础面线之外的图示。
@@ -62,6 +65,8 @@ public:
     // 准备宿主帧缓冲绘制与点选共用的快照。
     ChartBaseMesh mesh(const ChartBaseView& view, const DepthDisplaySettings& settings,
                        const ChartPalette& palette, bool includeLines=true) const;
+    ChartBaseMesh mesh(const ChartBaseView& view, const DepthDisplaySettings& settings,
+                       const ChartPalette& palette, bool includeLines, AreaClip areaClip) const;
     // 按本单元内的源编号取属性；无源记录的合成数据不参与要素查询。
     // 供显示表中 AC/AP 共用的裁剪及剖分。
     std::vector<Vertex> fillArea(const ChartBaseView&, const std::vector<Polygon>&, std::array<std::uint8_t,3> color) const;

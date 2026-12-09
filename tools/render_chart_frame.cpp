@@ -84,7 +84,7 @@ QImage render(const QJsonObject& manifest, const QString& directory, const QStri
     const double dy = (size.height()/2 - camera.value("centerY").toDouble())/dpr;
     chartFrame.worldToScreen = frame.worldToScreen * QTransform::fromTranslate(dx,dy);
     const auto cell = referenceCell(manifest.value("cell").toObject(), directory);
-    auto chart = enc::readDayChart(cell);
+    auto chart = enc::readDayChart(cell,{},enc::SencBuildSettings{settings.displayPixelsPerMm});
     // 单类剔除供定位两条路径的画面差异；常规验收始终重绘完整单元。
     if (!omit.isEmpty()) {
         const auto name=omit.toStdString();

@@ -50,7 +50,8 @@ BaseStrokes::BaseStrokes(const DayChart& chart):compilationScale_(chart.compilat
     std::sort(levels_.begin(),levels_.end());
 }
 void BaseStrokes::append(ChartBaseMesh& mesh,const ChartBase& base,const ChartBaseView& v,
-                         const DepthDisplaySettings& settings,double dpi,const ChartPalette& palette,const AreaGraphics& graphics) {
+                         const DepthDisplaySettings& settings,double dpi,const ChartPalette& palette,const AreaGraphics& graphics,const senc::ConnectorDirections& connectors,bool connectorsChanged) {
+    if (connectorsChanged) density_=0;
     const double density=settings.displayPixelsPerMm>0 ? settings.displayPixelsPerMm : dpi/25.4;
     profile::Timer strokeTimer(profile::BaseStrokes);
     if (density_!=density) {
@@ -64,7 +65,7 @@ void BaseStrokes::append(ChartBaseMesh& mesh,const ChartBase& base,const ChartBa
             std::size_t first=0;
             for (const auto& edge:part.topology) {
                 if (edge.end<=first || edge.end>=part.world.size()) break;
-                senc::edgeRuns(first,edge,tolerance,[&](auto i){auto p=part.meters[i];return std::make_pair(p.x,p.y);},
+                senc::edgeRuns(first,edge,senc::connectorReversed(connectors,edge.recordId,edge.reversed),tolerance,[&](auto i){auto p=part.meters[i];return std::make_pair(p.x,p.y);},
                     [&](const auto& indices){for (std::size_t i=1;i<indices.size();++i) part.segments.emplace_back(indices[i-1],indices[i]);});
                 first=edge.end;
             }

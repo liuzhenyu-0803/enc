@@ -52,6 +52,17 @@ int appendFeatureInfo(const OGRFeature& feature, DayChart& chart)
     info.objectClass = feature.GetDefnRef()->GetName();
     info.recordId = feature.GetFieldAsInteger("RCID");
     info.sourceOrder = feature.GetFID();
+    // 空间边遍历结束后，仅保留绘制连接段或覆盖边仲裁所需的引用。
+    const int primitive = feature.GetFieldAsInteger("PRIM");
+    if (primitive == 2 || primitive == 3) {
+        int idsCount=0, kindsCount=0, directionsCount=0;
+        const auto ids=feature.GetFieldAsIntegerList("NAME_RCID",&idsCount);
+        const auto kinds=feature.GetFieldAsIntegerList("NAME_RCNM",&kindsCount);
+        const auto directions=feature.GetFieldAsIntegerList("ORNT",&directionsCount);
+        if (idsCount==kindsCount && idsCount==directionsCount)
+            for (int i=0;i<idsCount;++i)
+                if (kinds[i]==130) chart.sencEdgeUses.push_back({ids[i],int(chart.objects.size()-1),primitive,directions[i]==2});
+    }
     for (int i = 0; i < feature.GetFieldCount(); ++i) {
         if (!feature.IsFieldSetAndNotNull(i))
             continue;

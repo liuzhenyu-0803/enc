@@ -1,6 +1,7 @@
 // 多图幅场景独立的串行任务队列，只在界面线程发布与当前相机匹配的帧。
 #include "quilt_scene_layer.h"
 #include "overlay_canvas.h"
+#include "senc_build_settings.h"
 #include <enc/catalog.h>
 #include <QFutureWatcher>
 #include <QLabel>
@@ -82,11 +83,11 @@ void QuiltSceneLayer::start()
         canvas_->quiltFramePublished();
     });
     const double dpi=canvas_->physicalDpiX();
-    watcher->setFuture(QtConcurrent::run(&workers_, [worker = worker_, frame, token, dpi]() -> Result {
+    watcher->setFuture(QtConcurrent::run(&workers_, [worker = worker_, frame, token, dpi, build=sencBuildSettings(*canvas_)]() -> Result {
         if (token->load())
             return {};
         if (!worker->overlay)
-            worker->overlay = std::make_shared<enc::qt::QuiltOverlay>(worker->catalog);
+            worker->overlay = std::make_shared<enc::qt::QuiltOverlay>(worker->catalog,build);
         return {worker->overlay, worker->overlay->prepare(frame, [token] { return token->load(); },
                                                          OverlayCanvas::referenceSettings(),dpi)};
     }));

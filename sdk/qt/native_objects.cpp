@@ -226,7 +226,7 @@ NativeObjects buildNativeObjects(const Cell& cell, const DayChart& chart, int ar
         }
     }
     if (style.lowAccuracy)
-        addMark(HazardGlyph::LOWACC01);
+        addMark(style.qualityGlyph);
     atlas.finish(result);
     return result;
 }

@@ -2,6 +2,7 @@
 #include "main_window.h"
 #include "feature_inspector.h"
 #include "overlay_scene.h"
+#include "senc_build_settings.h"
 #include <enc/qt/chart_cache.h>
 #include <enc/qt/chart_quilt.h>
 #include <enc/qt/map_view.h>
@@ -46,7 +47,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     workers_.setMaxThreadCount(1);
     // 拼图参考窗口与主地图有独立的串行队列；换场景时旧任务仍可安全收尾。
     overlayWorkers_.setMaxThreadCount(1);
-    chartCache_ = std::make_shared<enc::qt::ChartCache>();
+    chartCache_ = std::make_shared<enc::qt::ChartCache>(enc::qt::ChartCache::defaultBudgetBytes,
+        enc::qt::OverlayProjection::Geographic,sencBuildSettings(*this));
 
     auto* bar = addToolBar(tr("海图"));
     bar->setMovable(false);

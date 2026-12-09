@@ -50,19 +50,37 @@ QJsonObject replay(const QString& dir) {
         host.ctx.functions()->glFinish();
         prep.push_back(ready-begin); send.push_back(submitted-begin); complete.push_back(now()-begin);
     };
-    QJsonArray stops,decodes;
+    QJsonArray stops,decodes,stopDetails;
+    const bool profiling=qEnvironmentVariableIsSet("ENC_NATIVE_PROFILE");
+    enc::gl::profile::Totals stages{};
     for (const auto& v:{overview,harbor,overview,harbor}) {
+        stages={};
+        if (profiling) enc::gl::profile::active=&stages;
         const double start=stops.isEmpty()?0.:now();
         draw(v);
         stops.append(now()-start);
-        decodes.append(qint64(quilt.cacheStats().decodes));
+        enc::gl::profile::active=nullptr;
+        // 停靠计时结束后读取快照，保留原有计时边界和每轮一次的缓存刷新。
+        const auto cache=quilt.cacheStats();
+        decodes.append(qint64(cache.decodes));
+        QJsonObject stop{{"prepare_ms",prep.back()},{"submit_ms",send.back()},{"complete_ms",complete.back()},
+                         {"decodes",qint64(cache.decodes)},{"compiled_layers",qint64(cache.preparedLayers)},
+                         {"cache_hits",qint64(cache.hits)},{"cache_evictions",qint64(cache.evictions)},
+                         {"cached_sources",qint64(cache.entries)},{"cached_layers",qint64(cache.compiledEntries)},
+                         {"cache_bytes",qint64(cache.bytes)}};
+        if (profiling) {
+            QJsonObject durations;
+            for (std::size_t i=0;i<stages.size();++i) durations[enc::gl::profile::names[i]]=stages[i].ms;
+            stop["stage_ms"]=durations;
+        }
+        stopDetails.append(stop);
     }
     if (decodes!=QJsonArray{1,3,3,3}) throw std::runtime_error("Unexpected chart decodes along the route");
     const auto first=host.target->toImage();
     prep.clear(); send.clear(); complete.clear();
-    enc::gl::profile::Totals stages{};
+    stages={};
     std::vector<enc::gl::profile::Totals> trace;
-    if (qEnvironmentVariableIsSet("ENC_NATIVE_PROFILE")) enc::gl::profile::active=&stages;
+    if (profiling) enc::gl::profile::active=&stages;
     for (int step=1;step<=64;++step) {
         const int shift=step<=16?step:step<=48?32-step:step-64;
         auto v=harbor;
@@ -78,7 +96,7 @@ QJsonObject replay(const QString& dir) {
     const auto stats=quilt.cacheStats();
     quilt.release();
     QJsonObject result{{"renderer",renderer},{"gl",glVersion},{"window",QJsonArray{size.width(),size.height()}},{"dpi",dpi},
-            {"stops_ms",stops},{"decodes",decodes},{"moving_frames",int(prep.size())},{"prepare_ms",times(prep)},
+            {"stops_ms",stops},{"stop_details",stopDetails},{"decodes",decodes},{"moving_frames",int(prep.size())},{"prepare_ms",times(prep)},
             {"submit_ms",times(send)},{"complete_ms",times(complete)},{"cache_bytes",qint64(stats.bytes)},
             {"cache_hits",qint64(stats.hits)},{"compiled_layers",qint64(stats.preparedLayers)},
             {"cached_layers",qint64(stats.compiledEntries)},{"cached_sources",qint64(stats.entries)},
@@ -87,7 +105,7 @@ QJsonObject replay(const QString& dir) {
     const auto glyphs=enc::qt::nativeGlyphCacheStats();
     result["glyph_cache"]=QJsonObject{{"bytes",qint64(glyphs.bytes)},{"budget_bytes",qint64(glyphs.budgetBytes)},
                                       {"entries",qint64(glyphs.entries)},{"evictions",qint64(glyphs.evictions)}};
-    if (qEnvironmentVariableIsSet("ENC_NATIVE_PROFILE")) {
+    if (profiling) {
         QJsonObject report;
         for (std::size_t stage=0;stage<stages.size();++stage)
             report[enc::gl::profile::names[stage]]=QJsonObject{{"ms_per_frame",stages[stage].ms/complete.size()},

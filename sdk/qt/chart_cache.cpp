@@ -92,7 +92,11 @@ struct ChartCache::Storage {
 };
 
 ChartCache::ChartCache(std::size_t budgetBytes, OverlayProjection projection)
-    : storage_(std::make_unique<Storage>()), projection_(projection)
+    : ChartCache(budgetBytes,projection,{}) {}
+
+// 同一个缓存的所有对象使用相同的水域建库参数。
+ChartCache::ChartCache(std::size_t budgetBytes,OverlayProjection projection,SencBuildSettings build)
+    : storage_(std::make_unique<Storage>()), projection_(projection), build_(build)
 {
     storage_->stats.budgetBytes = budgetBytes;
 }
@@ -178,7 +182,7 @@ ChartLoad ChartCache::fetch(const Cell& cell, double referenceLongitude,
         ++stats.prefetchDecodes;
     std::shared_ptr<const DayPortrayal> portrayal;
     {
-        auto decoded = readDayChart(cell, cancelled);
+        auto decoded = readDayChart(cell, cancelled, build_);
         if (cancelled && cancelled())
             return {};
         if (!decoded.error.empty())

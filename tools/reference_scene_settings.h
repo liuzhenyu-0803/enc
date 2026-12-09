@@ -45,6 +45,8 @@ inline enc::DepthDisplaySettings displaySettings(const QJsonObject& display)
     s.symbolizedBoundaries = flag(display, "symbolizedBoundaries");
     s.simplifiedPoints = flag(display, "simplifiedPoints");
     s.showQuality = flag(display, "showQuality");
+    // 早期清单在原版运行配置中已固定 bShowMeta=0。
+    s.showMeta = display.contains("showMeta") && flag(display, "showMeta");
     s.showAtonText = flag(display, "showAtonText");
     s.showLightDescriptions = flag(display, "showLightDescriptions");
     s.showAnchorInfo = flag(display, "showAnchorInfo");

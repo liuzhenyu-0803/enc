@@ -8,6 +8,7 @@
 #include <QOpenGLWidget>
 
 class QLabel;
+class QOpenGLFramebufferObject;
 class OverlayCanvas;
 
 // 同一组原始要素在两种宿主后端间切换时保留控制点和相机。
@@ -17,6 +18,8 @@ public:
                    std::shared_ptr<const enc::gl::ChartBase> base, QLabel* status, std::shared_ptr<enc::gl::ChartLayer> layer,
                    std::shared_ptr<const enc::gl::HazardSymbols> symbols, std::string cellId);
     ~NativeGlCanvas() override;
+    // 宿主已在准备线程读取同版图集，切换时更新文字资源。
+    void setSymbols(std::shared_ptr<const enc::gl::HazardSymbols> symbols);
     // 栅格参考路径和 GL 宿主使用相同的底色、裁剪区和已知地理标位。
     void paintReferenceBase(QPainter& painter, const enc::qt::OverlayFrame& view) const;
     void updateStatus(bool native);
@@ -35,6 +38,7 @@ private:
     std::shared_ptr<const enc::qt::NativeObjects> objects_;
     std::unique_ptr<enc::gl::ChartBaseLayer> base_;
     std::shared_ptr<enc::gl::ChartLayer> layer_;
+    std::unique_ptr<QOpenGLFramebufferObject> graphics_;
     std::shared_ptr<const enc::gl::HazardSymbols> symbols_;
     std::shared_ptr<const enc::gl::WreckLabelImage> label_;
     std::string cellId_;

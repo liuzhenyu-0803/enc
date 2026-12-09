@@ -6,17 +6,18 @@
 #include <enc/day_chart.h>
 #include <mutex>
 #include <map>
+#include <array>
 
 namespace enc::qt {
 class SencLines {
   public:
-    SencLines(const GeoPoint& origin, int scale, double longitude, OverlayProjection projection);
+    SencLines(const GeoPoint& origin, const DayChart& chart, double longitude, OverlayProjection projection);
     int add(const Ring&, const std::vector<LineEdgeEnd>&);
     int addEdge(const Ring&, bool reversed, int recordId);
     std::optional<GlLinePlacement> placement(const QTransform&) const;
     QPointF projectPoint(const GeoPoint&) const;
-    QPainterPath path(int index, double pixelsPerMm) const;
-    QPainterPath path(const std::vector<int>& indices, double pixelsPerMm) const;
+    QPainterPath path(int index, double pixelsPerMm, bool symbolized) const;
+    QPainterPath path(const std::vector<int>& indices, double pixelsPerMm, bool symbolized) const;
     std::size_t bytes() const;
 
   private:
@@ -26,7 +27,7 @@ class SencLines {
         mutable QPainterPath path;
     };
     QPainterPath compile(const Line&, double tolerance) const;
-    const QPainterPath& cached(int index, double pixelsPerMm) const;
+    const QPainterPath& cached(int index, double pixelsPerMm, bool symbolized) const;
     QPointF projectMeters(QPointF meters) const;
     GeoPoint origin_;
     double north_, scale_, longitude_;
@@ -34,6 +35,8 @@ class SencLines {
     std::vector<Line> lines_;
     std::map<std::pair<int, bool>, int> edgeIndices_;
     mutable std::mutex mutex_;
+    std::array<std::map<int,bool>,2> connectors_;
+    mutable bool symbolized_=false;
     mutable double density_ = 0;
 };
 }

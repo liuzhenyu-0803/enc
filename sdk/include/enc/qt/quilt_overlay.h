@@ -11,6 +11,7 @@ class QuiltOverlay {
 public:
     // 在后台构造以编译目录覆盖；此时还不解码单元内的海图要素。
     explicit QuiltOverlay(std::shared_ptr<const Catalog> catalog);
+    QuiltOverlay(std::shared_ptr<const Catalog> catalog,SencBuildSettings build);
     // 用显示设置及设备物理 DPI 规划可见图幅，包含真实源边在屏外而航标制度字样伸入的情形。
     ViewportCharts prepare(const OverlayFrame& frame, const std::function<bool()>& cancelled = {},
                            const DepthDisplaySettings& settings = {}, double physicalDpi = 96.);

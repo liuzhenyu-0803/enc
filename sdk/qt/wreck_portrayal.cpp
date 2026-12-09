@@ -39,7 +39,7 @@ void drawHazardMark(QPainter& painter, const HazardRules& rules, const HazardSty
     if (style.showSafeClearance)
         mark(HazardGlyph::WRECKS07);
     const bool earlyQuality=rules.kind==HazardKind::Wreck && rules.geometry==HazardGeometry::Area;
-    if (earlyQuality && style.lowAccuracy) mark(HazardGlyph::LOWACC01);
+    if (earlyQuality && style.lowAccuracy) mark(style.qualityGlyph);
     if (style.showDepth && rules.depth) {
         for (const auto* digit : wreckSoundingGlyphs(*rules.depth, safetyDepth, rules.swept, rules.unreliable, scheme)) {
             if (digit->image.isNull()) { flush(); drawNavSymbol(painter, digit->vector, anchor, dpi, scheme); }
@@ -47,7 +47,7 @@ void drawHazardMark(QPainter& painter, const HazardRules& rules, const HazardSty
         }
     }
     if (!earlyQuality && style.lowAccuracy)
-        mark(HazardGlyph::LOWACC01);
+        mark(style.qualityGlyph);
     flush();
 }
 }

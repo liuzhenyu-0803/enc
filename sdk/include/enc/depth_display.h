@@ -22,6 +22,16 @@ struct DepthDisplaySettings {
     bool showAnchorInfo = true;
     double displayWidthMm = 0; // 完整显示屏的物理宽度，未提供时按视口宽度估算灯弧大小。
 
+    bool showMeta = false; // OpenCPN 的元对象开关，独立于 M_QUAL 的质量开关。
+
+    // 与固定桌面版 ObjectRenderCheckRules 的元对象过滤相同。
+    bool showsMetadata(std::string_view kind, int ruleCategory) const
+    {
+        if (kind.substr(0, 2) != "M_") return true;
+        if (displayCategory == 2 && ruleCategory != 2) return true;
+        return showMeta && (displayCategory != 2 || kind != "M_QUAL" || showQuality);
+    }
+
     // OpenCPN 在 OTHER 类别下用锚泊信息开关统一控制七类要素的图形和文字。
     bool showsAnchorClass(std::string_view kind) const
     {

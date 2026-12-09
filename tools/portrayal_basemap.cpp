@@ -57,11 +57,12 @@ void paintReferenceBasemap(QPainter& painter, const enc::qt::OverlayFrame& frame
     region.addRing(&border);
     layer->SetSpatialFilter(&region);
     const double dim = scheme == enc::ColorScheme::Day ? 1. : scheme == enc::ColorScheme::Dusk ? .5 : .25;
-    const auto color = [dim](int r, int g, int b) {
+    // 上游 GL 以 GSHHS 水色清屏，再以 ShapeBaseChartSet 自身的陆色绘制多边形。
+    const auto color = [](int r, int g, int b, double dim) {
         const auto channel = [dim](int c) { return enc::gl::shaderColorByte(static_cast<std::uint8_t>(c * dim)); };
         return QColor(channel(r),channel(g),channel(b));
     };
-    painter.fillRect(frame.screenRect, color(170,195,240));
+    painter.fillRect(frame.screenRect, color(170,195,240,dim));
     for (auto&& feature : *layer) {
         const auto* geometry = feature->GetGeometryRef();
         if (!geometry) continue;
@@ -69,6 +70,6 @@ void paintReferenceBasemap(QPainter& painter, const enc::qt::OverlayFrame& frame
         if (!clipped) throw std::runtime_error("Failed to clip host basemap");
         QPainterPath shape;
         appendPolygon(shape, *clipped, frame.worldToScreen);
-        painter.fillPath(shape, color(170,175,80));
+        painter.fillPath(shape, color(170,175,80,1.));
     }
 }

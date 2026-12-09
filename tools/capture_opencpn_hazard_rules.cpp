@@ -17,7 +17,9 @@ struct S57Obj;
 struct s57chart {
     S57Obj* water;
     // 与固定点相交的 DEPARE 对象由采集脚本从输入单元查询。
-    std::list<S57Obj*>* associated(S57Obj*) { return new std::list<S57Obj*>{water}; }
+    std::list<S57Obj*>* associated(S57Obj*) {
+        return water ? new std::list<S57Obj*>{water} : new std::list<S57Obj*>{};
+    }
 };
 struct chart_context {
     s57chart* chart;
@@ -67,12 +69,17 @@ int main(int argc, char** argv) {
     contour = std::stod(argv[1]);
     depth = std::stod(argv[2]);
     S57Obj water{"DEPARE",GEO_AREA,nullptr,{}};
-    s57chart chart{&water};
+    s57chart chart{std::string(argv[4]) == "none" ? nullptr : &water};
     chart_context context{&chart};
     S57Obj point{argv[3],GEO_POINT,&context,{}};
-    water.attributes = {{"DRVAL1",argv[4]},{"DRVAL2",argv[5]}};
+    if (std::string(argv[4]) != "missing") water.attributes["DRVAL1"] = argv[4];
+    water.attributes["DRVAL2"] = argv[5];
+    bool reportCategory = false;
     for (int i=6; i<argc; ++i) {
         const std::string attribute(argv[i]);
+        if (attribute == "--area") { point.Primitive_type = GEO_AREA; continue; }
+        if (attribute == "--line") { point.Primitive_type = GEO_LINE; continue; }
+        if (attribute == "--category") { reportCategory = true; continue; }
         const auto split = attribute.find('=');
         if (split == std::string::npos) return 2;
         point.attributes[attribute.substr(0,split)] = attribute.substr(split+1);
@@ -80,6 +87,7 @@ int main(int argc, char** argv) {
     ObjRazRules rules{&point};
     auto* drawn = static_cast<char*>(point.FeatureName == std::string("WRECKS") ? WRECKS02(&rules) : OBSTRN04(&rules));
     if (!drawn) return 1;
+    if (reportCategory) std::cout << char(point.m_DisplayCat) << '\n';
     std::cout << drawn;
     std::free(drawn);
 }

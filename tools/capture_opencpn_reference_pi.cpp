@@ -105,6 +105,7 @@ public:
              << ",\"displayWidthMM\":" << PlugInGetDisplaySizeMM()
              << ",\"monitorWidthPixels\":" << monitor.dmPelsWidth
              << ",\"chartScaleFactor\":" << GetOCPNChartScaleFactor_Plugin()
+             << ",\"appColorScheme\":" << int(GetAppColorScheme())
              << ",\"marinerSafetyContour\":" << PI_GetPLIBMarinerSafetyContour()
              << ",\"windowsFontSmoothing\":" << enc::reference::windowsFontSmoothingJson()
              << ",\"chartFont\":\"" << configured->GetFaceName().utf8_string()

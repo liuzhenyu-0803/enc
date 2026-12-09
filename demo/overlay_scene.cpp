@@ -1,12 +1,15 @@
 // Qt 参考场景共用的宿主窗口、图层开关、相机复位与要素点选。
 #include "overlay_scene.h"
 #include "overlay_canvas.h"
+#include "senc_build_settings.h"
 #include <enc/day_chart.h>
 #include <enc/gl/chart_base.h>
 #include <enc/qt/native_objects.h>
 #include <enc/gl/chart_layer.h>
 #include <enc/qt/native_resources.h>
 #include <QDoubleSpinBox>
+#include <QSignalBlocker>
+#include <array>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -15,6 +18,52 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
+
+namespace {
+using ChartSymbols = std::shared_ptr<const enc::gl::HazardSymbols>;
+
+// 完整原生场景按需在准备线程读取配色资源，到达后图集、面色和注记一起切换。
+void bindChartPalette(QComboBox& menu, OverlayCanvas& canvas, QLabel& status,
+                      QThreadPool& workers, ChartSymbols day)
+{
+    struct Cache { std::array<ChartSymbols,3> symbols; int current=0; };
+    auto cache=std::make_shared<Cache>();
+    cache->symbols[0]=std::move(day);
+    QObject::connect(&menu,QOverload<int>::of(&QComboBox::currentIndexChanged),&canvas,
+        [cache,&menu,&canvas,&status,&workers](int index) {
+        if (index<0 || index>=int(cache->symbols.size())) return;
+        const auto scheme=static_cast<enc::ColorScheme>(index);
+        if (cache->symbols[index]) {
+            canvas.setChartPalette(scheme,cache->symbols[index]);
+            cache->current=index;
+            return;
+        }
+        using Result=std::pair<ChartSymbols,QString>;
+        menu.setEnabled(false);
+        auto* watcher=new QFutureWatcher<Result>(&canvas);
+        QObject::connect(watcher,&QFutureWatcherBase::finished,&canvas,[=,&menu,&canvas,&status] {
+            const auto result=watcher->result();
+            watcher->deleteLater();
+            menu.setEnabled(true);
+            if (!result.first) {
+                const QSignalBlocker block(&menu);
+                menu.setCurrentIndex(cache->current);
+                status.setText(QObject::tr("无法读取海图配色：%1").arg(result.second));
+                return;
+            }
+            cache->symbols[index]=result.first;
+            cache->current=index;
+            canvas.setChartPalette(scheme,result.first);
+        });
+        watcher->setFuture(QtConcurrent::run(&workers,[scheme]() -> Result {
+            try {
+                return {std::make_shared<enc::gl::HazardSymbols>(enc::gl::HazardSymbols::load(
+                    enc::qt::portrayalDataDirectory(),scheme)),{}};
+            } catch (const std::exception& e) { return {{},QString::fromUtf8(e.what())}; }
+        }));
+    });
+}
+}
 
 // 初始化相机所在的宿主窗口及底部说明、命中反馈。
 OverlayScene::OverlayScene(enc::qt::OverlayProjection projection, Kind kind, double scale, QWidget* parent)
@@ -92,8 +141,8 @@ OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double s
         visible_->setEnabled(true);
         reset->setEnabled(true);
     });
-    watcher->setFuture(QtConcurrent::run(&workers, [cell, projection, token = cancelled_]() -> Read {
-        const auto chart = enc::readDayChart(cell, [token] { return token->load(); });
+    watcher->setFuture(QtConcurrent::run(&workers, [cell, projection, build=sencBuildSettings(*this), token = cancelled_]() -> Read {
+        const auto chart = enc::readDayChart(cell, [token] { return token->load(); },build);
         if (!chart.error.empty() || token->load())
             return {nullptr, chart.error};
         return {std::make_shared<enc::qt::ChartOverlay>(cell, chart, projection), {}};
@@ -145,6 +194,7 @@ OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double s
     reset->setObjectName("nativeReset");
     reset->setEnabled(false);
     bar_->addWidget(reset);
+    QComboBox* palette=nullptr;
     if (complete) {
         auto* contour = new QDoubleSpinBox(this);
         auto* depth = new QDoubleSpinBox(this);
@@ -161,6 +211,16 @@ OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double s
         connect(contour,QOverload<double>::of(&QDoubleSpinBox::valueChanged),this,change);
         connect(depth,QOverload<double>::of(&QDoubleSpinBox::valueChanged),this,change);
         if (fullChart) {
+            palette=new QComboBox(this);
+            palette->setObjectName("nativePalette");
+            palette->setAccessibleName(tr("海图配色"));
+            palette->addItems({tr("日间"),tr("黄昏"),tr("夜间")});
+            palette->setEnabled(false);
+            bar_->addWidget(palette);
+            auto* meta=new QCheckBox(tr("元对象"),this);
+            meta->setObjectName("nativeShowMeta");
+            bar_->addWidget(meta);
+            connect(meta,&QCheckBox::toggled,this,[this](bool enabled){if (canvas_) canvas_->setShowMeta(enabled);});
             auto* soundings=new QCheckBox(tr("测深点"),this);
             soundings->setObjectName("nativeSoundings");
             bar_->addWidget(soundings);
@@ -195,7 +255,7 @@ OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double s
         std::shared_ptr<const enc::gl::HazardSymbols> symbols;
     };
     auto* watcher = new QFutureWatcher<Prepared>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [=] {
+    connect(watcher, &QFutureWatcherBase::finished, this, [=,&workers] {
         watcher->deleteLater();
         if (cancelled_->load())
             return;
@@ -209,15 +269,20 @@ OverlayScene::OverlayScene(const enc::Cell& cell, enc::GeoPoint anchor, double s
         canvas_ = new OverlayCanvas(result.reference, result.native, anchor, scale, hit_, status, this, result.base, result.layer, result.symbols, cell.id);
         if (complete) canvas_->setSafety(findChild<QDoubleSpinBox*>("hazardContour")->value(),
                                        findChild<QDoubleSpinBox*>("hazardDepth")->value());
-        if (fullChart) canvas_->setSoundings(findChild<QCheckBox*>("nativeSoundings")->isChecked());
+        if (fullChart) {
+            canvas_->setSoundings(findChild<QCheckBox*>("nativeSoundings")->isChecked());
+            canvas_->setShowMeta(findChild<QCheckBox*>("nativeShowMeta")->isChecked());
+            bindChartPalette(*palette,*canvas_,*status,workers,result.symbols);
+            palette->setEnabled(true);
+        }
         layout_->insertWidget(1, canvas_, 1);
         visible_->setEnabled(true);
         backend->setEnabled(true);
         reset->setEnabled(true);
     });
-    watcher->setFuture(QtConcurrent::run(&workers, [cell, harborBase, complete, token = cancelled_]() -> Prepared {
+    watcher->setFuture(QtConcurrent::run(&workers, [cell, harborBase, complete, build=sencBuildSettings(*this), token = cancelled_]() -> Prepared {
         try {
-            const auto chart = enc::readDayChart(cell, [token] { return token->load(); });
+            const auto chart = enc::readDayChart(cell, [token] { return token->load(); },build);
             if (token->load() || !chart.error.empty())
                 return {{}, {}, {}, QString::fromStdString(chart.error)};
             if (complete) {

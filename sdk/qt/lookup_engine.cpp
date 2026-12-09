@@ -116,6 +116,9 @@ const lookup::Graphic* LookupEngine::displayGraphic(const QString& name, bool li
     return symbol ? symbol : symbolGraphic(QStringLiteral("QUESMRK1"));
 }
 
+// 返回实际装载的公共查找表，供空间边优先级与原版保持一致。
+const enc::LookupRules* LookupEngine::sourceRules() const { return data_->rules.get(); }
+
 const LookupRule* LookupEngine::find(const FeatureInfo& feature, LookupTable table, bool fallback) const
 {
     if (!ready()) return nullptr;

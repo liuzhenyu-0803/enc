@@ -1,5 +1,6 @@
 // 用可辨认的两种日间面色核对跨比例尺、真实覆盖孔洞和日期线的拼图归属。
 #include <enc/day_chart.h>
+#include <enc/chart_scale.h>
 #include <enc/qt/chart_quilt.h>
 #include <enc/qt/map_view.h>
 #include "../sdk/qt/day_portrayal.h"
@@ -65,6 +66,27 @@ class ChartQuiltTest : public QObject {
     Q_OBJECT
 
 private slots:
+    // 固定版使用严格大于 3.9 的宿主提示；数据质量与元对象开关分开判定。
+    void opencpnScaleAndMetadata()
+    {
+        QVERIFY(!isChartOverzoom(39000,10001));
+        QVERIFY(!isChartOverzoom(39000,10000));
+        QVERIFY(isChartOverzoom(39000,9999));
+        QVERIFY(!isChartOverzoom(39000,0));
+        QVERIFY(!isChartOverzoom(0,10000));
+        DepthDisplaySettings settings;
+        QVERIFY(settings.showsMetadata("M_NSYS",1));
+        QVERIFY(!settings.showsMetadata("M_COVR",2));
+        settings.showMeta = true;
+        QVERIFY(settings.showsMetadata("M_CSCL",2));
+        QVERIFY(!settings.showsMetadata("M_QUAL",2));
+        settings.showQuality = true;
+        QVERIFY(settings.showsMetadata("M_QUAL",2));
+        settings.displayCategory = 1;
+        settings.showMeta = false;
+        QVERIFY(!settings.showsMetadata("M_NSYS",1));
+    }
+
     // 同用途接边、点接触和相机裁切边没有用途分界；粗图在两倍阈值起单侧绘图案。
     void scaleBoundariesAndOverscale()
     {

@@ -3,6 +3,7 @@
 #include "obstruction_portrayal.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace enc {
 namespace {
@@ -13,31 +14,52 @@ bool has(const std::vector<int>& values, int code)
 }
 
 // 没有实测深度时推定用于危险判断的阈值。推定值绝不能当作数字标到图上。
-double defaultDangerDepth(const UnderwaterHazard& hazard, std::optional<double> seabed)
+double defaultDangerDepth(const UnderwaterHazard& hazard)
 {
-    if (seabed && hazard.waterLevel == 3 && (hazard.exposition == 1 || hazard.exposition == 3))
-        return *seabed;
     if (hazard.kind != HazardKind::Wreck) {
+        // OBSTRN04 在 EXPSOU=1 时保留 UNKNOWN，原始测深与完整相交水域仍保存在输入对象中。
+        if (hazard.exposition == 1) return std::numeric_limits<double>::infinity();
         if (hazard.category == 6 || hazard.waterLevel == 3)
             return 0.01;
         return hazard.waterLevel == 5 ? 0.0 : -15.0;
     }
-    if (hazard.category == 1)
-        return std::max(20.1, seabed.value_or(0.0) - 66.0);
-    if (hazard.waterLevel == 3 || hazard.waterLevel == 5)
-        return 0.0;
-    return -15.0;
+    // 固定版 _DEPVAL01 返回 UNKNOWN。WRECKS02 对已填类别先行取值，缺类别才读取水面状态。
+    switch (hazard.category) {
+    case 1: return 20.;
+    case 2: return 0.;
+    case 4: case 5: return -15.;
+    case 0: break;
+    default: return std::numeric_limits<double>::infinity();
+    }
+    switch (hazard.waterLevel) {
+    case 3: return .01;
+    case 5: return 0.;
+    case 0: case 1: case 2: case 4: case 6: return -15.;
+    default: return std::numeric_limits<double>::infinity();
+    }
 }
 
 // 以沉船类别和水面状态选择无实测值且未显示孤立危险标记的点符号。
 HazardGlyph unknownDepthGlyph(const HazardRules& rules)
 {
+    if (!rules.category || !rules.waterLevel) return HazardGlyph::None;
     if (rules.waterLevel == 3 && rules.category == 1)
         return HazardGlyph::WRECKS04;
     if (rules.category == 4 || rules.category == 5 || rules.waterLevel == 1
         || rules.waterLevel == 2 || rules.waterLevel == 4 || rules.waterLevel == 5)
         return HazardGlyph::WRECKS01;
     return HazardGlyph::WRECKS05;
+}
+
+// CSQUAPNT01 在低精度标签中区分概位、疑位、报告位置及其它质量；缺图时交给通用资源回退。
+HazardGlyph positionQualityGlyph(int quality)
+{
+    switch (quality) {
+    case 4: return HazardGlyph::QUAPOS01;
+    case 5: return HazardGlyph::QUAPOS02;
+    case 7: case 8: return HazardGlyph::QUAPOS03;
+    default: return HazardGlyph::LOWACC03;
+    }
 }
 }
 
@@ -68,31 +90,26 @@ HazardRules prepareHazard(const UnderwaterHazard& hazard)
     rules.depth = hazard.depth;
     rules.category = hazard.category;
     rules.waterLevel = hazard.waterLevel;
+    rules.exposition = hazard.exposition;
+    rules.positionQuality = hazard.positionQuality;
     rules.lowAccuracy = hazard.positionQuality >= 2 && hazard.positionQuality <= 9;
     rules.swept = has(hazard.technique, 6);
     rules.safeClearance = has(hazard.quality, 7);
     rules.unreliable = rules.lowAccuracy || has(hazard.status, 18) || has(hazard.quality, 3)
         || has(hazard.quality, 4) || has(hazard.quality, 5) || has(hazard.quality, 8) || has(hazard.quality, 9);
 
-    std::optional<double> seabed;
-    bool unsurveyed = false;
-    for (const auto& water : hazard.waters) {
-        if (water.objectClass == "UNSARE") {
-            unsurveyed |= water.underlying;
-            continue;
-        }
-        if (!water.depthMin || (water.objectClass != "DEPARE" && water.objectClass != "DRGARE"))
-            continue;
-        if (!rules.deepestWaterMinimum || *water.depthMin > *rules.deepestWaterMinimum)
-            rules.deepestWaterMinimum = water.depthMin;
-        if (water.underlying && (!seabed || *water.depthMin < *seabed))
-            seabed = water.depthMin;
+    const auto& associated = hazard.portrayalWaters ? *hazard.portrayalWaters : hazard.waters;
+    for (const auto& water : associated) {
+        if (water.objectClass != "DEPARE" && water.objectClass != "DRGARE") continue;
+        const double minimum = water.depthMin.value_or(0.);
+        if (!rules.deepestWaterMinimum || minimum > *rules.deepestWaterMinimum)
+            rules.deepestWaterMinimum = minimum;
     }
-    rules.dangerDepth = rules.depth.value_or(defaultDangerDepth(hazard, unsurveyed ? std::nullopt : seabed));
+    rules.dangerDepth = rules.depth ? *rules.depth : defaultDangerDepth(hazard);
     return rules;
 }
 
-// 安全等深线参与孤立危险和点状沉船判断，安全水深继续控制测深颜色及既有面边界。
+// 安全等深线参与孤立危险和点状沉船判断，安全水深控制数字颜色。
 HazardStyle hazardStyle(const HazardRules& rules, const DepthDisplaySettings& settings)
 {
     HazardStyle result;
@@ -110,19 +127,22 @@ HazardStyle hazardStyle(const HazardRules& rules, const DepthDisplaySettings& se
         return result;
     }
     const bool exposed = rules.waterLevel == 1 || rules.waterLevel == 2;
-    // OpenCPN 5.14.2 的 WRECKS02 在 QUASOU 含 7 时跳过孤立危险判断，绘制净空标志。
-    const bool safeClearancePoint = rules.kind == HazardKind::Wreck && rules.geometry == HazardGeometry::Point
-        && rules.depth && rules.safeClearance;
-    result.displayBase = !safeClearancePoint && rules.dangerDepth <= settings.safetyContour
-        && rules.deepestWaterMinimum && *rules.deepestWaterMinimum >= settings.safetyContour;
+    // QUASOU 含 7 时跳过孤立危险判断；已知水深的普通点另画净空标志。
+    const bool skipIsolation = rules.kind == HazardKind::Wreck && rules.safeClearance;
+    // WRECKS02 尚未得到推定深度时，_UDWHAZ03 只对 EXPSOU=1 免除默认危险。
+    const bool isolated = std::isinf(rules.dangerDepth) ? rules.exposition != 1 :
+        rules.dangerDepth <= settings.safetyContour && rules.deepestWaterMinimum &&
+        *rules.deepestWaterMinimum >= settings.safetyContour;
+    result.displayBase = !skipIsolation && isolated;
     result.ignoreScaleMinimum = result.displayBase && !exposed;
     result.priority = result.displayBase ? 8 : 4;
     result.lowAccuracy = rules.lowAccuracy;
+    if (rules.lowAccuracy) result.qualityGlyph = positionQualityGlyph(rules.positionQuality);
     if (result.ignoreScaleMinimum)
         result.glyph = HazardGlyph::ISODGR51;
 
     if (rules.kind != HazardKind::Wreck) {
-        selectObstruction(rules, settings, result);
+        selectObstruction(rules, result);
         return result;
     }
     result.showDepth = rules.depth.has_value() && !result.ignoreScaleMinimum;
@@ -132,7 +152,7 @@ HazardStyle hazardStyle(const HazardRules& rules, const DepthDisplaySettings& se
         if (rules.depth) {
             result.glyph = *rules.depth < settings.safetyContour ? HazardGlyph::DANGER51 : HazardGlyph::DANGER52;
             result.showWreckLabel = true;
-            result.showSafeClearance = safeClearancePoint;
+            result.showSafeClearance = skipIsolation;
         } else {
             result.glyph = unknownDepthGlyph(rules);
         }
@@ -145,9 +165,8 @@ HazardStyle hazardStyle(const HazardRules& rules, const DepthDisplaySettings& se
         result.fill = exposed ? ChartColor::CHBRN :
             (rules.waterLevel == 4 ? ChartColor::DEPIT : ChartColor::DEPVS);
     if (result.ignoreScaleMinimum || rules.depth) {
-        const bool shallow = rules.depth && *rules.depth <= settings.safetyDepth;
         result.boundaryColor = ChartColor::CHBLK;
-        result.boundaryStyle = result.ignoreScaleMinimum || shallow ? StrokePattern::Dots : StrokePattern::Dashes;
+        result.boundaryStyle = result.ignoreScaleMinimum || result.showDepth ? StrokePattern::Dots : StrokePattern::Dashes;
     } else if (exposed) {
         result.boundaryStyle = StrokePattern::Solid;
     } else if (rules.waterLevel == 4) {
@@ -162,9 +181,10 @@ const char* hazardSymbolName(HazardGlyph glyph)
     static constexpr std::array names{
         "", "DANGER01", "DANGER02", "DANGER03", "WRECKS01", "WRECKS04", "WRECKS05", "ISODGR01",
         "FOULGND1", "FLTHAZ02", "ACHARE02", "OBSTRN01", "OBSTRN03", "OBSTRN11", "UWTROC03", "UWTROC04",
-        "LOWACC01", "DANGER51", "DANGER52", "WRECKS07", "LNDARE01", "DANGER53", "ISODGR51"
+        "LOWACC01", "DANGER51", "DANGER52", "WRECKS07", "LNDARE01", "DANGER53", "ISODGR51",
+        "QUAPOS01", "QUAPOS02", "QUAPOS03", "LOWACC03"
     };
-    static_assert(names.size() == static_cast<std::size_t>(HazardGlyph::ISODGR51) + 1);
+    static_assert(names.size() == static_cast<std::size_t>(HazardGlyph::LOWACC03) + 1);
     const auto index = static_cast<std::size_t>(glyph);
     return index < names.size() ? names[index] : "";
 }

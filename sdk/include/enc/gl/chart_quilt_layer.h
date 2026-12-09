@@ -1,6 +1,7 @@
 // 多单元原生图层。后台按目录覆盖准备可见帧，宿主渲染线程提交并按同一帧点选。
 #pragma once
 #include <enc/gl/chart_layer.h>
+#include <enc/chart_scale.h>
 #include <enc/gl/sounding_font.h>
 
 namespace enc::gl {
@@ -13,10 +14,14 @@ public:
     // 宿主只在当前地图相机仍匹配时提交准备好的帧；过期帧不能覆盖新位置的底图。
     bool matchesView(const ChartBaseView& v) const {return view_==v;}
     const std::vector<std::string>& visibleCells() const { return visible_; }
+    // 本项目拼图选中的参考单元。宿主可用此值绘制提示，GL 海图层始终保持透明叠加。
+    int referenceScale() const { return referenceScale_; }
+    bool overzoom() const { return isChartOverzoom(referenceScale_, view_.scaleDenominator); }
     const std::vector<std::string>& errors() const { return errors_; }
 private:
     friend class ChartQuiltLayer;
     ChartBaseView view_{};
+    int referenceScale_ = 0;
     std::shared_ptr<const char> owner_;
     std::vector<std::string> visible_,errors_;
     std::vector<std::shared_ptr<ChartLayer>> layers_;
@@ -34,6 +39,8 @@ struct QuiltCacheStats {
 class ChartQuiltLayer {
 public:
     explicit ChartQuiltLayer(Catalog catalog,std::size_t cacheBytes=64u*1024u*1024u);
+    // 建库设置在本图层整个生命期内固定，准备和后台预读使用同一份解码缓存。
+    ChartQuiltLayer(Catalog catalog,std::size_t cacheBytes,SencBuildSettings build);
     ~ChartQuiltLayer();
     // 在一个串行工作队列操作。取消返回空指针；加载失败的细图由有效的低优先图补面。
     std::shared_ptr<const ChartQuiltFrame> prepare(const ChartBaseView&,const std::function<bool()>& cancelled={});

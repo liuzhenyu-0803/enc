@@ -95,6 +95,9 @@ struct Wreck {
     HazardKind kind = HazardKind::Wreck;
     HazardGeometry geometry = HazardGeometry::Point;
     std::optional<HazardExtent> sourceExtent;
+    // OpenCPN GetAssociatedObjects 的结果，按 SENC 源次序至多保留一个覆盖参考点的水域。
+    // 读图后空容器表示查无水域；手工构造的旧对象未提供此结果时保持 nullopt。
+    std::optional<std::vector<WreckWater>> portrayalWaters;
 };
 
 // 水下障碍共用相同的数据；类别和几何字段追加于原聚合末尾。
@@ -119,6 +122,13 @@ struct ChartGeometry {
     std::vector<int> visibleEdgeIds; // 与 visibleEdges 对应的空间边 RCID，供不同物标复用显示几何。
 };
 
+// 闭合空间边复用一个连接节点；首次引用的方向决定其两端的绘制走向。
+struct SencEdgeUse {
+    int edge, object, primitive;
+    bool reversed;
+    bool closed = false, coverageBoundary = false;
+};
+
 // 完整的已解码单元。读取失败只返回错误，不发布部分数据。
 struct DayChart {
     std::vector<DayFeature> features;
@@ -131,13 +141,22 @@ struct DayChart {
     std::vector<ChartGeometry> lookupFeatures;
     std::vector<SeabedEdge> seabedEdges;
     int compilationScale = 0; // 编图比例尺，用于空间边显示简化。
+    std::vector<SencEdgeUse> sencEdgeUses; // 只保留闭合边和涉及 DATCVR01 的空间边。
+};
+
+// 固定版建库参数，显示密度用显示器物理像素宽度除以物理毫米宽度。未提供密度时保留完整源边。
+struct SencBuildSettings {
+    double pixelsPerMm=0;
+    int lodPixels=2; // OpenCPN SENC_LOD_Pixels 的出厂值。
 };
 
 // 读取指定基础单元并应用相邻更新；取消时返回空结果，调用者可复用取消标记。
 DayChart readDayChart(const std::filesystem::path& file,
                       const std::function<bool()>& cancelled = {});
+DayChart readDayChart(const std::filesystem::path& file,const std::function<bool()>& cancelled,SencBuildSettings build);
 
 // 从目录选中单元时核对索引所用的整条更新链，来源变化后要求重新扫描目录。
 DayChart readDayChart(const Cell& cell, const std::function<bool()>& cancelled = {});
+DayChart readDayChart(const Cell& cell,const std::function<bool()>& cancelled,SencBuildSettings build);
 
 } // namespace enc

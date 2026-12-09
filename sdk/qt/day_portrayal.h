@@ -93,6 +93,8 @@ private:
         QPointF anchor;
         std::optional<QPointF> patternAnchor;
         QPainterPath edges, lowAccuracyEdges;
+        struct CoverageEdge { QPainterPath path; std::array<unsigned,2> blockers; };
+        std::vector<CoverageEdge> coverageEdges;
         QPainterPath dashEdges, lowAccuracyDashEdges;
         std::vector<int> sencEdges,lowAccuracySencEdges;
         bool hasDashEdges = false;

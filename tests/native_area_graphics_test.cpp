@@ -53,6 +53,34 @@ Palette palette(enc::ColorScheme scheme,const enc::gl::AreaGraphics& resources) 
 class NativeAreaGraphicsTest final:public QObject {
     Q_OBJECT
 private slots:
+    // 两张面表都应按元对象开关给出 HODATA01，编图尺度属性本身不会生成填充。
+    void dataCoverageEdges() {
+        using namespace enc;
+        using namespace enc::gl;
+        Cell cell;
+        cell.coverage={Polygon{{{-2,-1},{2,-1},{2,1},{-2,1},{-2,-1}},{}}};
+        const auto styles=HazardSymbols::load(ENC_S52_TEST_DATA_DIR,ColorScheme::Day);
+        for (const auto* kind:{"M_CSCL","M_COVR"}) {
+            DayChart chart;
+            chart.objects.push_back({kind,"",1,{{"CSCALE","3000"},{"CATCOV","1"}}});
+            ChartGeometry g;
+            g.objectIndex=0;
+            g.primitive=3;
+            g.areas={Polygon{{{-1,-.1},{1,-.1},{1,.1},{-1,.1},{-1,-.1}},{}}};
+            chart.lookupFeatures.push_back(g);
+            const ChartBase base(cell,chart);
+            const GeometryMarks marks(chart);
+            for (bool symbolized:{false,true}) for (bool show:{false,true}) {
+                DepthDisplaySettings settings;
+                settings.symbolizedBoundaries=symbolized;
+                settings.showMeta=show;
+                ChartBaseMesh mesh;
+                marks.append(mesh,base,{.5,.5,72000,660,100,12000},settings,96,styles,{},false);
+                QCOMPARE(!mesh.strokes.empty(),show);
+            }
+        }
+    }
+
     // 同一岸工的左右两段具有不同 QUAPOS。低质量线型只改变该段，普通段仍是一条实线。
     void mixedEdgeQuality() {
         using namespace enc;
@@ -72,7 +100,7 @@ private slots:
             const ChartBase base(cell,chart);
             GeometryMarks marks(chart);
             ChartBaseMesh mesh;
-            marks.append(mesh,base,{.5,.5,72000,660,100,12000},{},96,styles);
+            marks.append(mesh,base,{.5,.5,72000,660,100,12000},{},96,styles,{},false);
             std::array<int,2> vertices{};
             for (const auto& p:mesh.strokes) ++vertices[p.x<330?0:1];
             return vertices;

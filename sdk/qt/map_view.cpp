@@ -2,6 +2,7 @@
 #include <enc/qt/map_view.h>
 #include "portrayal_profile.h"
 #include <enc/catalog.h>
+#include <enc/chart_scale.h>
 #include "day_portrayal.h"
 #include "chart_palette.h"
 #include "geo_path.h"
@@ -173,9 +174,7 @@ void MapView::setDayChart(int cellIndex, const enc::DayChart* chart)
         const double longitude = quilt_->referenceLongitude(cellIndex);
         dayChart_ = std::make_unique<DayPortrayal>(*chart, longitude);
         dayIndex_ = cellIndex;
-        coveragePortrayal_ = std::make_unique<CoveragePortrayal>(std::vector<CoverageSource>{
-            {cellIndex,quilt_->compilationScale(cellIndex),quilt_->usage(cellIndex),
-             quilt_->paths()[cellIndex],dayChart_.get()}});
+        rebuildScaleGuides();
     }
     emit depthDisplayChanged();
     scheduleFrame();
@@ -206,19 +205,37 @@ void MapView::setQuiltFrame(std::vector<QuiltLayer> layers)
     dayChart_.reset();
     dayIndex_ = -1;
     layers_ = std::move(layers);
-    std::vector<CoverageSource> sources;
-    if (quilt_) {
-        for (const auto& layer : layers_) {
-            const auto index = layer.patch.index;
-            if (!layer.portrayal || index < 0 || size_t(index) >= quilt_->paths().size()) continue;
-            sources.push_back({index,quilt_->compilationScale(index),quilt_->usage(index),
-                                 layer.patch.drawingMask(),layer.portrayal.get()});
-        }
-    }
-    coveragePortrayal_ = std::make_unique<CoveragePortrayal>(sources);
     quiltFrame_ = true;
+    rebuildScaleGuides();
     emit depthDisplayChanged();
     scheduleFrame();
+}
+
+void MapView::setScaleGuidesEnabled(bool enabled)
+{
+    if (enabled == scaleGuidesEnabled_) return;
+    scaleGuidesEnabled_ = enabled;
+    rebuildScaleGuides();
+    scheduleFrame();
+}
+
+void MapView::rebuildScaleGuides()
+{
+    coveragePortrayal_.reset();
+    if (!scaleGuidesEnabled_ || !quilt_) return;
+    if (dayChart_) {
+        coveragePortrayal_ = std::make_unique<CoveragePortrayal>(std::vector<CoverageSource>{
+            {dayIndex_, quilt_->compilationScale(dayIndex_), quilt_->usage(dayIndex_),
+             quilt_->paths()[dayIndex_], dayChart_.get()}});
+        return;
+    }
+    std::vector<CoverageSource> sources;
+    for (const auto& layer : layers_) {
+        const auto i = layer.patch.index;
+        if (layer.portrayal && i >= 0 && size_t(i) < quilt_->paths().size())
+            sources.push_back({i,quilt_->compilationScale(i),quilt_->usage(i),layer.patch.drawingMask(),layer.portrayal.get()});
+    }
+    coveragePortrayal_ = std::make_unique<CoveragePortrayal>(sources);
 }
 
 void MapView::clearQuiltFrame()
@@ -254,6 +271,7 @@ void MapView::setDepthDisplaySettings(const DepthDisplaySettings& settings)
         settings.symbolizedBoundaries == depthSettings_.symbolizedBoundaries &&
         settings.simplifiedPoints == depthSettings_.simplifiedPoints &&
         settings.textGroups == depthSettings_.textGroups && settings.showQuality == depthSettings_.showQuality &&
+        settings.showMeta == depthSettings_.showMeta &&
         settings.showAtonText == depthSettings_.showAtonText &&
         settings.showAnchorInfo == depthSettings_.showAnchorInfo &&
         settings.displayPixelsPerMm == depthSettings_.displayPixelsPerMm &&
@@ -477,7 +495,8 @@ bool MapView::paintMap(QPainter& painter, ChartPass pass, bool drewCoverage)
     painter.setTransform(transform);
     const double displayScale = viewport().scale;
     const QRectF displayed = transform.inverted().mapRect(QRectF(rect()));
-    int finest = 0;
+    int finest = 0, referenceScale = 0;
+    bool hasCentralReference = false;
     if (quiltFrame_ && frameScaleMatches()) {
         if (coveragePortrayal_) finest = coveragePortrayal_->finestScale(displayed);
         const auto blocked = graphics ? quiltFootprint(*quilt_, layers_, displayed) : QPainterPath{};
@@ -485,6 +504,10 @@ bool MapView::paintMap(QPainter& painter, ChartPass pass, bool drewCoverage)
             const auto& mask = layer.patch.drawingMask();
             const auto visible = mask.boundingRect().intersected(area);
             if (layer.portrayal && !visible.isEmpty()) {
+                if (!hasCentralReference && mask.intersects(displayed)) {
+                    hasCentralReference = mask.contains(displayed.center());
+                    if (!referenceScale || hasCentralReference) referenceScale = quilt_->compilationScale(layer.patch.index);
+                }
                 const auto overlay = [&](QPainter& target) {
                     if (coveragePortrayal_ && depthSettings_.displayCategory >= 1)
                         coveragePortrayal_->draw(target,layer.patch.index,transform,rect(),displayScale,finest,
@@ -524,6 +547,7 @@ bool MapView::paintMap(QPainter& painter, ChartPass pass, bool drewCoverage)
     }
     // 详图单元最后绘制，用其真实有效覆盖裁剪，概览描边不会压在海图颜色之上。
     if (dayChart_) {
+        referenceScale = quilt_->compilationScale(dayIndex_);
         const auto& coverage = quilt_->paths()[dayIndex_];
         const QRectF box = coverage.boundingRect();
         if (area.bottom() >= box.top() && area.top() <= box.bottom()) {
@@ -553,7 +577,11 @@ bool MapView::paintMap(QPainter& painter, ChartPass pass, bool drewCoverage)
                            {transform, QRectF(rect()), quilt_->paths()[dayIndex_],
                             overviewFootprint(*quilt_, displayed), displayScale},
                            depthSettings_, scheme_);
-    if (pass != ChartPass::Graphics) CoveragePortrayal::indication(painter,rect(),displayScale,finest,scheme_);
+    if (pass != ChartPass::Graphics) {
+        if (scaleGuidesEnabled_) CoveragePortrayal::indication(painter,rect(),displayScale,finest,scheme_);
+        else if (isChartOverzoom(referenceScale, displayScale))
+            CoveragePortrayal::overzoom(painter,rect().topLeft(),scheme_);
+    }
     painter.end();
     if (pass == ChartPass::Graphics) return drewCoverage;
     if (awaitingFirstFrame_ && drewCoverage) {

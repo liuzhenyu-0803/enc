@@ -96,7 +96,7 @@ DayPortrayal::DayPortrayal(const DayChart& chart, double longitude, OverlayProje
     const auto unknown = std::numeric_limits<double>::quiet_NaN();
     const auto patternCenter = senc::cellOrigin(chart);
     if(patternCenter && chart.compilationScale>0)
-        sencLines_=std::make_unique<SencLines>(*patternCenter,chart.compilationScale,longitude,projection);
+        sencLines_=std::make_unique<SencLines>(*patternCenter,chart,longitude,projection);
     for (const auto type : {DayObject::DepthArea, DayObject::LandArea, DayObject::DepthContour,
                             DayObject::Coastline}) {
         for (const auto& feature : chart.features) {
@@ -301,6 +301,8 @@ std::size_t DayPortrayal::estimatedBytes() const
     for (const auto& area : scaleOverrides_) bytes += area.second.capacity() * sizeof(QPainterPath::Element);
     for (const auto& item : lookups_) {
         bytes += (item.sencEdges.capacity() + item.lowAccuracySencEdges.capacity()) * sizeof(int);
+        bytes+=item.coverageEdges.capacity()*sizeof(CompiledLookup::CoverageEdge);
+        for (const auto& edge:item.coverageEdges) bytes+=edge.path.capacity()*sizeof(QPainterPath::Element);
         bytes += (item.edges.capacity() + item.lowAccuracyEdges.capacity() +
                   item.dashEdges.capacity() + item.lowAccuracyDashEdges.capacity()) * sizeof(QPainterPath::Element);
         for (const auto* mode : {&item.normal, &item.alternate})
@@ -488,7 +490,7 @@ void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransfor
     const bool glSenc=item.sencLine>=0 && painter.paintEngine()->type()==QPaintEngine::OpenGL2;
     const auto placement=glSenc?sencLines_->placement(transform):std::nullopt;
     const auto path = transform.map(glSenc ?
-        sencLines_->path(item.sencLine,physicalPixelsPerMm(painter,settings.displayPixelsPerMm)) : item.path);
+        sencLines_->path(item.sencLine,physicalPixelsPerMm(painter,settings.displayPixelsPerMm),settings.symbolizedBoundaries) : item.path);
     const auto color = [&](ChartColor token) { return glChartColor(painter, chartColor(scheme, token)); };
     const bool openGl = painter.paintEngine()->type() == QPaintEngine::OpenGL2;
     const auto stroke = [&](ChartColor token, int width, Qt::PenStyle penStyle = Qt::SolidLine,

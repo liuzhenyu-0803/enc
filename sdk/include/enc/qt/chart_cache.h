@@ -1,7 +1,7 @@
 // 后台按单元及数据版本复用日间绘图路径和空间索引。
 #pragma once
 
-#include <enc/catalog.h>
+#include <enc/day_chart.h>
 #include <enc/qt/overlay_projection.h>
 #include <memory>
 
@@ -29,6 +29,7 @@ public:
     // 一个缓存内的路径共用固定投影，显式传入字节预算可限制驻留。
     explicit ChartCache(std::size_t budgetBytes = defaultBudgetBytes,
                         OverlayProjection projection = OverlayProjection::Geographic);
+    ChartCache(std::size_t budgetBytes,OverlayProjection projection,SencBuildSettings build);
     // 释放缓存持有的共享引用。
     ~ChartCache();
     // 加载可见单元。超出单元缓存预算时仍可用于本帧，释放帧后即回收。
@@ -46,6 +47,7 @@ private:
     struct Storage;
     std::unique_ptr<Storage> storage_;
     OverlayProjection projection_;
+    const SencBuildSettings build_;
     // 共用同一解码流程；区分可见请求的淘汰策略与预读的剩余空间限制。
     ChartLoad fetch(const Cell& cell, double referenceLongitude,
                     const std::function<bool()>& cancelled, bool speculative);

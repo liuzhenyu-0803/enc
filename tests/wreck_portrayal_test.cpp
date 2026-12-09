@@ -1,16 +1,63 @@
 // 独立核对真实四条记录之外的沉船分支，区分源水深、推定深度和直接查找规则。
 #include <enc/hazard_portrayal.h>
 #include "../sdk/qt/depth_symbols.h"
+#include "../sdk/qt/hazard_portrayal.h"
 #include <QCryptographicHash>
+#include <QFile>
 #include <QtTest>
 #include <limits>
 
 using namespace enc;
 
+// 将与 Qt / 原生 GL 共用的决策按 WRECKS02 指令顺序展开，与独立运行的上游输出比较。
+static QStringList wreckCommands(const HazardRules& rules, const HazardStyle& style, double safetyDepth)
+{
+    QStringList out;
+    const bool area = rules.geometry == HazardGeometry::Area;
+    const auto symbol = [&](HazardGlyph glyph) {
+        if (glyph != HazardGlyph::None) out << QStringLiteral("SY(%1)").arg(hazardSymbolName(glyph));
+    };
+    if (area) {
+        if (style.lowAccuracy && style.useEdgeQuality) out << "LC(LOWACC41)";
+        else {
+            const auto stroke = style.boundaryStyle == StrokePattern::Solid ? "SOLD" :
+                style.boundaryStyle == StrokePattern::Dashes ? "DASH" : "DOTT";
+            const auto color = style.boundaryColor == ChartColor::CHBLK ? "CHBLK" : "CSTLN";
+            out << QStringLiteral("LS(%1,%2,%3)").arg(stroke).arg(style.boundaryWidth).arg(color);
+        }
+        if (style.fill) out << (*style.fill == ChartColor::CHBRN ? "AC(CHBRN)" :
+                               *style.fill == ChartColor::DEPIT ? "AC(DEPIT)" : "AC(DEPVS)");
+    }
+    symbol(style.glyph);
+    if (style.showWreckLabel) out << "TX('Wk',3,1,2,'15110',2,0,CHBLK,21)";
+    if (style.showSafeClearance) symbol(HazardGlyph::WRECKS07);
+    if (area && style.lowAccuracy) symbol(style.qualityGlyph);
+    if (style.showDepth && rules.depth) {
+        for (const auto& digit : soundingSymbolNames(*rules.depth,safetyDepth,rules.swept,rules.unreliable))
+            out << QStringLiteral("SY(%1)").arg(QString::fromStdString(digit));
+    }
+    if (!area && style.lowAccuracy) symbol(style.qualityGlyph);
+    return out;
+}
+
 // 使用独立输入检查已知值缺失、测量质量、分散残骸以及水深区边界。
 class WreckPortrayalTest final : public QObject {
     Q_OBJECT
 private slots:
+    // QUAPOS 指令在真实日间图集使用各自的图块。缺失的 LOWACC03 走 QUESMRK1 回退。
+    void qualityAtlas()
+    {
+        const std::array<std::pair<int,QRect>,4> samples{{
+            {4,{521,415,22,21}}, {5,{553,415,22,21}}, {8,{585,415,26,21}}, {2,{127,239,8,14}}}};
+        for (const auto& sample : samples) {
+            Wreck wreck;
+            wreck.positionQuality = sample.first;
+            const auto style = hazardStyle(prepareHazard(wreck),{});
+            const auto* symbol = enc::qt::hazardBitmap(style.qualityGlyph,ColorScheme::Day);
+            QVERIFY(style.lowAccuracy && symbol);
+            QCOMPARE(symbol->atlasRect,sample.second);
+        }
+    }
     // 对照独立运行的上游 WRECKS02 返回值和日间 PNG，验证两个码位的原始轮廓及定位点。
     void baltimoreSoundingSymbols()
     {
@@ -116,7 +163,7 @@ private slots:
         }
     }
 
-    // 相邻深侧水域参与危险判定；只有实际覆盖沉船的水域才能用来推定海底深度。
+    // CATWRK=1 的推定深度固定为 20 米，实际深度缺失时不显示数字。
     void inferredDepthAndUnknownSounding()
     {
         enc::Wreck w;
@@ -125,20 +172,56 @@ private slots:
         w.exposition = 1;
         w.waters = {{"DRGARE", 7, 12., 25., true}, {"DEPARE", 8, 40., 60., false}};
         const auto rules = prepareHazard(w);
-        QVERIFY(!rules.depth && rules.dangerDepth == 12);
-        const auto hazard = hazardStyle(rules, {15, 5, false});
+        QVERIFY(!rules.depth && rules.dangerDepth == 20.);
+        const auto hazard = hazardStyle(rules, {20, 5, false});
         QCOMPARE(hazard.glyph, HazardGlyph::ISODGR51);
         QVERIFY(hazard.ignoreScaleMinimum && !hazard.showDepth);
         const auto normal = hazardStyle(rules, {10, 5, false});
         QCOMPARE(normal.glyph, HazardGlyph::WRECKS04);
         QVERIFY(!normal.showDepth);
         w.waters.push_back({"UNSARE", 9, {}, {}, true});
-        QCOMPARE(prepareHazard(w).dangerDepth, 20.1);
+        QCOMPARE(prepareHazard(w).dangerDepth, 20.);
         w.depth = 0;
         w.positionQuality = 4;
         w.technique = {6};
         const auto zero = prepareHazard(w);
         QVERIFY(zero.depth == 0 && zero.dangerDepth == 0 && zero.lowAccuracy && zero.swept && zero.unreliable);
+    }
+
+    // 原始表格由固定源码和 wxBase 单独执行生成，同时检查整串指令及 DISPLAYBASE 副作用。
+    void upstreamCases()
+    {
+        QFile file(QFINDTESTDATA("data/portrayal-reference/wrecks02-cases.tsv"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        file.readLine();
+        int rows = 0;
+        while (!file.atEnd()) {
+            auto line = file.readLine();
+            while (line.endsWith('\n') || line.endsWith('\r')) line.chop(1);
+            const auto v = line.split('\t');
+            QCOMPARE(v.size(), 12);
+            Wreck w;
+            w.geometry = v[0] == "area" ? HazardGeometry::Area : HazardGeometry::Point;
+            const DepthDisplaySettings settings{v[1].toDouble(),v[2].toDouble()};
+            if (v[3] != "none") {
+                WreckWater water{"DEPARE",1,{},40.,true};
+                if (v[3] != "missing") water.depthMin = v[3].toDouble();
+                w.waters.push_back(water);
+            }
+            w.category = v[4].toInt();
+            w.waterLevel = v[5].toInt();
+            if (!v[6].isEmpty()) w.depth = v[6].toDouble();
+            for (const auto& quality : v[7].split(',')) if (!quality.isEmpty()) w.quality.push_back(quality.toInt());
+            w.positionQuality = v[8].toInt();
+            w.exposition = v[9].toInt();
+            const auto rules = prepareHazard(w);
+            const auto style = hazardStyle(rules,settings);
+            const auto actual = wreckCommands(rules,style,settings.safetyDepth).join(';').toLatin1();
+            QVERIFY2(actual == v[10], (line + " actual: " + actual).constData());
+            QVERIFY2(style.displayBase == bool(v[11].toInt()), line.constData());
+            ++rows;
+        }
+        QCOMPARE(rows, 174);
     }
 };
 

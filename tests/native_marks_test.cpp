@@ -204,9 +204,91 @@ private slots:
         FeatureInfo sample{"OBSTRN","",1,{{"VALSOU","-1.25e1"}}};
         label=pointText(depth,sample); QVERIFY(label);
         QCOMPARE(QString::fromStdString(label->text),QStringLiteral("-12.5"));
-        for (const auto* invalid:{"1,5","+1","1.5 m","0x1p2","1e999","1e-999"}) {
+        for (const auto* invalid:{"1,5","+1","1.5 m","0x1p2","1e999","1e-999","2147483641"}) {
             sample.attributes.front().second=invalid;
             QVERIFY(!pointText(depth,sample));
+        }
+    }
+
+    // 实际 ENC 的昼标颜色、图案与 TOPSHP 可能让查表直接选符号或转入 TOPMAR01。
+    void decodedTopmarks_data()
+    {
+        QTest::addColumn<bool>("standard");
+        QTest::newRow("NOAA-US5BALBA")<<false;
+        QTest::newRow("S64-AA5STNDR")<<true;
+    }
+    void decodedTopmarks()
+    {
+        QFETCH(bool,standard);
+        const QString reference=qEnvironmentVariable("ENC_S64_DISPLAY_DIR",QStringLiteral(ENC_S64_DEFAULT_DIR));
+        const auto file=standard ? QDir(reference).filePath("Standard/ENC_ROOT/AA5STNDR.000")
+                                 : QDir(QStringLiteral(ENC_UPDATE_FIXTURE_DIR)).filePath("US5BALBA.000");
+        if (standard && !QFileInfo::exists(file) && qEnvironmentVariableIntValue("ENC_REQUIRE_REFERENCE_PORTRAYAL")!=1 &&
+            !qEnvironmentVariableIsSet("ENC_S64_DISPLAY_DIR")) QSKIP("未配置 S-64 标准显示页");
+        const auto chart=readDayChart(std::filesystem::u8path(file.toStdString()));
+        QVERIFY2(chart.error.empty(),chart.error.c_str());
+        const auto symbols=HazardSymbols::load(std::filesystem::u8path(dataPath.toStdString()),ColorScheme::Day);
+        const PointMarks marks(chart);
+        const std::map<int,std::array<std::string,2>> standardRows{
+            {122,{"DAYTRI05","TOPSHQ25"}},{123,{"DAYTRI01","TOPSHQ24"}},{124,{"DAYSQR01","TOPSHQ21"}},
+            {191,{"DAYSQR01","DAYSQR21"}},{192,{"DAYSQR01","TOPSHP23"}},{193,{"DAYSQR01","TOPSHP82"}},
+            {196,{"","TOPMAR24"}}};
+        int checked=0;
+        for (const auto& point:chart.navPoints) {
+            const auto& info=chart.objects.at(point.objectIndex);
+            if (info.objectClass!="TOPMAR" && info.objectClass!="DAYMAR") continue;
+            const auto& names=standard ? standardRows.at(info.recordId) : std::array<std::string,2>{"DAYSQR01","TOPSHP48"};
+            for (int mode=0;mode<2;++mode) {
+                DepthDisplaySettings display; display.simplifiedPoints=mode==0; display.textGroups.clear();
+                const auto visible=marks.layout(camera(point.position),display,96,symbols);
+                const auto actual=std::find_if(visible.begin(),visible.end(),[&](const auto& mark) {
+                    return mark.graphics.objectIndex==point.objectIndex;
+                });
+                if (names[mode].empty()) { QVERIFY(actual==visible.end()); continue; }
+                QVERIFY2(actual!=visible.end(),names[mode].c_str());
+                std::vector<Vertex> expected;
+                symbols.appendSymbol(expected,0,0,names[mode],96);
+                const auto& vertices=actual->graphics.vertices;
+                QCOMPARE(vertices.size(),expected.size());
+                for (std::size_t i=0;i<expected.size();++i) {
+                    QCOMPARE(vertices[i].dx,expected[i].dx); QCOMPARE(vertices[i].dy,expected[i].dy);
+                    QCOMPARE(vertices[i].u,expected[i].u); QCOMPARE(vertices[i].v,expected[i].v);
+                    QCOMPARE(vertices[i].r,expected[i].r); QCOMPARE(vertices[i].g,expected[i].g);
+                    QCOMPARE(vertices[i].b,expected[i].b); QCOMPARE(vertices[i].a,expected[i].a);
+                }
+            }
+            ++checked;
+        }
+        QCOMPARE(checked,standard ? 7 : 4);
+    }
+
+    // RDOCAL 的默认行没有显式角度。RenderSY 仍按 ORIENT 旋转矢量；该属性也覆盖编码的字面角。
+    void sourceSymbolOrientation()
+    {
+        const auto symbols=HazardSymbols::load(std::filesystem::u8path(dataPath.toStdString()),ColorScheme::Day);
+        const auto plotted=[&](const FeatureInfo& info) {
+            DayChart chart; chart.objects={info};
+            ChartGeometry point; point.primitive=1; point.objectIndex=0;
+            chart.lookupFeatures.push_back(point);
+            auto marks=PointMarks(chart).layout(camera({0,0}),{},96,symbols);
+            return marks.empty() ? std::vector<Vertex>{} : marks.front().graphics.vertices;
+        };
+        FeatureInfo call{"RDOCAL","",1};
+        const auto original=plotted(call);
+        QVERIFY(!original.empty() && original.front().u<0);
+        call.attributes={{"ORIENT","90"}};
+        const auto rotated=plotted(call);
+        QCOMPARE(rotated.size(),original.size());
+        for (std::size_t i=0;i<rotated.size();++i) {
+            QVERIFY(std::abs(rotated[i].dx+original[i].dy)<.001);
+            QVERIFY(std::abs(rotated[i].dy-original[i].dx)<.001);
+        }
+        FeatureInfo encoded{"NEWOBJ","",1,{{"SYMINS","SY(RCLDEF01,15)"},{"ORIENT","90"}}};
+        const auto overrideAngle=plotted(encoded);
+        QCOMPARE(overrideAngle.size(),rotated.size());
+        for (std::size_t i=0;i<rotated.size();++i) {
+            QCOMPARE(overrideAngle[i].dx,rotated[i].dx);
+            QCOMPARE(overrideAngle[i].dy,rotated[i].dy);
         }
     }
 

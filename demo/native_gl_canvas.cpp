@@ -1,5 +1,6 @@
 // 将宿主相机变换到当前帧缓冲，保留双精度世界原点，只把局部变换送给着色器。
 #include "native_gl_canvas.h"
+#include "../sdk/qt/gl_chart_frame.h"
 #include "overlay_canvas.h"
 #include <enc/qt/native_resources.h>
 #include <enc/qt/native_sounding_font.h>
@@ -81,9 +82,17 @@ NativeGlCanvas::NativeGlCanvas(OverlayCanvas& host, std::shared_ptr<const enc::q
         requested.setRenderableType(QSurfaceFormat::OpenGL);
         requested.setVersion(3, 3);
     }
-    requested.setSamples(4);
+    requested.setSamples(layer_ ? 0 : 4);
     setFormat(requested);
+    if (layer_) setTextureFormat(GL_RGB10_A2);
     updateStatus(true);
+}
+
+void NativeGlCanvas::setSymbols(std::shared_ptr<const enc::gl::HazardSymbols> symbols)
+{
+    symbols_=std::move(symbols);
+    label_.reset();
+    update();
 }
 
 NativeGlCanvas::~NativeGlCanvas()
@@ -140,11 +149,13 @@ void NativeGlCanvas::releaseContext()
     if (context() && context()->isValid())
         makeCurrent();
     if (context() && QOpenGLContext::currentContext() == context()) {
+        graphics_.reset();
         if (layer_) layer_->release();
         else if (base_) base_->release();
         else renderer_.release();
         doneCurrent();
     } else {
+        graphics_.reset();
         if (layer_) layer_->contextLost();
         else if (base_) base_->contextLost();
         else renderer_.contextLost();
@@ -166,7 +177,25 @@ void NativeGlCanvas::paintGL()
     const double dpr = devicePixelRatioF();
     const int physicalHeight = qRound(height() * dpr);
     auto* gl = context()->functions();
-    gl->glViewport(0, 0, qRound(width() * dpr), physicalHeight);
+    const QSize extent(qRound(width()*dpr),physicalHeight);
+    const auto window=defaultFramebufferObject();
+    if (layer_ && uploaded_ && host_.layerVisible_) {
+        // 固定版先缓存 RGBA8 图面，再将文字直接叠到宿主窗口的颜色附件。
+        if (!graphics_ || graphics_->size()!=extent) {
+            QOpenGLFramebufferObjectFormat format;
+            format.setInternalTextureFormat(GL_RGBA8);
+            format.setAttachment(QOpenGLFramebufferObject::CombinedDepthStencil);
+            graphics_=std::make_unique<QOpenGLFramebufferObject>(extent,format);
+        }
+        if (!graphics_->isValid() || !graphics_->bind()) {
+            gl->glBindFramebuffer(GL_FRAMEBUFFER,window);
+            drawn_=false;
+            error_=tr("无法创建海图帧缓冲");
+            updateStatus(true);
+            return;
+        }
+    }
+    gl->glViewport(0, 0, extent.width(), extent.height());
     gl->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     gl->glEnable(GL_SCISSOR_TEST);
     drawBase(rect(), view, host_.basemap_.initialCenter(), [&](const QRect& rect, const QColor& color) {
@@ -196,12 +225,13 @@ void NativeGlCanvas::paintGL()
             if (!label_ || labelDpi_!=logicalDpiX() || labelRatio_!=dpr) {
                 labelDpi_=logicalDpiX();
                 labelRatio_=dpr;
-                label_=enc::qt::nativeWreckLabel(labelDpi_,dpr,enc::ColorScheme::Day);
+                label_=enc::qt::nativeWreckLabel(labelDpi_,dpr,host_.scheme_);
             }
-            ready=layer_->drawGraphics(physical,clip,settings,enc::ColorScheme::Day,labelDpi_*dpr,symbols_,label_,error);
+            ready=layer_->drawGraphics(physical,clip,settings,host_.scheme_,labelDpi_*dpr,symbols_,label_,error);
+            enc::qt::presentChartGraphics(*context()->extraFunctions(),*graphics_,window);
             if (ready) layer_->drawText(clip);
         } else {
-            ready=base_->draw(physical,clip,settings,enc::ColorScheme::Day,error);
+            ready=base_->draw(physical,clip,settings,host_.scheme_,error);
         }
         const auto detail = QString::fromStdString(error);
         if (drawn_ != ready || error_ != detail) {

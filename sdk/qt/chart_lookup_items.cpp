@@ -1,4 +1,5 @@
 #include <enc/area_procedure.h>
+#include "../src/senc_edge_order.h"
 // 将海图要素按显示模式编译为查找记录，静态指令可跨帧复用。
 #include "day_portrayal.h"
 #include "geo_path.h"
@@ -62,6 +63,9 @@ void DayPortrayal::addLookups(const DayChart& chart, double longitude, OverlayPr
 {
     const auto& engine = lookupEngine();
     if (!engine.ready()) return;
+    std::array<senc::CoverageBlockers,2> coverage;
+    for (bool symbolized:{false,true})
+        coverage[symbolized]=senc::coverageBlockers(chart.sencEdgeUses,chart.objects,*engine.sourceRules(),symbolized);
     QHash<int,QString> lightText;
     for (const auto& item : items_) {
         if (item.style != Style::Navigation) continue;
@@ -152,9 +156,17 @@ void DayPortrayal::addLookups(const DayChart& chart, double longitude, OverlayPr
             if(hasSimple && src.visibleEdges[i].size()>=2)
                 (separate?data.lowAccuracySencEdges:data.sencEdges).push_back(sencLines_->addEdge(
                     src.visibleEdges[i],src.visibleEdgeReversed[i],i<src.visibleEdgeIds.size()?src.visibleEdgeIds[i]:0));
-            if (data.separateBoundary)
-                (separate ? data.lowAccuracyEdges : data.edges)
-                    .addPath(geo::alignTo(geo::projectLine(src.visibleEdges[i], projection), x));
+            if (data.separateBoundary) {
+                auto path=geo::alignTo(geo::projectLine(src.visibleEdges[i],projection),x);
+                if ((object.objectClass=="M_COVR" || object.objectClass=="M_CSCL") && i<src.visibleEdgeIds.size()) {
+                    std::array<unsigned,2> blockers{};
+                    for (bool symbolized:{false,true}) {
+                        const auto hit=coverage[symbolized].find(src.visibleEdgeIds[i]);
+                        if (hit!=coverage[symbolized].end()) blockers[symbolized]=hit->second;
+                    }
+                    data.coverageEdges.push_back({std::move(path),blockers});
+                } else (separate ? data.lowAccuracyEdges : data.edges).addPath(path);
+            }
             if (data.hasDashEdges)
                 geo::appendDashEdge(separate ? data.lowAccuracyDashEdges : data.dashEdges, src.visibleEdges[i],
                                     src.visibleEdgeReversed[i], projection, x);
@@ -327,14 +339,20 @@ void DayPortrayal::drawLookup(QPainter& painter, const Item& item, const QTransf
                             screen,dpi,scheme,groups);
         return;
     }
-    const auto edges = pass != PaintPass::AreaFill && data.separateBoundary ? transform.map(data.edges) : QPainterPath();
+    QPainterPath edges;
+    if (pass!=PaintPass::AreaFill && data.separateBoundary) {
+        auto visible=data.edges;
+        for (const auto& edge:data.coverageEdges)
+            if (!senc::coverageBlocked(edge.blockers[settings.symbolizedBoundaries],settings)) visible.addPath(edge.path);
+        edges=transform.map(visible);
+    }
     const bool glDash = pass != PaintPass::AreaFill && data.hasDashEdges && painter.paintEngine()->type() == QPaintEngine::OpenGL2;
     const auto dashEdges = glDash ? transform.map(data.dashEdges) : QPainterPath();
     const bool glSimple=pass!=PaintPass::AreaFill && painter.paintEngine()->type()==QPaintEngine::OpenGL2 &&
                         !data.sencEdges.empty();
     const double ppmm=physicalPixelsPerMm(painter,settings.displayPixelsPerMm);
     const auto placement=sencLines_?sencLines_->placement(transform):std::nullopt;
-    const auto simple=glSimple?transform.map(sencLines_->path(data.sencEdges,ppmm)):QPainterPath();
+    const auto simple=glSimple?transform.map(sencLines_->path(data.sencEdges,ppmm,settings.symbolizedBoundaries)):QPainterPath();
     const auto commands = lookupCommands(item, mode, settings);
     const auto anchor = lookupAnchor(item, transform);
     lookupEngine().draw(painter, commands, objects_[item.objectIndex],
@@ -346,7 +364,7 @@ void DayPortrayal::drawLookup(QPainter& painter, const Item& item, const QTransf
         const auto low = transform.map(data.lowAccuracyEdges);
         const auto lowDash = glDash ? transform.map(data.lowAccuracyDashEdges) : QPainterPath();
         const bool hasLow=painter.paintEngine()->type()==QPaintEngine::OpenGL2 && !data.lowAccuracySencEdges.empty();
-        const auto lowSimple=hasLow?transform.map(sencLines_->path(data.lowAccuracySencEdges,ppmm)):QPainterPath();
+        const auto lowSimple=hasLow?transform.map(sencLines_->path(data.lowAccuracySencEdges,ppmm,settings.symbolizedBoundaries)):QPainterPath();
         lookupEngine().draw(painter, mode.lowAccuracyLines, objects_[item.objectIndex],
                             low, anchor, screen, dpi, scheme, groups, &low,settings.displayPixelsPerMm, {},
                             glDash ? &lowDash : nullptr,PaintPass::All,hasLow?&lowSimple:nullptr,hasLow && placement ? &*placement : nullptr);

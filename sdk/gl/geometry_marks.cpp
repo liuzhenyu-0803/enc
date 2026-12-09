@@ -47,11 +47,14 @@ void complexEdge(ChartBaseMesh& mesh,const ChartBase& base,const ChartBaseView& 
     const XY unit{dx/length,dy/length},normal{-unit.y,unit.x};
     const double mid=(v.width*.5-a.x)*unit.x+(v.height*.5-a.y)*unit.y;
     const double half=std::abs(unit.x)*v.width*.5+std::abs(unit.y)*v.height*.5+std::max(period,graphic.reachMm*density);
-    const double first=std::max(0.,std::floor((mid-half)/period)*period);
-    const double end=std::max(0.,std::ceil(length/period)-1)*period;
+    // 用周期编号限定完整图案，反复加浮点步长在末端会多送出一个图案。
+    const double first=std::max(0.,std::floor((mid-half)/period));
+    const double count=std::max(0.,std::ceil(length/period)-1);
+    const double end=count*period;
     const double angle=std::atan2(float(dy),float(dx)),cs=std::cos(angle),sn=std::sin(angle);
     StrokeList ordinary,exterior;
-    for (double d=first;d<end && d<=mid+half;d+=period) {
+    for (double repeat=first;repeat<count && repeat*period<=mid+half;++repeat) {
+        const double d=repeat*period;
         XY anchor{a.x+unit.x*d,a.y+unit.y*d};
         for (const auto& ink:graphic.ink) {
             const auto c=styles.color(ink.color);
@@ -153,21 +156,22 @@ GeometryMarks::GeometryMarks(const DayChart& chart):origin_(senc::cellOrigin(cha
 }
 
 void GeometryMarks::append(ChartBaseMesh& mesh,const ChartBase& base,const ChartBaseView& v,
-                           const DepthDisplaySettings& display,double dpi,const HazardSymbols& symbols) const {
+                           const DepthDisplaySettings& display,double dpi,const HazardSymbols& symbols,const senc::ConnectorDirections& connectors,bool connectorsChanged,const senc::CoverageBlockers& coverage) const {
     profile::Timer frameTimer(profile::Geometry);
     const auto density=display.displayPixelsPerMm>0 ? display.displayPixelsPerMm : dpi/25.4;
     const auto margin=40*density/v.worldPixels;
     const auto& styles=symbols.areas();
     for (const auto& feature:objects_) {
+        if (connectorsChanged) feature.density=0;
         const auto& src=feature.source;
         const auto& obj=feature.info;
         if (feature.y2<v.centerY-v.height/2/v.worldPixels-margin || feature.y1>v.centerY+v.height/2/v.worldPixels+margin ||
-            (!display.showQuality && obj.objectClass=="M_QUAL") || !display.showsAnchorClass(obj.objectClass)) continue;
+            !display.showsAnchorClass(obj.objectClass)) continue;
         const double turn=std::round(v.centerX-(feature.x1+feature.x2)*.5);
         if (feature.x2+turn<v.centerX-v.width/2/v.worldPixels-margin || feature.x1+turn>v.centerX+v.width/2/v.worldPixels+margin) continue;
         const auto mode=src.primitive==2 ? LookupTable::Lines : display.symbolizedBoundaries ? LookupTable::Symbolized : LookupTable::Plain;
         const auto* rule=symbols.rules().find(obj,mode);
-        if (!rule || rule->category>display.displayCategory ||
+        if (!rule || rule->category>display.displayCategory || !display.showsMetadata(obj.objectClass, rule->category) ||
             (rule->category>0 && src.scaleMinimum>0 && v.scaleDenominator>src.scaleMinimum)) continue;
         int priority=rule->priority;
         auto instructions=commands(*rule,obj,src,display,priority,src.positionQuality);
@@ -184,6 +188,10 @@ void GeometryMarks::append(ChartBaseMesh& mesh,const ChartBase& base,const Chart
         for (std::size_t step=0;step<instructions.size();++step) {
             const auto& cmd=instructions[step];
             const auto includeEdge=[&](std::size_t edge) {
+                if ((obj.objectClass=="M_COVR" || obj.objectClass=="M_CSCL") && edge<src.visibleEdgeIds.size()) {
+                    const auto found=coverage.find(src.visibleEdgeIds[edge]);
+                    if (found!=coverage.end() && senc::coverageBlocked(found->second,display)) return false;
+                }
                 if (ordinaryCount==instructions.size()) return true;
                 const bool low=edge<src.visibleEdgeQualities.size() && inaccurate(src.visibleEdgeQualities[edge]);
                 return low==(step>=ordinaryCount);
@@ -261,7 +269,8 @@ void GeometryMarks::append(ChartBaseMesh& mesh,const ChartBase& base,const Chart
                     std::vector<SencStrokePath> paths;
                     paths.reserve(src.visibleEdges.size());
                     for (std::size_t i=0;i<src.visibleEdges.size();++i)
-                        paths.push_back(prepareSencEdge(src.visibleEdges[i],src.visibleEdgeReversed[i],*origin_,
+                        paths.push_back(prepareSencEdge(src.visibleEdges[i],src.visibleEdgeReversed[i],
+                            senc::connectorReversed(connectors,i<src.visibleEdgeIds.size()?src.visibleEdgeIds[i]:0,src.visibleEdgeReversed[i]),*origin_,
                                                                  compilationScale_*.25/(1000*density)));
                     cachedStrokeBytes_=cachedStrokeBytes_-bytes(feature.simple)+bytes(paths);
                     feature.simple=std::move(paths);

@@ -25,6 +25,8 @@ struct PointMark {
 class PointMarks {
 public:
     explicit PointMarks(const DayChart& chart);
+    // 点符号、绘制顺序和点选均按相同的源记录下标访问这张只读表。
+    const std::vector<FeatureInfo>& sourceObjects() const { return objects_; }
     std::size_t estimatedCpuBytes() const;
     std::vector<PointMark> layout(const ChartBaseView& camera, const DepthDisplaySettings& display,
                                   double physicalDpi,const HazardSymbols& symbols,const SoundingFont* font=nullptr) const;

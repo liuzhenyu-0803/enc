@@ -60,6 +60,9 @@ def main():
                     ("prepare_ms","submit_ms","complete_ms","peak_working_set_mib","cache_bytes","cached_sources",
                      "cached_layers","compiled_layers","cache_evictions","glyph_cache")}
             detail["stops_ms"]=[median(seq) for seq in zip(*(r["stops_ms"] for r in rows))]
+            # 旧探针只有整段时间；新探针的四次停靠分别归集，不与 64 帧连续平移混合。
+            if all("stop_details" in r for r in rows):
+                detail["stop_details"]=[middle(stops) for stops in zip(*(r["stop_details"] for r in rows))]
             for key in ("window","dpi","moving_frames","decodes","renderer","gl","source_datasets_at_end"):
                 if any(r[key]!=rows[0][key] for r in rows):
                     raise RuntimeError(f"{backend} 拼图路线复测条件不一致 {key}")

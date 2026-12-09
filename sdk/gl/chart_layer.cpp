@@ -20,7 +20,7 @@ namespace enc::gl {
 namespace {
 auto displayKey(const DepthDisplaySettings& d) {
     return std::tie(d.safetyContour,d.safetyDepth,d.displayCategory,d.displayPixelsPerMm,d.displayWidthMm,d.textGroups,
-                    d.declutterText,d.symbolizedBoundaries,d.simplifiedPoints,d.showSoundings,d.showQuality,
+                    d.declutterText,d.symbolizedBoundaries,d.simplifiedPoints,d.showSoundings,d.showQuality,d.showMeta,
                     d.showAtonText,d.showLightDescriptions,d.showAnchorInfo);
 }
 bool inClip(const std::array<int,4>& c,double x,double y) {
@@ -140,7 +140,9 @@ struct ChartLayer::Impl {
     HazardEdges edges;
     GeometryMarks geometry;
     PointMarks points;
-    std::vector<FeatureInfo> objects;
+    std::vector<SencEdgeUse> edgeUses;
+    senc::ConnectorDirections connectors;
+    senc::CoverageBlockers blockedCoverage;
     bool hasSoundings=false,hasWrecks=false;
     Batch graphics,text;
     std::optional<ChartBaseView> view;
@@ -157,7 +159,7 @@ struct ChartLayer::Impl {
     void publishBytes() {
         const auto outline=quiltCoverage ? sizeof(StrokeCoverage)+quiltCoverage->estimatedCpuBytes() : 0;
         const auto mask=quiltMask ? sizeof(SymbolAtlas)+memory::storage(quiltMask->rgba) : 0;
-        publishedBytes.store(fixedBytes+strokeBytes+geometry.cachedStrokeBytes()+graphics.cpuBytes()+text.cpuBytes()+outline+mask,
+        publishedBytes.store(fixedBytes+strokeBytes+(connectors.size()+blockedCoverage.size())*(sizeof(void*)*4+sizeof(std::pair<int,bool>))+geometry.cachedStrokeBytes()+graphics.cpuBytes()+text.cpuBytes()+outline+mask,
                              std::memory_order_relaxed);
     }
     void clearFrame() {
@@ -167,16 +169,17 @@ struct ChartLayer::Impl {
         publishBytes();
     }
     Impl(const Cell& cell,const DayChart& chart)
-        :base(cell,chart),coverage(cell),baseStrokes(chart),origin(senc::cellOrigin(chart)),lights(chart),hazards(chart),edges(chart),geometry(chart),points(chart),objects(chart.objects) {
+        :base(cell,chart),coverage(cell),baseStrokes(chart),origin(senc::cellOrigin(chart)),lights(chart),hazards(chart),edges(chart),geometry(chart),points(chart),edgeUses(chart.sencEdgeUses) {
         hasSoundings=!chart.soundings.empty();
         hasWrecks=!chart.wrecks.empty();
         fixedBytes=sizeof(ChartLayer)+sizeof(Impl)+base.estimatedCpuBytes()+coverage.estimatedCpuBytes()+
                    lights.estimatedCpuBytes()+hazards.estimatedCpuBytes()+edges.estimatedCpuBytes()+
-                   geometry.estimatedCpuBytes()+points.estimatedCpuBytes()+memory::records(objects);
+                   geometry.estimatedCpuBytes()+points.estimatedCpuBytes()+memory::storage(edgeUses);
         strokeBytes=baseStrokes.estimatedCpuBytes();
         publishBytes();
     }
     std::int64_t order(int id) const {
+        const auto& objects=points.sourceObjects();
         return id>=0 && std::size_t(id)<objects.size() ? objects[id].drawOrder() : -1;
     }
     bool prepare(const ChartBaseView& camera,const DepthDisplaySettings& settings,ColorScheme paletteName,double physicalDpi,
@@ -188,12 +191,20 @@ struct ChartLayer::Impl {
             for (auto& channel:rgb) channel=shaderColorByte(channel);
             palette[i]=rgb;
         }
-        auto graph=base.mesh(camera,settings,palette,false);
-        baseStrokes.append(graph,base,camera,settings,physicalDpi,palette,resources->areas());
+        auto graph=base.mesh(camera,settings,palette,false,AreaClip::Gpu);
+        bool connectorsChanged=false;
+        if (!symbols || symbols->directory()!=resources->directory() || settings.symbolizedBoundaries!=display.symbolizedBoundaries) {
+            const auto& objects=points.sourceObjects();
+            blockedCoverage=senc::coverageBlockers(edgeUses,objects,resources->rules(),settings.symbolizedBoundaries);
+            auto next=senc::connectorDirections(edgeUses,objects,resources->rules(),settings.symbolizedBoundaries);
+            connectorsChanged=next!=connectors;
+            connectors=std::move(next);
+        }
+        baseStrokes.append(graph,base,camera,settings,physicalDpi,palette,resources->areas(),connectors,connectorsChanged);
         if (!view || dpi!=physicalDpi || display.displayPixelsPerMm!=settings.displayPixelsPerMm)
             strokeBytes=baseStrokes.estimatedCpuBytes();
         edges.append(graph,base,camera,settings,physicalDpi,palette,*resources);
-        geometry.append(graph,base,camera,settings,physicalDpi,*resources);
+        geometry.append(graph,base,camera,settings,physicalDpi,*resources,connectors,connectorsChanged,blockedCoverage);
         std::vector<Annotation> labels;
         const auto atlas=std::shared_ptr<const SymbolAtlas>(resources,&resources->atlas());
         const auto mark=[&](const HazardMark& item,int primitive,const std::vector<Vertex>& vertices,
@@ -373,8 +384,9 @@ std::vector<FeatureInfo> ChartLayer::featuresAt(double x,double y) const {
     std::set<int> seen;
     for (const Batch* pass:{&s.text,&s.graphics}) {
         if (!inClip(pass->clip,x,y)) continue;
+        const auto& objects=s.points.sourceObjects();
         for (int id:pass->mesh.objectsAt(lx,ly,-1,v.worldPixels,covered)) {
-            if (id>=0 && std::size_t(id)<s.objects.size() && seen.insert(id).second) hits.push_back(s.objects[id]);
+            if (id>=0 && std::size_t(id)<objects.size() && seen.insert(id).second) hits.push_back(objects[id]);
         }
     }
     return hits;

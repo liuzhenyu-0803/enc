@@ -243,7 +243,7 @@ std::vector<DayPortrayal::Candidate> DayPortrayal::visibleItems(const QRectF& ta
             empty || (mode.category && item.scaleMinimum > 0 && displayScale > item.scaleMinimum))
             return true;
         const auto& objectClass = objects_[item.objectIndex].objectClass;
-        if ((!settings.showQuality && objectClass == "M_QUAL") || !settings.showsAnchorClass(objectClass)) return true;
+        if (!settings.showsMetadata(objectClass, mode.category) || !settings.showsAnchorClass(objectClass)) return true;
         const auto bounds = projection.mapRect(item.bounds.translated(entry.second * geo::period, 0));
         const double margin = (item.textOnly ? mode.textMargin96 : mode.margin96) * dpi / 96. + 1.;
         return !bounds.adjusted(-margin, -margin, margin, margin).intersects(targetScreen);

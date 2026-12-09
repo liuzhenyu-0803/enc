@@ -82,13 +82,11 @@ void soundingDigit(PointMark& mark,const SoundingFont& font,std::string_view nam
     const auto tl=v(0,0),tr=v(rect.width,0),bl=v(0,rect.height),br=v(rect.width,rect.height);
     mark.soundingVertices.insert(mark.soundingVertices.end(),{tl,tr,bl,bl,tr,br});
 }
-// SY 第二个参数可以直接给角度，也可以取要素的 ORIENT。
+// RenderSY 先读可选的整数字面角，再让源要素的 ORIENT 覆盖它；缺参的 SY 也遵循此规则。
 double orientation(const FeatureInfo& info,const PointCommand& cmd)
 {
-    if (cmd.args.size()<2) return 0;
-    auto a=cmd.args[1];
-    if (a=="ORIENT") a=std::string(info.attribute("ORIENT"));
-    return portrayalNumber(a).value_or(0.);
+    if (const auto angle=portrayalNumber(info.attribute("ORIENT"))) return *angle;
+    return cmd.args.size()>1 ? std::trunc(portrayalNumber(cmd.args[1]).value_or(0.)) : 0.;
 }
 }
 
@@ -179,14 +177,14 @@ std::vector<PointMark> PointMarks::layout(const ChartBaseView& view,const DepthD
         const auto& info=objects_[it->id];
         if (info.objectClass=="LIGHTS") continue; // 灯光专用过程同时决定同位扇区、灯芒与灯质文字。
         const double nx=std::remainder(it->x-view.centerX,1.),dy=it->y-view.centerY;
-        if (std::abs(nx)>rx || !display.showsAnchorClass(info.objectClass) || (!display.showQuality && info.objectClass=="M_QUAL")) continue;
+        if (std::abs(nx)>rx || !display.showsAnchorClass(info.objectClass)) continue;
         const auto table=it->primitive==2?LookupTable::Lines:it->primitive==3 ?
             (display.symbolizedBoundaries?LookupTable::Symbolized:LookupTable::Plain) :
             (display.simplifiedPoints?LookupTable::Simplified:LookupTable::Paper);
         const auto* rule=symbols.rules().find(info,table);
         if (!rule) continue;
         const int category=rule->category;
-        if (category>display.displayCategory || (category && it->scamin>0 && view.scaleDenominator>it->scamin) ||
+        if (!display.showsMetadata(info.objectClass,category) || category>display.displayCategory || (category && it->scamin>0 && view.scaleDenominator>it->scamin) ||
             (it->depth && !display.showSoundings)) continue;
         for (double copy=std::ceil(-rx-nx);copy<=std::floor(rx-nx);++copy) {
             // SOUNDG 走 GetDoublePixFromLLROT：奇数尺寸时比其余 s52plib 图示多半个物理像素。

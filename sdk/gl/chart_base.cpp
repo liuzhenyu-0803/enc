@@ -59,6 +59,35 @@ void triangles(const OGRGeometry& shape, const ChartBaseView& view, const std::a
     });
 }
 
+// 保留穿过屏幕的原始边及两个端点。只在它们外侧裁掉远处几何，避免整块海岸参与剖分。
+OGREnvelope areaClipBounds(const OGRGeometry& shape, const OGREnvelope& screen, const ChartBaseView& view)
+{
+    auto bounds=screen;
+    eachGeometry(shape,wkbPolygon,[&](const OGRGeometry& part) {
+        for (const auto* ring : *part.toPolygon()) {
+            if (!ring->getNumPoints()) continue;
+            double ax=ring->getX(0), ay=ring->getY(0);
+            for (int i=1;i<ring->getNumPoints();++i) {
+                const double bx=ring->getX(i), by=ring->getY(i);
+                if (std::max(ax,bx)>=screen.MinX && std::min(ax,bx)<=screen.MaxX &&
+                    std::max(ay,by)>=screen.MinY && std::min(ay,by)<=screen.MaxY) {
+                    bounds.Merge(ax,ay);
+                    bounds.Merge(bx,by);
+                }
+                ax=bx; ay=by;
+            }
+        }
+    });
+    // 给保留的原端点留一个物理像素；极长边仍在双精度下裁到单精度可保留 8 位亚像素的范围。
+    const double pixel=1./view.worldPixels;
+    const double limit=32768.*pixel;
+    bounds.MinX=std::max(bounds.MinX-pixel,std::min(view.centerX-limit,screen.MinX));
+    bounds.MaxX=std::min(bounds.MaxX+pixel,std::max(view.centerX+limit,screen.MaxX));
+    bounds.MinY=std::max(bounds.MinY-pixel,std::min(view.centerY-limit,screen.MinY));
+    bounds.MaxY=std::min(bounds.MaxY+pixel,std::max(view.centerY+limit,screen.MaxY));
+    return bounds;
+}
+
 // 沿原始几何量取全程距离，使平移视口时虚线起点稳定。只生成靠近本帧的段。
 Geometry dashed(const OGRLineString& line, const OGREnvelope& box, double width)
 {
@@ -128,7 +157,7 @@ struct ChartBase::Impl {
 
     // 每个世界副本分别筛选并编译当前视口，日期线可同时出现连续的两侧。
     void appendView(const ChartBaseView& view, const DepthDisplaySettings& settings, const ChartPalette& palette,
-                    ChartBaseMesh& output,bool includeLines) const;
+                    ChartBaseMesh& output,bool includeLines,AreaClip areaClip) const;
 };
 
 std::size_t ChartBase::estimatedCpuBytes() const {
@@ -410,8 +439,14 @@ std::vector<Vertex> ChartBase::vertices(const ChartBaseView& request, const Dept
     return mesh(request, settings, palette).vertices;
 }
 
+ChartBaseMesh ChartBase::mesh(const ChartBaseView& view, const DepthDisplaySettings& settings,
+                              const ChartPalette& palette, bool includeLines) const
+{
+    return mesh(view,settings,palette,includeLines,AreaClip::Viewport);
+}
+
 ChartBaseMesh ChartBase::mesh(const ChartBaseView& request, const DepthDisplaySettings& settings,
-                              const ChartPalette& palette,bool includeLines) const
+                              const ChartPalette& palette, bool includeLines, AreaClip areaClip) const
 {
     profile::Timer frameTimer(profile::BaseMesh);
     ChartBaseMesh output;
@@ -430,13 +465,13 @@ ChartBaseMesh ChartBase::mesh(const ChartBaseView& request, const DepthDisplaySe
     const double last = std::floor(impl_->bounds.MaxX - center + halfWidth);
     for (double turn = first; turn <= last; ++turn) {
         view.centerX = center + turn;
-        impl_->appendView(view,settings,palette,output,includeLines);
+        impl_->appendView(view,settings,palette,output,includeLines,areaClip);
     }
     return output;
 }
 
 void ChartBase::Impl::appendView(const ChartBaseView& view, const DepthDisplaySettings& settings,
-                                 const ChartPalette& palette, ChartBaseMesh& output,bool includeLines) const
+                                 const ChartPalette& palette, ChartBaseMesh& output,bool includeLines,AreaClip areaClip) const
 {
     OGREnvelope box;
     box.MinX = view.centerX - view.width / (2 * view.worldPixels);
@@ -535,10 +570,19 @@ void ChartBase::Impl::appendView(const ChartBaseView& view, const DepthDisplaySe
                 source = strokes.get();
             }
             Geometry clipped;
-            if (!item.polygonInCoverage || !box.Contains(item.bounds)) {
-                clipped.reset(source->Intersection(item.polygonInCoverage ? &screen : mask.get()));
+            const auto clipTo=[&](const OGRGeometry& maskArea) {
+                clipped.reset(source->Intersection(&maskArea));
                 if (!clipped) throw std::runtime_error("海图要素裁剪计算失败");
                 source=clipped.get();
+            };
+            if (!item.polygonInCoverage) {
+                clipTo(*mask);
+            } else if (!box.Contains(item.bounds)) {
+                const auto cut=areaClip==AreaClip::Gpu ? areaClipBounds(*source,box,view) : box;
+                if (!cut.Contains(item.bounds)) {
+                    auto rect=rectangle(cut);
+                    clipTo(rect);
+                }
             }
             const auto first = output.vertices.size();
             triangles(*source, view, palette[static_cast<std::size_t>(command.color)], output.vertices);
