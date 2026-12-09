@@ -25,6 +25,17 @@
 
 using enc::qt::MapView;
 
+// 源文件一致时，目录重读可以沿用已解码的原生图层。
+static bool sameSources(const enc::Catalog& a,const enc::Catalog& b)
+{
+    return std::equal(a.cells.begin(),a.cells.end(),b.cells.begin(),b.cells.end(),
+        [](const auto& first,const auto& second) {
+            return first.id==second.id && first.sourcePath==second.sourcePath &&
+                   first.edition==second.edition && first.update==second.update &&
+                   first.sourceFingerprints==second.sourceFingerprints;
+        });
+}
+
 // INTU 为单元的航海用途，供侧栏解释当前图幅的选用级别。
 static QString usageName(int usage)
 {
@@ -45,7 +56,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     buildInterface();
     installReferenceActions();
 
-    connect(refreshAction_,&QAction::triggered,this,[this]{openDirectory(currentDirectory_);});
+    catalogMonitor_.setInterval(1000);
+    connect(&catalogMonitor_,&QTimer::timeout,this,&MainWindow::checkCatalogChanges);
     connect(dayAction_,&QAction::toggled,this,&MainWindow::requestViewport);
     connect(errorsAction_,&QAction::triggered,this,&MainWindow::showErrors);
     connect(list_,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem* item) {
@@ -71,7 +83,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         if (!preparedStatus_.isEmpty() && map_->gpuRenderingEnabled()) {
             dayStatus_->setText(std::exchange(preparedStatus_,QString()));
             if (dayStatus_->text().contains(tr("海图未显示：")))
-                showMapNotice(tr("部分海图读取失败。可刷新海图目录重试。"));
+                showMapNotice(tr("部分海图读取失败。修复本地文件后会自动重读。"));
         }
         showSafetyContours();
         if (pickedPosition_) inspector_->showHits(map_->featuresAt(*pickedPosition_),true);
@@ -99,6 +111,7 @@ void MainWindow::clearFeaturePick()
 // 关闭时让扫描尽快退出，等待工作线程释放 GDAL 资源。
 MainWindow::~MainWindow()
 {
+    catalogMonitor_.stop();
     delete overlayScene_.data();
     if (cancellation_)
         cancellation_->store(true);
@@ -108,81 +121,108 @@ MainWindow::~MainWindow()
     overlayWorkers_.waitForDone();
 }
 
-// 同目录刷新按单元标识恢复选择。扫描期间移除旧版图层、摘要和错误。
+// 从文件选择器或命令行显式打开目录。
 void MainWindow::openDirectory(const QString& path, const QString& scene)
 {
-    delete overlayScene_.data();
-    pendingScene_ = scene;
-    pendingSceneFromMenu_ = false;
-    statusBar()->clearMessage();
-    clearFeaturePick();
-    showPanel(nullptr);
-    showMapNotice({});
+    loadDirectory(path,scene,false);
+}
+
+// 自动更新在后台校验文件，发布时按单元标识恢复选择并保留手动视口。
+void MainWindow::loadDirectory(const QString& path,const QString& scene,bool automatic)
+{
     const QDir requested(path);
     const bool sameDirectory = !currentDirectory_.isEmpty() && requested == QDir(currentDirectory_);
     if (!sameDirectory)
         selectedCellId_.clear();
     currentDirectory_ = requested.absolutePath();
-    refreshAction_->setEnabled(true);
+    const auto expected=automatic ? std::move(pendingCatalogSources_) : std::nullopt;
+    readingCatalog_=true;
+    pendingCatalogSources_.reset();
+    if (!catalogMonitor_.isActive()) catalogMonitor_.start();
     if (cancellation_)
         cancellation_->store(true);
     const auto token = std::make_shared<std::atomic_bool>(false);
     cancellation_ = token;
-    elapsed_.start();
-    awaitingFrame_ = false;
+    QElapsedTimer started;
+    started.start();
     const auto previousCatalog=sameDirectory ? catalog_ : nullptr;
     const auto previousLayer=sameDirectory ? nativeQuilt_ : nullptr;
     const double previousDensity=nativeBuildDensity_;
-    quilt_.reset();
-    nativeQuilt_.reset();
-    map_->setNativeFrame({},{});
-    catalog_.reset();
-    clearDayChart();
-    map_->setCatalog(nullptr, sameDirectory);
-    list_->clear();
-    details_->clear();
-    directory_->setText(QDir::toNativeSeparators(currentDirectory_));
-    directory_->setToolTip(directory_->text());
-    summary_->setText(tr("正在读取覆盖边界…"));
-    catalogTitle_->setText(requested.dirName());
-    emptyChartMessage_->setText(tr("正在读取海图…"));
-    emptyChartPanel_->show();
-    updateScale();
-    errorsAction_->setEnabled(false);
-    errorsAction_->setText(tr("查看读取问题"));
+    if (!automatic) {
+        awaitingFrame_=false;
+        delete overlayScene_.data();
+        pendingScene_=scene;
+        pendingSceneFromMenu_=false;
+        statusBar()->clearMessage();
+        showPanel(nullptr);
+        showMapNotice({});
+        quilt_.reset();
+        nativeQuilt_.reset();
+        map_->setNativeFrame({},{});
+        catalog_.reset();
+        clearDayChart();
+        map_->setCatalog(nullptr,sameDirectory);
+        list_->clear();
+        details_->clear();
+        directory_->setText(QDir::toNativeSeparators(currentDirectory_));
+        directory_->setToolTip(directory_->text());
+        summary_->setText(tr("正在读取覆盖边界…"));
+        catalogTitle_->setText(requested.dirName());
+        emptyChartMessage_->setText(tr("正在读取海图…"));
+        emptyChartPanel_->show();
+        updateScale();
+        errorsAction_->setEnabled(false);
+        errorsAction_->setText(tr("查看读取问题"));
+    }
     const auto dir = std::filesystem::u8path(currentDirectory_.toUtf8().toStdString());
     // 测试可指定独立索引目录；桌面程序默认使用当前用户的应用缓存目录。
     const auto indexPath = qEnvironmentVariable("ENC_CATALOG_CACHE_DIRECTORY",
         QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)).filePath("catalog"));
     const auto cacheDir = std::filesystem::u8path(indexPath.toUtf8().toStdString());
-    using Result=std::tuple<std::shared_ptr<enc::Catalog>,std::shared_ptr<const enc::qt::ChartQuilt>,
-                            std::shared_ptr<enc::gl::ChartQuiltLayer>>;
+    // 将检测基线和目录结果同时发布，扫描期间有变化则等待下一次稳定的文件列表。
+    struct Result {
+        CatalogSources sources;
+        std::shared_ptr<enc::Catalog> catalog;
+        std::shared_ptr<const enc::qt::ChartQuilt> quilt;
+        std::shared_ptr<enc::gl::ChartQuiltLayer> native;
+        bool unchanged=false;
+    };
     const auto build=sencBuildSettings(*map_);
-    nativeBuildDensity_=build.pixelsPerMm;
     auto* watcher = new QFutureWatcher<Result>(this);
-    connect(watcher, &QFutureWatcher<Result>::finished, this, [this, token, sameDirectory, watcher] {
+    connect(watcher,&QFutureWatcher<Result>::finished,this,[this,token,sameDirectory,automatic,build,started,watcher] {
         watcher->deleteLater();
-        if (token == cancellation_) {
-            auto [catalog,quilt,native]=watcher->result();
-            showCatalog(std::move(catalog),std::move(quilt),std::move(native),sameDirectory);
+        if (token!=cancellation_) return;
+        readingCatalog_=false;
+        auto ready=watcher->result();
+        if (!ready.catalog) return;
+        catalogSources_=std::move(ready.sources);
+        if (automatic) {
+            if (ready.unchanged) return;
+            delete overlayScene_.data();
+            showMapNotice({});
+            clearDayChart();
+            if (ready.native!=nativeQuilt_) map_->setNativeFrame({},{});
         }
+        elapsed_=started;
+        nativeBuildDensity_=build.pixelsPerMm;
+        showCatalog(std::move(ready.catalog),std::move(ready.quilt),std::move(ready.native),sameDirectory);
     });
-    watcher->setFuture(QtConcurrent::run(&workers_, [dir,cacheDir,token,build,previousCatalog,previousLayer,previousDensity] () -> Result {
+    watcher->setFuture(QtConcurrent::run(&workers_, [dir,cacheDir,path=currentDirectory_,token,build,automatic,expected,
+                                                    previousCatalog,previousLayer,previousDensity] () -> Result {
         const auto cancelled = [token] { return token->load(); };
+        auto sources=readCatalogSources(path,*token);
+        if (cancelled() || (expected && !(sources==*expected))) return {};
         auto catalog = std::make_shared<enc::Catalog>(enc::readIndexedCatalog(dir, cacheDir, cancelled));
         if (cancelled())
             return {};
-        auto outline=std::make_shared<enc::qt::ChartQuilt>(*catalog,enc::qt::OverlayProjection::WebMercator);
-        std::shared_ptr<enc::gl::ChartQuiltLayer> native;
+        if (automatic && !(sources==readCatalogSources(path,*token))) return {};
+        const bool same=previousCatalog && sameSources(*previousCatalog,*catalog);
         // 同目录无源数据变化时沿用已解码单元。任何版次、更新或内容变化都使用新快照。
-        if (previousLayer && previousCatalog && previousDensity==build.pixelsPerMm &&
-            previousCatalog->cells.size()==catalog->cells.size() &&
-            std::equal(catalog->cells.begin(),catalog->cells.end(),previousCatalog->cells.begin(),
-                [](const auto& a,const auto& b) {
-                    return a.id==b.id && a.sourcePath==b.sourcePath && a.edition==b.edition &&
-                           a.update==b.update && a.sourceFingerprints==b.sourceFingerprints;
-                }))
-            native=previousLayer;
+        const bool reuse=same && previousDensity==build.pixelsPerMm;
+        if (automatic && reuse && (previousLayer || catalog->cells.empty()) && previousCatalog->errors==catalog->errors)
+            return {std::move(sources),std::move(catalog),{},{},true};
+        auto outline=std::make_shared<enc::qt::ChartQuilt>(*catalog,enc::qt::OverlayProjection::WebMercator);
+        auto native=reuse ? previousLayer : nullptr;
         if (!native && !catalog->cells.empty()) {
             try {
                 native=std::make_shared<enc::gl::ChartQuiltLayer>(*catalog,64u*1024u*1024u,build);
@@ -190,7 +230,7 @@ void MainWindow::openDirectory(const QString& path, const QString& scene)
                 catalog->errors.push_back(error.what());
             }
         }
-        return {std::move(catalog),std::move(outline),std::move(native)};
+        return {std::move(sources),std::move(catalog),std::move(outline),std::move(native)};
     }));
 }
 
@@ -204,6 +244,7 @@ void MainWindow::showCatalog(std::shared_ptr<enc::Catalog> catalog,
     quilt_ = std::move(quilt);
     nativeQuilt_=std::move(native);
     const QSignalBlocker blocker(list_);
+    list_->clear();
     for (const auto& cell : catalog_->cells)
         new QTreeWidgetItem(list_, {QString::fromStdString(cell.id), tr("1:%1").arg(cell.scale)});
     const auto errorCount = static_cast<int>(catalog_->errors.size());

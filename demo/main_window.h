@@ -3,13 +3,17 @@
 
 #include "enc/catalog.h"
 
+#include <QDateTime>
 #include <QElapsedTimer>
 #include <QMainWindow>
+#include <QMap>
 #include <QPointer>
 #include <QThreadPool>
+#include <QTimer>
 #include <atomic>
 #include <memory>
 #include <optional>
+#include <tuple>
 
 class QLabel;
 class QListWidget;
@@ -39,6 +43,17 @@ public:
     bool replayReferenceScene(const QString& id, bool locateSample = false);
 
 private:
+    // 按源文件路径、长度和文件时间记录目录状态。此阶段不打开海图内容。
+    struct CatalogSources {
+        bool exists=false;
+        QMap<QString,std::tuple<qint64,QDateTime,QDateTime,QDateTime>> files;
+        bool operator==(const CatalogSources& other) const {
+            return exists==other.exists && files==other.files;
+        }
+    };
+    void loadDirectory(const QString& path, const QString& scene, bool automatic);
+    void checkCatalogChanges();
+    static CatalogSources readCatalogSources(const QString& path,const std::atomic_bool& cancelled);
     void showCatalog(std::shared_ptr<enc::Catalog> catalog, std::shared_ptr<const enc::qt::ChartQuilt> quilt,
                      std::shared_ptr<enc::gl::ChartQuiltLayer> native, bool keepManualView);
     void selectCell(int index, bool locate, bool keepManualView = false);
@@ -69,7 +84,6 @@ private:
     QLabel* details_;
     QLabel* summary_;
     QLabel* directory_;
-    QAction* refreshAction_;
     QAction* errorsAction_;
     QAction* dayAction_;
     QLabel* dayStatus_;
@@ -102,6 +116,11 @@ private:
     std::shared_ptr<enc::gl::ChartQuiltLayer> nativeQuilt_;
     double nativeBuildDensity_=0;
     QString preparedStatus_;
+    QTimer catalogMonitor_;
+    CatalogSources catalogSources_;
+    std::optional<CatalogSources> pendingCatalogSources_;
+    bool readingCatalog_=false;
+    bool checkingCatalog_=false;
     std::shared_ptr<std::atomic_bool> cancellation_;
     std::shared_ptr<std::atomic_bool> dayCancellation_;
     bool drawing_ = false;

@@ -68,7 +68,7 @@ set_target_properties(enc_qt PROPERTIES AUTOMOC ON)
 target_link_libraries(enc_qt PUBLIC enc_sdk enc_gl Qt5::Widgets PRIVATE GDAL::GDAL enc_tess2)
 target_compile_definitions(enc_qt PRIVATE ENC_S52_DEFAULT_DATA_DIR="${ENC_S52_DATA_DIR}")
 
-add_library(enc_ui STATIC demo/main_window.cpp demo/tablet_interface.cpp demo/viewport_charts.cpp demo/depth_controls.cpp
+add_library(enc_ui STATIC demo/main_window.cpp demo/catalog_monitor.cpp demo/tablet_interface.cpp demo/viewport_charts.cpp demo/depth_controls.cpp
     demo/feature_inspector.cpp demo/reference_scenes.cpp demo/display_controls.cpp demo/overlay_scene.cpp
     demo/overlay_basemap.cpp demo/overlay_canvas.cpp demo/quilt_scene_layer.cpp demo/native_gl_canvas.cpp)
 target_include_directories(enc_ui PUBLIC demo)

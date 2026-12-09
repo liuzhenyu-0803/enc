@@ -1,10 +1,9 @@
-// 用 NOAA 的沿岸图及相邻港图，在真实 Qt 主窗口核对缩放选图、接边和异步刷新。
+// 用 NOAA 的沿岸图及相邻港图，在真实 Qt 主窗口核对缩放选图、接边和异步开图。
 #include "main_window.h"
 #include "native_demo_window.h"
 #include <enc/qt/map_view.h>
 #include <enc/qt/viewport_charts.h>
 
-#include <QAction>
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFile>
@@ -68,7 +67,7 @@ int decodes(const QLabel& stats)
 class ViewportUiTest final : public QObject {
     Q_OBJECT
 private slots:
-    // 从全览定位巴尔的摩，在边界同时看到两张港图及沿岸图，再往返和刷新。
+    // 从全览定位巴尔的摩，在边界同时看到两张港图及沿岸图，再往返和重开原目录。
     void coastAndTwoHarbors()
     {
         MainWindow window;
@@ -76,10 +75,9 @@ private slots:
         auto* list = window.findChild<QTreeWidget*>();
         auto* status = window.findChild<QLabel*>("dayChartStatus");
         auto* stats = window.findChild<QLabel*>("viewportStats");
-        auto* refresh = window.findChild<QAction*>("refreshDirectoryAction");
         auto* contour = window.findChild<QDoubleSpinBox*>("safetyContourInput");
         auto* actual = window.findChild<QListWidget*>("effectiveSafetyContours");
-        QVERIFY(map && list && status && stats && refresh && contour && actual);
+        QVERIFY(map && list && status && stats && contour && actual);
         contour->setValue(10);
         map->setFixedSize(800, 600);
         window.show();
@@ -162,7 +160,7 @@ private slots:
         panTo(*map, -76.575, 39.224);
         QTRY_VERIFY_WITH_TIMEOUT(threeVisible(), 15000);
         QCOMPARE(decodes(*stats), decoded);
-        refresh->trigger();
+        window.openDirectory(QStringLiteral(ENC_QUILT_FIXTURE_DIR));
         QTRY_VERIFY_WITH_TIMEOUT(threeVisible(), 15000);
         QCOMPARE(decodes(*stats), decoded);
         pick(-76.576, 39.222, west);

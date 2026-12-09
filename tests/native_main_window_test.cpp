@@ -172,6 +172,9 @@ private slots:
         const auto mapSize=map->size();
         QTest::mouseClick(catalogButton,Qt::LeftButton);
         QTRY_VERIFY(catalog->isVisible());
+        QVERIFY(catalog->findChild<QAbstractButton*>("openDirectoryButton"));
+        QVERIFY(!catalog->findChild<QAbstractButton*>("refreshCatalogButton"));
+        QVERIFY(!window.findChild<QAction*>("refreshDirectoryAction"));
         QCOMPARE(map->size(),mapSize);
         QTest::mouseClick(settingsButton,Qt::LeftButton);
         QTRY_VERIFY(settings->isVisible() && !catalog->isVisible());

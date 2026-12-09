@@ -72,7 +72,7 @@ bool copyVersion(const QTemporaryDir& target, const QString& extension)
 }
 }
 
-// 经由鼠标点击和 F5 刷新查询实际绘制结果。
+// 经由鼠标点击查询实际绘制结果，并核对自动更新后的要素变化。
 class NavUiTest final : public QObject {
     Q_OBJECT
 private slots:
@@ -196,7 +196,7 @@ private slots:
         QVERIFY(map->featuresAt(anchor).empty());
     }
 
-    // 同一位置随 .002 改属新的真实水深面；刷新时旧属性立即撤下。
+    // 同一位置随 .002 改属新的真实水深面，目录更新时撤下旧属性。
     void updatedArea()
     {
         QTemporaryDir working;
@@ -206,8 +206,7 @@ private slots:
         auto* status = window.findChild<QLabel*>("dayChartStatus");
         auto* results = window.findChild<QComboBox*>("pickedObjects");
         auto* table = window.findChild<QTableWidget*>("featureProperties");
-        auto* refresh = window.findChild<QAction*>("refreshDirectoryAction");
-        QVERIFY(map && status && results && table && refresh);
+        QVERIFY(map && status && results && table);
         map->setFixedSize(800, 600);
         window.show();
         window.openDirectory(working.path());
@@ -217,9 +216,8 @@ private slots:
         QVERIFY(choose(*results, "DEPARE", 382));
         QCOMPARE(tableValue(*table, "DRVAL1").toDouble(), 9.1);
         QVERIFY(copyVersion(working, "001") && copyVersion(working, "002"));
-        refresh->trigger();
-        QCOMPARE(table->rowCount(), 0);
-        QTRY_VERIFY_WITH_TIMEOUT(status->text().startsWith("正在显示 US5BALBA"), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(table->rowCount() == 0 &&
+            status->text().startsWith("正在显示 US5BALBA"), 15000);
         QTest::mouseClick(map, Qt::LeftButton, Qt::NoModifier, at);
         QVERIFY(!choose(*results, "DEPARE", 382));
         QVERIFY(choose(*results, "DEPARE", 1876));

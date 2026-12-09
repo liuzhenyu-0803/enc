@@ -67,7 +67,7 @@ void MainWindow::startViewport()
         if (!ready.frame) {
             map_->clearQuiltFrame();
             dayStatus_->setText(ready.error);
-            showMapNotice(tr("无法显示此处的海图。请刷新海图目录。"));
+            showMapNotice(tr("无法显示此处的海图。请检查本地海图文件。"));
             return;
         }
         QStringList ids,errors;
@@ -76,11 +76,11 @@ void MainWindow::startViewport()
             errors.append(tr("海图未显示：%1").arg(QString::fromStdString(message)));
         auto description=ids.isEmpty() ? tr("当前视口没有可显示的海图。")
                                       : tr("正在显示 %1 的海图。").arg(ids.join(QStringLiteral("、")));
-        if (!errors.isEmpty()) description+="\n"+errors.join("\n")+tr("\n可按 F5 刷新目录重试。");
+        if (!errors.isEmpty()) description+="\n"+errors.join("\n")+tr("\n修复本地文件后会自动重读。");
         // 非空帧要等原生提交完成才显示「正在显示」。解码成功无法证明 GL 已绘制。
         if (ids.isEmpty()) {
             dayStatus_->setText(description);
-            showMapNotice(errors.isEmpty() ? tr("当前视口没有可显示的海图") : tr("无法显示此处的海图。请刷新海图目录。"));
+            showMapNotice(errors.isEmpty() ? tr("当前视口没有可显示的海图") : tr("无法显示此处的海图。请检查本地海图文件。"));
         } else preparedStatus_=description;
         map_->setNativeFrame(layer,ready.frame);
         const auto contextError=map_->nativeRenderError();
