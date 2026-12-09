@@ -51,7 +51,7 @@ ViewportCharts QuiltOverlay::prepare(const OverlayFrame& frame, const std::funct
     const double ppmm =
         (settings.displayPixelsPerMm > 0 ? settings.displayPixelsPerMm : physicalDpi / 25.4) / frame.devicePixelRatio;
     const double margin = std::isfinite(ppmm) && ppmm > 0 ? lookupEngine().boundaryMarkReach(ppmm) : 0;
-    return readViewportCharts(*catalog_, quilt_, {local.view, frame.scaleDenominator, local.projection.m11(), margin},
+    return readViewportCharts(*catalog_, quilt_, {local.view, frame.scaleDenominator, local.projection.m11(), margin,frame.quiltDenominator},
                               cache_, cancelled);
 }
 

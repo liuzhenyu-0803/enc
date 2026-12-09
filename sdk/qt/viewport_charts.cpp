@@ -46,6 +46,10 @@ ViewportCharts readViewportCharts(const Catalog& catalog, const ChartQuilt& quil
             result.hasDayFeatures |= data.items != 0;
             result.layers.push_back({std::move(patch), data.portrayal});
         }
+        if (cancelled && cancelled()) return {};
+        if (!plan.referenceCell.empty()) result.referenceScale=quilt.compilationScale(plan.selection.reference);
+        quilt.accept(std::move(plan.selection));
+        result.referenceCell = std::move(plan.referenceCell);
         result.prefetch = std::move(plan.prefetch);
         result.stats = cache.stats();
         result.viewport = viewport;

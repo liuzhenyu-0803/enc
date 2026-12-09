@@ -12,9 +12,10 @@ namespace enc::gl
 // 北向上的 Web Mercator 相机。像素均为帧缓冲物理像素，世界宽为 1。
 struct ChartBaseView {
     double centerX, centerY, worldPixels, width, height, scaleDenominator;
+    double quiltDenominator=0; // 每投影米的像素比例。0 时从中心纬度换算。
     bool operator==(const ChartBaseView& v) const {
         return centerX==v.centerX && centerY==v.centerY && worldPixels==v.worldPixels &&
-               width==v.width && height==v.height && scaleDenominator==v.scaleDenominator;
+               width==v.width && height==v.height && scaleDenominator==v.scaleDenominator && quiltDenominator==v.quiltDenominator;
     }
 };
 

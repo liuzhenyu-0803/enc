@@ -38,7 +38,7 @@ add_library(enc_tess2 STATIC ${tess_source}/bucketalloc.c ${tess_source}/dict.c 
     ${tess_source}/mesh.c ${tess_source}/priorityq.c ${tess_source}/sweep.c ${tess_source}/tess.c)
 target_include_directories(enc_tess2 PUBLIC third_party/libtess2/Include)
 add_subdirectory(third_party/opencpn/glu)
-add_library(enc_sdk STATIC sdk/src/senc_edge_priorities.cpp sdk/src/feature_visibility.cpp sdk/src/catalog.cpp sdk/src/catalog_index.cpp sdk/src/day_chart.cpp sdk/src/feature_info.cpp
+add_library(enc_sdk STATIC sdk/src/senc_edge_priorities.cpp sdk/src/feature_visibility.cpp sdk/src/catalog.cpp sdk/src/catalog_index.cpp sdk/src/quilt_selection.cpp sdk/src/day_chart.cpp sdk/src/feature_info.cpp
     sdk/src/update_chain.cpp sdk/src/update_records.cpp sdk/src/hazard_reader.cpp sdk/src/senc_area_mesh.cpp
     sdk/src/s52_source.cpp sdk/src/light_procedure.cpp sdk/src/depth_portrayal.cpp sdk/src/hazard_portrayal.cpp sdk/src/obstruction_portrayal.cpp
     sdk/src/lookup_reader.cpp sdk/src/lookup_rules.cpp sdk/src/area_procedure.cpp sdk/src/seabed_edges.cpp
@@ -162,6 +162,12 @@ if(BUILD_TESTING)
         ENC_UPDATE_FIXTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixtures/ENC_ROOT/US5BALBA")
     add_test(NAME native_marks COMMAND native_marks_test -o -,txt)
     list(APPEND enc_test_suites native_marks)
+    add_executable(compare_quilt_route tools/compare_quilt_route.cpp)
+    target_link_libraries(compare_quilt_route PRIVATE enc_qt enc_gl)
+    add_test(NAME quilt_route_reference COMMAND compare_quilt_route --catalog "${CMAKE_CURRENT_BINARY_DIR}/fixtures"
+        --expected "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/quilt/opencpn-quilt-reference.json")
+    list(APPEND enc_test_suites quilt_route_reference)
+
     add_executable(native_quilt_test tests/native_quilt_test.cpp)
     set_target_properties(native_quilt_test PROPERTIES AUTOMOC ON)
     target_link_libraries(native_quilt_test PRIVATE enc_qt Qt5::Test)

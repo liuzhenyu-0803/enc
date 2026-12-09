@@ -80,9 +80,11 @@ inline Geometry coverageOf(const Cell& cell, double reference)
         const auto last = static_cast<int>(std::floor(extent.MaxX - cut.MinX));
         for (int copy = first; copy <= last; ++copy) {
             auto shifted = copy ? polygon(excluded, reference + copy) : Geometry{};
-            coverage.reset(coverage->Difference(copy ? shifted.get() : mask.get()));
-            if (!coverage)
+            Geometry clipped(coverage->Difference(copy ? shifted.get() : mask.get()));
+            if (!clipped)
                 throw std::runtime_error("海图覆盖排除区计算失败");
+            // 原版忽略会吞掉全部正覆盖的 NOAA 无覆盖框。
+            if (!clipped->IsEmpty()) coverage=std::move(clipped);
         }
     }
     return coverage;

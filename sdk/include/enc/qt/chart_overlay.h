@@ -31,6 +31,7 @@ struct OverlayFrame {
     // 宿主还可传任意逻辑屏幕剪裁，使不持有 QPainter 的点选也识别遮住的区域。
     std::optional<QPainterPath> screenClip;
     bool openGlSurface = false; // 点选时复用宿主 OpenGL 画布的物理像素灯芒。
+    double quiltDenominator = 0; // 供宿主传入精确的投影比例尺。
 };
 
 // 一次编译一个单元的覆盖与图示，后续各帧由宿主传入相机和显示设置。

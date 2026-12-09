@@ -1,6 +1,7 @@
 // 以有效覆盖分配图幅归属，在工作队列编译图层，GL 线程只使用已发布的帧。
 #include <enc/gl/chart_quilt_layer.h>
 #include <enc/gl/light_marks.h>
+#include <enc/quilt_selection.h>
 #include "chart_geometry.h"
 #include "frame_profile.h"
 #include "chart_quilt_cache.h"
@@ -13,10 +14,11 @@ namespace {
 using namespace geo;
 // 缓存目录覆盖所在的连续世界副本，不在目录扫描阶段打开详细要素。
 struct Coverage {
-    Geometry shape;
+    std::shared_ptr<const OGRGeometry> shape;
+    enc::quilt::CenterCoverage center;
     OGREnvelope extent;
     double reference=.5;
-    explicit Coverage(const Cell& cell) {
+    explicit Coverage(const Cell& cell):center(cell) {
         for (const auto& area:cell.coverage)
             if (!area.outer.empty()) { reference=(area.outer[0].lon+180.)/360.; break; }
         shape=coverageOf(cell,reference);
@@ -47,6 +49,15 @@ bool inRegion(const OGRGeometry& mask,const OGREnvelope& bounds,const OGREnvelop
     return false;
 }
 // 主图与拼图共用 ChartLayer 的覆盖裁剪，反投影保留分配后的各分片及内环。
+bool coversRegion(const OGRGeometry& mask,const OGREnvelope& bounds,OGREnvelope view) {
+    const double copy=std::round((view.MinX+view.MaxX-bounds.MinX-bounds.MaxX)*.5);
+    view.MinX-=copy; view.MaxX-=copy;
+    if (!bounds.Contains(view)) return false;
+    const auto rect=rectangle(view);
+    return mask.Contains(&rect);
+}
+
+// 将分配后的掩膜恢复为渲染器使用的经纬度多边形。
 std::vector<Polygon> chartPolygons(const OGRGeometry& geometry) {
     const auto ring=[](const OGRLinearRing& r) {
         Ring path;
@@ -66,6 +77,30 @@ std::vector<Polygon> chartPolygons(const OGRGeometry& geometry) {
 }
 }
 
+// 可见区域与帧共用同一份 OGR 几何，即使准备线程淘汰了内部缓存。
+struct ChartQuiltOwnership {
+    std::shared_ptr<const OGRGeometry> shape;
+    OGREnvelope extent;
+};
+
+std::string ChartQuiltFrame::cellAt(GeoPoint point) const {
+    if (!std::isfinite(point.lon) || !std::isfinite(point.lat) || std::abs(point.lat)>85.0511287798066) return {};
+    double x=.5+point.lon/360.;
+    x+=std::round(view_.centerX-x);
+    const double y=.5-std::asinh(std::tan(point.lat*pi/180.))/(2*pi);
+    if (std::abs(x-view_.centerX)>view_.width*.5/view_.worldPixels ||
+        std::abs(y-view_.centerY)>view_.height*.5/view_.worldPixels) return {};
+    for (std::size_t i=0;i<owned_.size();++i) {
+        const auto& part=*owned_[i];
+        const double first=std::ceil(x-part.extent.MaxX),last=std::floor(x-part.extent.MinX);
+        for (double copy=first;copy<=last;++copy) {
+            const OGRPoint candidate(x-copy,y);
+            if (part.shape->Intersects(&candidate)) return visible_[i];
+        }
+    }
+    return {};
+}
+
 struct ChartQuiltLayer::Impl {
     Catalog catalog;
     std::shared_ptr<const char> identity=std::make_shared<const char>(0);
@@ -73,11 +108,12 @@ struct ChartQuiltLayer::Impl {
     std::shared_ptr<LightSequence> lightSequence=std::make_shared<LightSequence>();
     std::vector<std::weak_ptr<LightRulesCache>> lightCaches;
     quilt::Cache cache;
+    enc::quilt::State selection;
     // 同一单元只有被哪些高优先图遮盖发生改变时才需要另一份已编译几何。
     using Key=std::pair<std::size_t,std::vector<std::size_t>>;
     std::map<Key,std::weak_ptr<ChartLayer>> prepared;
     // 归属取决于参与接边的优先单元；相同组合的平移无需每帧重新做面差集。
-    struct Mask {std::vector<std::size_t> preceding,cutters; Geometry clipped;};
+    struct Mask {std::vector<std::size_t> preceding,cutters; std::shared_ptr<const OGRGeometry> clipped;};
     std::map<std::size_t,Mask> masks;
     std::vector<std::size_t> unionIds;
     std::shared_ptr<const Cell> unionCell;
@@ -113,27 +149,21 @@ struct ChartQuiltLayer::Impl {
         unionCell=std::move(cell);
         return unionCell;
     }
-    // 两倍编图比例尺及不足 32 屏幕像素的港图策略与 PC 多幅视口一致。
-    std::vector<std::size_t> nearby(const ChartBaseView& v,const OGREnvelope& region) const {
-        std::vector<std::size_t> order;
-        const auto fit=[&](std::size_t i){return v.scaleDenominator<=2.*catalog.cells[i].scale;};
+    // 实际视口决定参考图。缓冲区只用来查邻近预读。
+    std::vector<enc::quilt::Candidate> nearby(const ChartBaseView& v,const OGREnvelope& visible,
+                                              const OGREnvelope& buffered) const {
+        std::vector<enc::quilt::Candidate> candidates;
         for (std::size_t i=0;i<footprints.size();++i) {
             const auto& f=footprints[i];
             const auto& b=f.extent;
-            if (f.shape->IsEmpty() || b.MaxY<=region.MinY || b.MinY>=region.MaxY ||
-                std::ceil(region.MinX-b.MaxX)>std::floor(region.MaxX-b.MinX)) continue;
-            if (fit(i) || std::max(b.MaxX-b.MinX,b.MaxY-b.MinY)*v.worldPixels>=32.) order.push_back(i);
+            if (f.shape->IsEmpty() || b.MaxY<=buffered.MinY || b.MinY>=buffered.MaxY ||
+                std::ceil(buffered.MinX-b.MaxX)>std::floor(buffered.MaxX-b.MinX)) continue;
+            const GeoPoint center{v.centerX*360.-180.,std::atan(std::sinh((.5-v.centerY)*2*pi))*180./pi};
+            candidates.push_back({int(i),catalog.cells[i].scale,inRegion(*f.shape,b,visible),f.center.contains(center)});
         }
-        std::stable_sort(order.begin(),order.end(),[&](auto a,auto b){
-            const auto& l=catalog.cells[a]; const auto& r=catalog.cells[b];
-            if (fit(a)!=fit(b)) return fit(a);
-            if (fit(a) && l.usage!=r.usage) return l.usage>r.usage;
-            if (l.scale!=r.scale) return fit(a)?l.scale<r.scale:l.scale>r.scale;
-            if (l.usage!=r.usage) return l.usage>r.usage;
-            return l.id<r.id;
-        });
-        return order;
+        return candidates;
     }
+
     // 在一份连续世界上从完整覆盖扣掉优先单元的有效覆盖。跨接缝平移时可复用相同图层。
     const Mask& allocation(std::size_t which,const std::vector<std::size_t>& priority) {
         const auto found=masks.find(which);
@@ -184,56 +214,82 @@ std::shared_ptr<const ChartQuiltFrame> ChartQuiltLayer::prepare(const ChartBaseV
         return b;
     };
     const auto visible=screen(.5),buffered=screen(.625);
+    auto nearby=s.nearby(v,visible,buffered);
+    const double denominator=v.quiltDenominator>0 ? v.quiltDenominator : v.scaleDenominator*std::cosh((.5-v.centerY)*2*pi);
     std::vector<std::size_t> assigned;
-    bool hasCentralReference=false;
-    const auto nearby=s.nearby(v,buffered);
-    for (auto it=s.masks.begin();it!=s.masks.end();)
-        if (std::find(nearby.begin(),nearby.end(),it->first)==nearby.end()) it=s.masks.erase(it); else ++it;
-    for (auto index:nearby) {
-        if (cancel && cancel()) return {};
-        const auto& mask=s.allocation(index,assigned);
-        const auto& owned=mask.clipped?*mask.clipped:*s.footprints[index].shape;
-        if (owned.IsEmpty()) continue;
-        const auto& extent=s.footprints[index].extent;
-        if (!inRegion(owned,extent,visible)) {
-            if (frame->prefetch_.size()<2 && inRegion(owned,extent,buffered)) frame->prefetch_.push_back(index);
-            continue;
-        }
-        auto& weak=s.prepared[{index,mask.cutters}];
-        auto layer=weak.lock();
-        const auto& cell=s.catalog.cells[index];
-        if (!layer) {
-            const auto chart=s.cache.load(index,cell,false,cancel);
+    enc::quilt::Selection selection;
+    for (auto it=s.masks.begin();it!=s.masks.end();) {
+        if (std::none_of(nearby.begin(),nearby.end(),[&](const auto& c){return std::size_t(c.index)==it->first;}))
+            it=s.masks.erase(it);
+        else ++it;
+    }
+    for (;;) {
+        selection=enc::quilt::select(nearby,s.selection,denominator,v.worldPixels);
+        const int reference=selection.next.reference;
+        if (reference>=0 && std::any_of(nearby.begin(),nearby.end(),[&](auto c){return c.index==reference && c.intersects;}) &&
+            coversRegion(*s.footprints[reference].shape,s.footprints[reference].extent,visible))
+            selection.order={reference};
+        assigned.clear(); frame->visible_.clear(); frame->layers_.clear(); frame->owned_.clear();
+        int failed=-1;
+        for (auto index:selection.order) {
+            const auto& cell=s.catalog.cells[index];
+            if (index!=reference && !enc::quilt::scaleAtLeast(cell.scale,selection.allocationScale)) continue;
             if (cancel && cancel()) return {};
-            if (!chart->error.empty()) { frame->errors_.push_back(cell.id+": "+chart->error); continue; }
-            auto lights=s.lightCaches[index].lock();
-            if (!lights) {
-                lights=std::make_shared<LightRulesCache>(s.lightSequence);
-                s.lightCaches[index]=lights;
-            }
-            if (!mask.clipped) layer=std::make_shared<ChartLayer>(cell,*chart,lights);
-            else {
-                auto assignedCell=cell;
-                assignedCell.coverage=chartPolygons(owned);
-                assignedCell.exclusions.clear();
-                layer=std::make_shared<ChartLayer>(assignedCell,*chart,lights);
-            }
-            weak=layer;
-            ++s.cache.stats.preparedLayers;
-        } else ++s.cache.stats.hits;
-        s.cache.retain(index,mask.cutters,layer);
-        // 使用发布成功且拥有屏幕中心的单元。中心无覆盖时采用可见列表中最高优先级的单元。
-        if (!hasCentralReference) {
-            const double copy = std::round(v.centerX - (extent.MinX + extent.MaxX) * .5);
-            const OGRPoint center(v.centerX - copy, v.centerY);
-            hasCentralReference = owned.Intersects(&center);
-            if (frame->visible_.empty() || hasCentralReference) frame->referenceScale_ = cell.scale;
+            const auto& mask=s.allocation(index,assigned);
+            const auto shape=mask.clipped?mask.clipped:s.footprints[index].shape;
+            const auto& owned=*shape;
+            if (owned.IsEmpty()) continue;
+            const auto& extent=s.footprints[index].extent;
+            if (!inRegion(owned,extent,visible)) continue;
+            auto& weak=s.prepared[{index,mask.cutters}];
+            auto layer=weak.lock();
+            if (!layer) {
+                const auto chart=s.cache.load(index,cell,false,cancel);
+                if (cancel && cancel()) return {};
+                if (!chart->error.empty()) {
+                    frame->errors_.push_back(cell.id+": "+chart->error);
+                    failed=index;
+                    break;
+                }
+                auto lights=s.lightCaches[index].lock();
+                if (!lights) {
+                    lights=std::make_shared<LightRulesCache>(s.lightSequence);
+                    s.lightCaches[index]=lights;
+                }
+                if (!mask.clipped) layer=std::make_shared<ChartLayer>(cell,*chart,lights);
+                else {
+                    auto assignedCell=cell;
+                    assignedCell.coverage=chartPolygons(owned);
+                    assignedCell.exclusions.clear();
+                    layer=std::make_shared<ChartLayer>(assignedCell,*chart,lights);
+                }
+                weak=layer;
+                ++s.cache.stats.preparedLayers;
+            } else ++s.cache.stats.hits;
+            s.cache.retain(index,mask.cutters,layer);
+            frame->visible_.push_back(cell.id);
+            frame->layers_.push_back(std::move(layer));
+            frame->owned_.push_back(std::make_shared<ChartQuiltOwnership>(ChartQuiltOwnership{shape,extent}));
+            assigned.push_back(index);
         }
-        frame->visible_.push_back(cell.id);
-        frame->layers_.push_back(std::move(layer));
-        assigned.push_back(index);
+        if (failed<0) break;
+        nearby.erase(std::remove_if(nearby.begin(),nearby.end(),[&](const auto& c){return c.index==failed;}),nearby.end());
     }
     if (cancel && cancel()) return {};
+    // 邻近预读独立于当前覆盖。相交的细图未到参考尺度时，保留为缩放候选。
+    for (const auto& candidate:nearby) {
+        if (frame->prefetch_.size()==2) break;
+        if (!candidate.intersects && candidate.scale/denominator>.004 &&
+            enc::quilt::scaleAtLeast(candidate.scale,selection.allocationScale) &&
+            inRegion(*s.footprints[candidate.index].shape,s.footprints[candidate.index].extent,buffered))
+            frame->prefetch_.push_back(candidate.index);
+    }
+    s.selection=std::move(selection.next);
+    if (!frame->visible_.empty() && s.selection.reference>=0) {
+        const auto& reference=s.catalog.cells[s.selection.reference];
+        frame->referenceCell_=reference.id;
+        frame->referenceScale_=reference.scale;
+    }
     frame->quiltCoverage_=s.quiltCoverage(std::move(assigned));
     return frame;
 }

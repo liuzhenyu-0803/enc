@@ -77,6 +77,7 @@ ChartQuilt::ChartQuilt(const Catalog& catalog, OverlayProjection projection) : p
     for (const auto& cell : catalog.cells) {
         entries_.push_back({cell.id, cell.scale, cell.usage});
         paths_.push_back(geo::coveragePath(cell, projection));
+        centers_.emplace_back(cell);
         footprints_.push_back(chartFootprint(cell, projection));
     }
     bounds_ = catalogBounds(paths_);
@@ -107,62 +108,56 @@ QuiltPlan ChartQuilt::plan(const QuiltViewport& viewport, const std::vector<int>
             : std::cos(std::clamp(y, -89.0, 89.0) * radiansPerDegree);
         ppd = 111319.49 * cosLatitude * 96.0 / (0.0254 * viewport.scale);
     }
-    const auto eligible = [&](int index) { return viewport.scale <= 2.0 * entries_[index].scale; };
     const double markMargin = std::max(0., viewport.boundaryMarkMargin) / ppd;
     const double dx = std::max(viewport.bounds.width() / 8, markMargin);
     const double dy = std::max(viewport.bounds.height() / 8, markMargin);
-    const auto buffered = viewport.bounds.adjusted(-dx, -dy, dx, dy);
-    std::vector<int> order;
-    QuiltScaleBand band;
-    for (int index : overviewOrder_) {
-        if (cancelled && cancelled())
-            return {};
-        if (std::find(unavailable.begin(), unavailable.end(), index) != unavailable.end())
-            continue;
-        const QRectF box = paths_[index].boundingRect();
-        // 优先级排序仅处理缓冲视口附近的单元，跨日界线时用最近的世界副本初筛。
-        const double offset = period * std::round((buffered.center().x() - box.center().x()) / period);
-        if (!buffered.intersects(box.translated(offset, 0)))
-            continue;
-        // 仅有细图时允许补空；缩成几个像素的港图在世界概览中无需解码。
-        const auto scaleLimit = 2.0 * entries_[index].scale;
-        if (eligible(index)) {
-            band.maxScale = std::min(band.maxScale,scaleLimit);
-            order.push_back(index);
-        } else {
-            band.minScale = std::max(band.minScale,scaleLimit);
-            const auto resolution = 32.0 / std::max(box.width(), box.height());
-            if (ppd >= resolution) {
-                band.minPixels = std::max(band.minPixels,resolution);
-                order.push_back(index);
-            } else {
-                band.maxPixels = std::min(band.maxPixels,resolution);
-            }
-        }
-    }
-    std::sort(order.begin(), order.end(), [&](int a, int b) {
-        const bool fit = eligible(a);
-        if (fit != eligible(b))
-            return fit;
-        const auto& left = entries_[a];
-        const auto& right = entries_[b];
-        // 满足显示比例尺时优先靠泊、港口等较详细航海用途；过细的备选图优先接近当前比例尺。
-        if (fit && left.usage != right.usage)
-            return left.usage > right.usage;
-        if (left.scale != right.scale)
-            return fit ? left.scale < right.scale : left.scale > right.scale;
-        if (left.usage != right.usage)
-            return left.usage > right.usage;
-        if (left.id != right.id)
-            return left.id < right.id;
-        return a < b;
-    });
+    const auto buffered = viewport.bounds.adjusted(-dx,-dy,dx,dy);
+    const auto center=viewport.bounds.center();
+    constexpr double radians=0.0174532925199433;
+    const double latitude=projection_==OverlayProjection::WebMercator
+        ? std::atan(std::sinh(-center.y()*radians))/radians : -center.y();
     QPainterPath screen;
     screen.addRect(viewport.bounds);
+    std::vector<enc::quilt::Candidate> candidates;
+    for (std::size_t i=0;i<paths_.size();++i) {
+        if (cancelled && cancelled()) return {};
+        const int index=int(i);
+        if (std::find(unavailable.begin(),unavailable.end(),index)!=unavailable.end()) continue;
+        const auto box=paths_[i].boundingRect();
+        const double offset=period*std::round((center.x()-box.center().x())/period);
+        if (!buffered.intersects(box.translated(offset,0))) continue;
+        candidates.push_back({index,entries_[i].scale,!availableCoverage(paths_[i],screen).isEmpty(),
+                              centers_[i].contains({center.x(),latitude})});
+    }
+    const double projectionFactor=projection_==OverlayProjection::WebMercator
+        ? std::cosh(center.y()*radians) : 1./std::cos(std::clamp(center.y(),-89.,89.)*radians);
+    const double denominator=viewport.quiltDenominator>0 ? viewport.quiltDenominator : viewport.scale*projectionFactor;
+    enc::quilt::Selection chosen;
+    {
+        const std::lock_guard<std::mutex> lock(selectionMutex_);
+        chosen=enc::quilt::select(candidates,selection_,denominator,ppd*360.);
+    }
+    const auto factor=denominator/viewport.scale;
+    const QuiltScaleBand band{chosen.minDenominator/factor,chosen.maxDenominator/factor};
+    const int reference=chosen.next.reference;
+    if (reference>=0 && std::find(unavailable.begin(),unavailable.end(),reference)==unavailable.end() && screen.subtracted(availableCoverage(paths_[reference],screen)).isEmpty())
+        chosen.order={reference};
+    plan.selection=std::move(chosen.next);
+    // 缓冲带可先为邻图留出地理空间，避免平移待帧期间用上一张图误绘。
+    // 缓冲图从不参与参考图决策，并且只有进入视口后才会成为可见图。
+    std::vector<int> order;
+    for (const auto& candidate:candidates)
+        if (!candidate.intersects && candidate.scale/denominator>.004 &&
+            enc::quilt::scaleAtLeast(candidate.scale,chosen.allocationScale) &&
+            std::find(chosen.order.begin(),chosen.order.end(),candidate.index)==chosen.order.end())
+            order.push_back(candidate.index);
+    order.insert(order.end(),chosen.order.begin(),chosen.order.end());
+    std::stable_sort(order.begin(),order.end(),[&](int a,int b){return entries_[a].scale<entries_[b].scale;});
     // 在带缓冲的视野中只分配一次覆盖，随后裁到屏幕；仅落在缓冲带的图进入预读。
     QPainterPath remaining;
     remaining.addRect(buffered);
     for (int index : order) {
+        if (index!=reference && !enc::quilt::scaleAtLeast(entries_[index].scale,chosen.allocationScale)) continue;
         if (cancelled && cancelled())
             return {};
         const auto owned = availableCoverage(paths_[index], remaining);
@@ -174,13 +169,19 @@ QuiltPlan ChartQuilt::plan(const QuiltViewport& viewport, const std::vector<int>
             (markMargin > 0 &&
              owned.intersects(viewport.bounds.adjusted(-markMargin, -markMargin, markMargin, markMargin))))
             plan.visible.push_back({index, visible, owned, band});
-        else if (plan.prefetch.size() < 2)
+        else if (plan.prefetch.size()<2)
             plan.prefetch.push_back(index);
         remaining = remaining.subtracted(owned);
-        if (remaining.isEmpty())
-            break;
+        if (remaining.isEmpty()) break;
     }
+    if (!plan.visible.empty() && reference>=0) plan.referenceCell=entries_[reference].id;
     return plan;
+}
+
+void ChartQuilt::accept(enc::quilt::State state) const
+{
+    const std::lock_guard<std::mutex> lock(selectionMutex_);
+    selection_=std::move(state);
 }
 
 } // namespace enc::qt

@@ -2,6 +2,8 @@
 #pragma once
 
 #include <enc/qt/overlay_projection.h>
+#include <enc/quilt_selection.h>
+#include <mutex>
 #include <QPainterPath>
 #include <functional>
 #include <limits>
@@ -21,9 +23,10 @@ struct QuiltViewport {
     double scale = 0;
     double pixelsPerDegree = 0;
     double boundaryMarkMargin = 0; // 航标制度字样可能从视口外可见源边伸入的逻辑像素距离。
+    double quiltDenominator = 0;
 };
 
-// 同一次附近覆盖分配可复用的选择区间，边界分别遵循 2 倍编图比例尺和 32 像素规则。
+// 同一参考图和裁剪分配可复用的比例尺区间。
 struct QuiltScaleBand {
     double minScale = 0, maxScale = std::numeric_limits<double>::infinity();
     double minPixels = 0, maxPixels = std::numeric_limits<double>::infinity();
@@ -50,6 +53,8 @@ struct QuiltPatch {
 struct QuiltPlan {
     std::vector<QuiltPatch> visible;
     std::vector<int> prefetch;
+    std::string referenceCell;
+    enc::quilt::State selection;
 };
 
 // 可发布的一层，画面和点选均以 patch 中同一片有效覆盖为准。
@@ -66,6 +71,8 @@ public:
     // 以视口和显示比例尺分配不重叠的覆盖；读取失败的单元可排除并由其他图幅补面。
     QuiltPlan plan(const QuiltViewport& viewport, const std::vector<int>& unavailable = {},
                    const std::function<bool()>& cancelled = {}) const;
+    // 读取成功且未取消后更新参考图。失败重试沿用上次已发布状态。
+    void accept(enc::quilt::State state) const;
     // 获取单元覆盖的参考经度，日间图使用此经度对齐原始要素。
     double referenceLongitude(int index) const;
     // 返回与覆盖索引对应的源单元名称，供点选结果标识出处。
@@ -89,9 +96,12 @@ private:
     std::vector<Entry> entries_;
     OverlayProjection projection_;
     std::vector<QPainterPath> paths_;
+    std::vector<enc::quilt::CenterCoverage> centers_;
     std::vector<QPainterPath> footprints_;
     std::vector<int> overviewOrder_;
     QRectF bounds_;
+    mutable std::mutex selectionMutex_;
+    mutable enc::quilt::State selection_;
 };
 
 } // namespace enc::qt

@@ -58,7 +58,7 @@ private slots:
         QVERIFY(cached.entries>0 && cached.bytes<=cached.budgetBytes);
         quilt.release();
     }
-    // 同一显示分母下跨过用途接边，港图仍然可见，但 HUD 必须使用中心的沿岸图。
+    // 同一显示分母下，只要原参考图仍相交，移到相邻图的覆盖区也保留原参考。
     void centerReferenceAcrossSeam()
     {
         enc::gl::ChartQuiltLayer quilt(enc::readCatalog(ENC_QUILT_FIXTURE_DIR));
@@ -68,8 +68,9 @@ private slots:
         QVERIFY(!frame->overzoom());
         frame=quilt.prepare(view(north,20000));
         QVERIFY(frame && frame->errors().empty() && frame->visibleCells().size()>1);
-        QCOMPARE(frame->referenceScale(),180000);
-        QVERIFY(frame->overzoom());
+        QCOMPARE(frame->referenceScale(),12000);
+        QVERIFY(!frame->overzoom());
+        QCOMPARE(frame->cellAt(north),std::string("US3MD1AA"));
         auto empty=quilt.prepare(view({0,0},20000));
         QVERIFY(empty && empty->visibleCells().empty());
         QCOMPARE(empty->referenceScale(),0);

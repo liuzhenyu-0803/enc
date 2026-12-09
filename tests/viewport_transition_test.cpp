@@ -78,7 +78,7 @@ private slots:
         Catalog catalog;
         Cell port, neighbor, coast;
         port.id="PORT"; port.usage=5; port.scale=12000; port.coverage={area}; port.exclusions={hole};
-        neighbor.id="BERTH"; neighbor.usage=6; neighbor.scale=8000; neighbor.coverage={adjacent};
+        neighbor.id="BERTH"; neighbor.usage=6; neighbor.scale=12000; neighbor.coverage={adjacent};
         coast.id="COAST"; coast.usage=3; coast.scale=180000; coast.coverage={area}; coast.exclusions={hole};
         catalog.cells = {port,neighbor,coast};
         auto quilt = std::make_shared<ChartQuilt>(catalog);

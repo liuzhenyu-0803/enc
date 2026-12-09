@@ -44,7 +44,7 @@ public:
     // 以经纬度定位中心，按中心纬度设置水平显示比例尺分母；超出缩放范围时取可显示的边界。
     void setView(const GeoPoint& center, double scaleDenominator);
     // 原子替换整幅拼图，按每个单元分得的有效范围显示和点选。
-    void setQuiltFrame(std::vector<QuiltLayer> layers);
+    void setQuiltFrame(std::vector<QuiltLayer> layers, int referenceScale = 0);
     // 关闭自动详图绘制，回到可点选的静态覆盖概览。
     void clearQuiltFrame();
     // 设置此视口的配色；复用已发布的几何，后续异步到达的帧也采用当前色表。
@@ -126,6 +126,7 @@ private:
     GpuMapCanvas* gpuCanvas_ = nullptr;
     int dayIndex_ = -1;
     std::shared_ptr<const ChartQuilt> quilt_;
+    int quiltReferenceScale_ = 0;
     std::vector<QuiltLayer> layers_;
     bool quiltFrame_ = false;
     bool scaleGuidesEnabled_ = false;

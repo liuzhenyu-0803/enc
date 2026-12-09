@@ -1,0 +1,2863 @@
+{
+  "source": {
+    "commit": "bd6986a0854d89c662a3d3cab011e629337fcb88",
+    "sources": {
+      "gui/src/quilt.cpp": "0b1a5c744bf950dec207ccc35cd7a7b6dc71874ea9d0ff385c6e6339a1987771",
+      "gui/src/chcanv.cpp": "075c88a793b79666f045ebf0ff821e9f0df6c72c196e7d87047f555f2cf92c6e",
+      "gui/src/chartdbs.cpp": "429e85a36a6584a38d1ff4af9eb7bddd9e772cd0ca7e8fc101e4976c4e8d3577",
+      "gui/src/gl_chart_canvas.cpp": "30e5eeea58d8cddcb01afeb651e06efdda555a5ce879d2631099551fa78620f4"
+    },
+    "observerSha256": "684ccf6bfd53eaf5dcf3ba1587b7915c7522d0703ea51345c8e6205df709b943",
+    "decisionProbeSha256": "9a2cb7a2fa830e3b71d88109314362e2d8d7a313d1c20c24dd813bbbed2f940b",
+    "executableSha256": "6fc8dd7d3322108781430211434469cd1be90dd37e6db50dca765eb31ad5212a",
+    "configVersion": "Version 5.14.2 Build 2026-12-08"
+  },
+  "fixtures": {
+    "US3MD1AA": "b5d04d8679bcd622e7828e333c87344c04ee09090dd726daf418f9d875f4d4ac",
+    "US5BALBA": "b13897080b2e15dc4d2e9840546848995a64d72b76ec0a2cfd648b99d0b19ed1",
+    "US5BALBB": "bb3c3d5226c1d62ac4e953f5c05be6316ac1bea238e19b14617c2263c4e10dd8"
+  },
+  "cases": [
+    {
+      "visible": [
+        "US3MD1AA",
+        "US5BALBA",
+        "US5BALBB"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1181,
+          "y": 602,
+          "sampleLat": 39.221987109894116,
+          "sampleLon": -76.57600668885635,
+          "onScreen": true,
+          "owner": "US5BALBA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1241,
+          "y": 602,
+          "sampleLat": 39.221987109894116,
+          "sampleLon": -76.57401003328454,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1211,
+          "y": 408,
+          "sampleLat": 39.22698829326928,
+          "sampleLon": -76.57500836107045,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 1061,
+          "y": 602,
+          "sampleLat": 39.221987109894116,
+          "sampleLon": -76.58,
+          "onScreen": true,
+          "owner": "US5BALBA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1662,
+          "y": 602,
+          "sampleLat": 39.221987109894116,
+          "sampleLon": -76.56000016668892,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1211,
+          "y": -136,
+          "sampleLat": 39.24101032948356,
+          "sampleLon": -76.57500836107045,
+          "onScreen": false,
+          "owner": null
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.58,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.2700540143340826,
+      "scaleDenominator": 28205.239287899567,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 10818090.162793634,
+      "reference": "US5BALBA",
+      "id": "full-initial",
+      "route": "full",
+      "action": "initial",
+      "targetScale": null,
+      "available": [
+        "US3MD1AA",
+        "US5BALBA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA",
+        "US5BALBA",
+        "US5BALBB"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1031,
+          "y": 602,
+          "sampleLat": 39.221987109894116,
+          "sampleLon": -76.57599832778591,
+          "onScreen": true,
+          "owner": "US5BALBA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1091,
+          "y": 602,
+          "sampleLat": 39.221987109894116,
+          "sampleLon": -76.5740016722141,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 408,
+          "sampleLat": 39.22698829326928,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 911,
+          "y": 602,
+          "sampleLat": 39.221987109894116,
+          "sampleLon": -76.57999163892956,
+          "onScreen": true,
+          "owner": "US5BALBA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1512,
+          "y": 602,
+          "sampleLat": 39.221987109894116,
+          "sampleLon": -76.55999180561848,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1061,
+          "y": -136,
+          "sampleLat": 39.24101032948356,
+          "sampleLon": -76.575,
+          "onScreen": false,
+          "owner": null
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.575,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.2700540143340826,
+      "scaleDenominator": 28205.239287899567,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 10818090.162793634,
+      "reference": "US5BALBA",
+      "id": "full-seam",
+      "route": "full",
+      "action": "pan",
+      "targetScale": null,
+      "available": [
+        "US3MD1AA",
+        "US5BALBA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA",
+        "US5BALBA",
+        "US5BALBB"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 920,
+          "y": 602,
+          "sampleLat": 39.221997257933914,
+          "sampleLon": -76.57599814234734,
+          "onScreen": true,
+          "owner": "US5BALBA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1202,
+          "y": 602,
+          "sampleLat": 39.221997257933914,
+          "sampleLon": -76.57400185765266,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1061,
+          "y": -310,
+          "sampleLat": 39.22699860840183,
+          "sampleLon": -76.575,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 355,
+          "y": 602,
+          "sampleLat": 39.221997257933914,
+          "sampleLon": -76.57999779076043,
+          "onScreen": true,
+          "owner": "US5BALBA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 3180,
+          "y": 602,
+          "sampleLat": 39.221997257933914,
+          "sampleLon": -76.55999954869499,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1061,
+          "y": -2864,
+          "sampleLat": 39.2410026868233,
+          "sampleLon": -76.575,
+          "onScreen": false,
+          "owner": null
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.575,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 1.2694896740439312,
+      "scaleDenominator": 6000.168658275118,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 50854469.94153234,
+      "reference": "US5BALBA",
+      "id": "full-in6k",
+      "route": "full",
+      "action": "zoom",
+      "targetScale": 6000,
+      "available": [
+        "US3MD1AA",
+        "US5BALBA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA",
+        "US5BALBA",
+        "US5BALBB"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1019,
+          "y": 602,
+          "sampleLat": 39.221990860036016,
+          "sampleLon": -76.5759910354878,
+          "onScreen": true,
+          "owner": "US5BALBA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1103,
+          "y": 602,
+          "sampleLat": 39.221990860036016,
+          "sampleLon": -76.5740089645122,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 328,
+          "sampleLat": 39.22699938194316,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 849,
+          "y": 602,
+          "sampleLat": 39.221990860036016,
+          "sampleLon": -76.58000236960508,
+          "onScreen": true,
+          "owner": "US5BALBA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1697,
+          "y": 602,
+          "sampleLat": 39.221990860036016,
+          "sampleLon": -76.55999289118475,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1061,
+          "y": -438,
+          "sampleLat": 39.24099941192426,
+          "sampleLon": -76.575,
+          "onScreen": false,
+          "owner": null
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.575,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.3808575992840824,
+      "scaleDenominator": 19999.646102182844,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 15256769.496280512,
+      "reference": "US5BALBA",
+      "id": "full-out20k",
+      "route": "full",
+      "action": "zoom",
+      "targetScale": 20000,
+      "available": [
+        "US3MD1AA",
+        "US5BALBA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1047,
+          "y": 602,
+          "sampleLat": 39.22197257961832,
+          "sampleLon": -76.57599105305671,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1075,
+          "y": 602,
+          "sampleLat": 39.22197257961832,
+          "sampleLon": -76.5740089469433,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 510,
+          "sampleLat": 39.22701774951467,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 990,
+          "y": 602,
+          "sampleLat": 39.22197257961832,
+          "sampleLon": -76.58002605478757,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1273,
+          "y": 602,
+          "sampleLat": 39.22197257961832,
+          "sampleLon": -76.55999262514136,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 255,
+          "sampleLat": 39.24099974869688,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.575,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.12695028254240828,
+      "scaleDenominator": 59996.96430743376,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 5085499.677249465,
+      "reference": "US3MD1AA",
+      "id": "full-out60k",
+      "route": "full",
+      "action": "zoom",
+      "targetScale": 60000,
+      "available": [
+        "US3MD1AA",
+        "US5BALBA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1054,
+          "y": 602,
+          "sampleLat": 39.22194515644956,
+          "sampleLon": -76.57599110323005,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1068,
+          "y": 602,
+          "sampleLat": 39.22194515644956,
+          "sampleLon": -76.57400889676995,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 556,
+          "sampleLat": 39.22699058372616,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 1026,
+          "y": 602,
+          "sampleLat": 39.22194515644956,
+          "sampleLon": -76.57995551615026,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1167,
+          "y": 602,
+          "sampleLat": 39.22194515644956,
+          "sampleLon": -76.55999186537349,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 428,
+          "sampleLat": 39.241028124788805,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.575,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.06347192792229038,
+      "scaleDenominator": 119990.88767286342,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 2542621.1151234014,
+      "reference": "US3MD1AA",
+      "id": "full-out120k",
+      "route": "full",
+      "action": "zoom",
+      "targetScale": 120000,
+      "available": [
+        "US3MD1AA",
+        "US5BALBA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1056,
+          "y": 602,
+          "sampleLat": 39.22191772841127,
+          "sampleLon": -76.57606197695496,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1066,
+          "y": 602,
+          "sampleLat": 39.22191772841127,
+          "sampleLon": -76.57393802304505,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 571,
+          "sampleLat": 39.22701838457338,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 1037,
+          "y": 602,
+          "sampleLat": 39.22191772841127,
+          "sampleLon": -76.58009748938382,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1132,
+          "y": 602,
+          "sampleLat": 39.22191772841127,
+          "sampleLon": -76.55991992723953,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 486,
+          "sampleLat": 39.24100215311215,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.575,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.0423114056205008,
+      "scaleDenominator": 179986.31918376248,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 1694952.0341173562,
+      "reference": "US3MD1AA",
+      "id": "full-out180k",
+      "route": "full",
+      "action": "zoom",
+      "targetScale": 180000,
+      "available": [
+        "US3MD1AA",
+        "US5BALBA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1056,
+          "y": 717,
+          "sampleLat": 39.221997846304745,
+          "sampleLon": -76.57606197695496,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1066,
+          "y": 717,
+          "sampleLat": 39.221997846304745,
+          "sampleLon": -76.57393802304505,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 687,
+          "sampleLat": 39.22693396532276,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 1037,
+          "y": 717,
+          "sampleLat": 39.221997846304745,
+          "sampleLon": -76.58009748938382,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1132,
+          "y": 717,
+          "sampleLat": 39.221997846304745,
+          "sampleLon": -76.55991992723953,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 602,
+          "sampleLat": 39.24091775068412,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        }
+      ],
+      "centerLat": 39.241,
+      "centerLon": -76.575,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.0423114056205008,
+      "scaleDenominator": 179937.56485846097,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 1694952.0341173562,
+      "reference": "US3MD1AA",
+      "id": "full-coast",
+      "route": "full",
+      "action": "pan",
+      "targetScale": null,
+      "available": [
+        "US3MD1AA",
+        "US5BALBA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1019,
+          "y": 1641,
+          "sampleLat": 39.221991251228744,
+          "sampleLon": -76.57599152245295,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1103,
+          "y": 1641,
+          "sampleLat": 39.221991251228744,
+          "sampleLon": -76.57400847754705,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 1367,
+          "sampleLat": 39.227002234057785,
+          "sampleLon": -76.575,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 849,
+          "y": 1641,
+          "sampleLat": 39.221991251228744,
+          "sampleLon": -76.58000482761967,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1696,
+          "y": 1641,
+          "sampleLat": 39.221991251228744,
+          "sampleLon": -76.56000912481845,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 602,
+          "sampleLat": 39.240990858020524,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        }
+      ],
+      "centerLat": 39.241,
+      "centerLon": -76.575,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.38067054917890236,
+      "scaleDenominator": 20004.055699217068,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 15249276.458608817,
+      "reference": "US3MD1AA",
+      "id": "full-atCoast20k",
+      "route": "full",
+      "action": "zoom",
+      "targetScale": 20000,
+      "available": [
+        "US3MD1AA",
+        "US5BALBA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA",
+        "US5BALBA"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1019,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.57599152245295,
+          "onScreen": true,
+          "owner": "US5BALBA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1103,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.57400847754705,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 328,
+          "sampleLat": 39.22700183840218,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 849,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.58000482761967,
+          "onScreen": true,
+          "owner": "US5BALBA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1696,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.56000912481845,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1061,
+          "y": -438,
+          "sampleLat": 39.241008746401675,
+          "sampleLon": -76.575,
+          "onScreen": false,
+          "owner": null
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.575,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.38067054917890236,
+      "scaleDenominator": 20009.473080289812,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 15249276.458608817,
+      "reference": "US5BALBA",
+      "id": "full-returnSeam",
+      "route": "full",
+      "action": "pan",
+      "targetScale": null,
+      "available": [
+        "US3MD1AA",
+        "US5BALBA",
+        "US5BALBB"
+      ],
+      "composition": [
+        {
+          "centerLat": 39.222,
+          "centerLon": -76.575,
+          "viewScalePpm": 0.38067054917890236,
+          "stages": [
+            {
+              "stage": "begin",
+              "reference": "US3MD1AA",
+              "referenceScale": 12000,
+              "lostReference": "US5BALBA",
+              "remainingEmpty": null,
+              "tested": null,
+              "extended": [
+                "US3MD1AA"
+              ],
+              "candidates": [
+                {
+                  "cell": "US3MD1AA",
+                  "nativeScale": 180000,
+                  "included": true,
+                  "eclipsed": false
+                }
+              ]
+            },
+            {
+              "stage": "candidateStack",
+              "reference": "US3MD1AA",
+              "referenceScale": 180000,
+              "lostReference": "US5BALBA",
+              "remainingEmpty": null,
+              "tested": null,
+              "extended": [
+                "US5BALBA",
+                "US5BALBB",
+                "US3MD1AA"
+              ],
+              "candidates": [
+                {
+                  "cell": "US5BALBB",
+                  "nativeScale": 12000,
+                  "included": false,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US5BALBA",
+                  "nativeScale": 12000,
+                  "included": false,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US3MD1AA",
+                  "nativeScale": 180000,
+                  "included": false,
+                  "eclipsed": false
+                }
+              ]
+            },
+            {
+              "stage": "selected",
+              "reference": "US5BALBA",
+              "referenceScale": 180000,
+              "lostReference": null,
+              "remainingEmpty": null,
+              "tested": null,
+              "extended": [
+                "US5BALBA",
+                "US5BALBB",
+                "US3MD1AA"
+              ],
+              "candidates": [
+                {
+                  "cell": "US5BALBB",
+                  "nativeScale": 12000,
+                  "included": false,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US5BALBA",
+                  "nativeScale": 12000,
+                  "included": false,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US3MD1AA",
+                  "nativeScale": 180000,
+                  "included": false,
+                  "eclipsed": false
+                }
+              ]
+            },
+            {
+              "stage": "afterReference",
+              "reference": "US5BALBA",
+              "referenceScale": 180000,
+              "lostReference": null,
+              "remainingEmpty": false,
+              "tested": null,
+              "extended": [
+                "US5BALBA",
+                "US5BALBB",
+                "US3MD1AA"
+              ],
+              "candidates": [
+                {
+                  "cell": "US5BALBB",
+                  "nativeScale": 12000,
+                  "included": false,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US5BALBA",
+                  "nativeScale": 12000,
+                  "included": true,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US3MD1AA",
+                  "nativeScale": 180000,
+                  "included": false,
+                  "eclipsed": false
+                }
+              ]
+            },
+            {
+              "stage": "other",
+              "reference": "US5BALBA",
+              "referenceScale": 180000,
+              "lostReference": null,
+              "remainingEmpty": false,
+              "tested": "US5BALBB",
+              "extended": [
+                "US5BALBA",
+                "US5BALBB",
+                "US3MD1AA"
+              ],
+              "candidates": [
+                {
+                  "cell": "US5BALBB",
+                  "nativeScale": 12000,
+                  "included": false,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US5BALBA",
+                  "nativeScale": 12000,
+                  "included": true,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US3MD1AA",
+                  "nativeScale": 180000,
+                  "included": false,
+                  "eclipsed": false
+                }
+              ]
+            },
+            {
+              "stage": "other",
+              "reference": "US5BALBA",
+              "referenceScale": 180000,
+              "lostReference": null,
+              "remainingEmpty": true,
+              "tested": "US3MD1AA",
+              "extended": [
+                "US5BALBA",
+                "US5BALBB",
+                "US3MD1AA"
+              ],
+              "candidates": [
+                {
+                  "cell": "US5BALBB",
+                  "nativeScale": 12000,
+                  "included": false,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US5BALBA",
+                  "nativeScale": 12000,
+                  "included": true,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US3MD1AA",
+                  "nativeScale": 180000,
+                  "included": true,
+                  "eclipsed": false
+                }
+              ]
+            },
+            {
+              "stage": "afterInclusion",
+              "reference": "US5BALBA",
+              "referenceScale": 180000,
+              "lostReference": null,
+              "remainingEmpty": true,
+              "tested": null,
+              "extended": [
+                "US5BALBA",
+                "US5BALBB",
+                "US3MD1AA"
+              ],
+              "candidates": [
+                {
+                  "cell": "US5BALBB",
+                  "nativeScale": 12000,
+                  "included": false,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US5BALBA",
+                  "nativeScale": 12000,
+                  "included": true,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US3MD1AA",
+                  "nativeScale": 180000,
+                  "included": true,
+                  "eclipsed": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA",
+        "US5BALBA",
+        "US5BALBB"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1230,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.57601030251074,
+          "onScreen": true,
+          "owner": "US5BALBA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1315,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.57400364992738,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1273,
+          "y": 328,
+          "sampleLat": 39.22700183840218,
+          "sampleLon": -76.57499517238033,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 1061,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.58,
+          "onScreen": true,
+          "owner": "US5BALBA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1908,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.56000429719877,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1273,
+          "y": -438,
+          "sampleLat": 39.241008746401675,
+          "sampleLon": -76.57499517238033,
+          "onScreen": false,
+          "owner": null
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.58,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.38067054917890236,
+      "scaleDenominator": 20009.473080289812,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 15249276.458608817,
+      "reference": "US5BALBA",
+      "id": "full-returnWest",
+      "route": "full",
+      "action": "pan",
+      "targetScale": null,
+      "available": [
+        "US3MD1AA",
+        "US5BALBA",
+        "US5BALBB"
+      ],
+      "composition": [
+        {
+          "centerLat": 39.222,
+          "centerLon": -76.58,
+          "viewScalePpm": 0.38067054917890236,
+          "stages": [
+            {
+              "stage": "begin",
+              "reference": "US5BALBA",
+              "referenceScale": 180000,
+              "lostReference": null,
+              "remainingEmpty": null,
+              "tested": null,
+              "extended": [
+                "US5BALBA",
+                "US5BALBB",
+                "US3MD1AA"
+              ],
+              "candidates": [
+                {
+                  "cell": "US5BALBB",
+                  "nativeScale": 12000,
+                  "included": false,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US5BALBA",
+                  "nativeScale": 12000,
+                  "included": true,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US3MD1AA",
+                  "nativeScale": 180000,
+                  "included": true,
+                  "eclipsed": false
+                }
+              ]
+            },
+            {
+              "stage": "candidateStack",
+              "reference": "US5BALBA",
+              "referenceScale": 12000,
+              "lostReference": null,
+              "remainingEmpty": null,
+              "tested": null,
+              "extended": [
+                "US5BALBA",
+                "US5BALBB",
+                "US3MD1AA"
+              ],
+              "candidates": [
+                {
+                  "cell": "US5BALBB",
+                  "nativeScale": 12000,
+                  "included": false,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US5BALBA",
+                  "nativeScale": 12000,
+                  "included": false,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US3MD1AA",
+                  "nativeScale": 180000,
+                  "included": false,
+                  "eclipsed": false
+                }
+              ]
+            },
+            {
+              "stage": "selected",
+              "reference": "US5BALBA",
+              "referenceScale": 12000,
+              "lostReference": null,
+              "remainingEmpty": null,
+              "tested": null,
+              "extended": [
+                "US5BALBA",
+                "US5BALBB",
+                "US3MD1AA"
+              ],
+              "candidates": [
+                {
+                  "cell": "US5BALBB",
+                  "nativeScale": 12000,
+                  "included": false,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US5BALBA",
+                  "nativeScale": 12000,
+                  "included": false,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US3MD1AA",
+                  "nativeScale": 180000,
+                  "included": false,
+                  "eclipsed": false
+                }
+              ]
+            },
+            {
+              "stage": "afterReference",
+              "reference": "US5BALBA",
+              "referenceScale": 12000,
+              "lostReference": null,
+              "remainingEmpty": false,
+              "tested": null,
+              "extended": [
+                "US5BALBA",
+                "US5BALBB",
+                "US3MD1AA"
+              ],
+              "candidates": [
+                {
+                  "cell": "US5BALBB",
+                  "nativeScale": 12000,
+                  "included": false,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US5BALBA",
+                  "nativeScale": 12000,
+                  "included": true,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US3MD1AA",
+                  "nativeScale": 180000,
+                  "included": false,
+                  "eclipsed": false
+                }
+              ]
+            },
+            {
+              "stage": "other",
+              "reference": "US5BALBA",
+              "referenceScale": 12000,
+              "lostReference": null,
+              "remainingEmpty": false,
+              "tested": "US5BALBB",
+              "extended": [
+                "US5BALBA",
+                "US5BALBB",
+                "US3MD1AA"
+              ],
+              "candidates": [
+                {
+                  "cell": "US5BALBB",
+                  "nativeScale": 12000,
+                  "included": true,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US5BALBA",
+                  "nativeScale": 12000,
+                  "included": true,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US3MD1AA",
+                  "nativeScale": 180000,
+                  "included": false,
+                  "eclipsed": false
+                }
+              ]
+            },
+            {
+              "stage": "other",
+              "reference": "US5BALBA",
+              "referenceScale": 12000,
+              "lostReference": null,
+              "remainingEmpty": true,
+              "tested": "US3MD1AA",
+              "extended": [
+                "US5BALBA",
+                "US5BALBB",
+                "US3MD1AA"
+              ],
+              "candidates": [
+                {
+                  "cell": "US5BALBB",
+                  "nativeScale": 12000,
+                  "included": true,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US5BALBA",
+                  "nativeScale": 12000,
+                  "included": true,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US3MD1AA",
+                  "nativeScale": 180000,
+                  "included": true,
+                  "eclipsed": false
+                }
+              ]
+            },
+            {
+              "stage": "afterInclusion",
+              "reference": "US5BALBA",
+              "referenceScale": 12000,
+              "lostReference": null,
+              "remainingEmpty": true,
+              "tested": null,
+              "extended": [
+                "US5BALBA",
+                "US5BALBB",
+                "US3MD1AA"
+              ],
+              "candidates": [
+                {
+                  "cell": "US5BALBB",
+                  "nativeScale": 12000,
+                  "included": true,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US5BALBA",
+                  "nativeScale": 12000,
+                  "included": true,
+                  "eclipsed": false
+                },
+                {
+                  "cell": "US3MD1AA",
+                  "nativeScale": 180000,
+                  "included": true,
+                  "eclipsed": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA",
+        "US5BALBB",
+        "US5BALBA"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 383,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.57600600531195,
+          "onScreen": true,
+          "owner": "US5BALBA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 468,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.5739993527286,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 426,
+          "y": 328,
+          "sampleLat": 39.22700183840218,
+          "sampleLon": -76.57499087518156,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 214,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.57999570280123,
+          "onScreen": true,
+          "owner": "US5BALBA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1061,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.56,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 426,
+          "y": -438,
+          "sampleLat": 39.241008746401675,
+          "sampleLon": -76.57499087518156,
+          "onScreen": false,
+          "owner": null
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.56,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.38067054917890236,
+      "scaleDenominator": 20009.473080289812,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 15249276.458608817,
+      "reference": "US5BALBA",
+      "id": "full-returnEast",
+      "route": "full",
+      "action": "pan",
+      "targetScale": null,
+      "available": [
+        "US3MD1AA",
+        "US5BALBA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA",
+        "US5BALBB"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": -1199,
+          "y": 602,
+          "sampleLat": 39.22199725796236,
+          "sampleLon": -76.57599842766368,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": -917,
+          "y": 602,
+          "sampleLat": 39.22199725796236,
+          "sampleLon": -76.57400216368087,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": -1058,
+          "y": -310,
+          "sampleLat": 39.2269985565421,
+          "sampleLon": -76.57500029567227,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": -1764,
+          "y": 602,
+          "sampleLat": 39.22199725796236,
+          "sampleLon": -76.5799980345796,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1061,
+          "y": 602,
+          "sampleLat": 39.22199725796236,
+          "sampleLon": -76.56,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": -1058,
+          "y": -2864,
+          "sampleLat": 39.24100248969326,
+          "sampleLon": -76.57500029567227,
+          "onScreen": false,
+          "owner": null
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.56,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 1.2695028453945545,
+      "scaleDenominator": 6000.106405748138,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 50854997.572491504,
+      "reference": "US5BALBB",
+      "id": "full-return6k",
+      "route": "full",
+      "action": "zoom",
+      "targetScale": 6000,
+      "available": [
+        "US3MD1AA",
+        "US5BALBA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA",
+        "US5BALBB"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 580,
+          "y": 602,
+          "sampleLat": 39.221987109894116,
+          "sampleLon": -76.57600652216743,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 640,
+          "y": 602,
+          "sampleLat": 39.221987109894116,
+          "sampleLon": -76.57400986659562,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 610,
+          "y": 408,
+          "sampleLat": 39.22698829326928,
+          "sampleLon": -76.57500819438152,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 460,
+          "y": 602,
+          "sampleLat": 39.221987109894116,
+          "sampleLon": -76.57999983331108,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1061,
+          "y": 602,
+          "sampleLat": 39.221987109894116,
+          "sampleLon": -76.56,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 610,
+          "y": -136,
+          "sampleLat": 39.24101032948356,
+          "sampleLon": -76.57500819438152,
+          "onScreen": false,
+          "owner": null
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.56,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.2700540143340826,
+      "scaleDenominator": 28205.239287899567,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 10818090.162793634,
+      "reference": "US5BALBB",
+      "id": "missingWest-initial",
+      "route": "missingWest",
+      "action": "initial",
+      "targetScale": null,
+      "available": [
+        "US3MD1AA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA",
+        "US5BALBB"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1031,
+          "y": 602,
+          "sampleLat": 39.221987109894116,
+          "sampleLon": -76.57599832778591,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1091,
+          "y": 602,
+          "sampleLat": 39.221987109894116,
+          "sampleLon": -76.5740016722141,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 408,
+          "sampleLat": 39.22698829326928,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 911,
+          "y": 602,
+          "sampleLat": 39.221987109894116,
+          "sampleLon": -76.57999163892956,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1512,
+          "y": 602,
+          "sampleLat": 39.221987109894116,
+          "sampleLon": -76.55999180561848,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1061,
+          "y": -136,
+          "sampleLat": 39.24101032948356,
+          "sampleLon": -76.575,
+          "onScreen": false,
+          "owner": null
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.575,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.2700540143340826,
+      "scaleDenominator": 28205.239287899567,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 10818090.162793634,
+      "reference": "US5BALBB",
+      "id": "missingWest-seam",
+      "route": "missingWest",
+      "action": "pan",
+      "targetScale": null,
+      "available": [
+        "US3MD1AA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA",
+        "US5BALBB"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 920,
+          "y": 602,
+          "sampleLat": 39.221997257933914,
+          "sampleLon": -76.57599814234734,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1202,
+          "y": 602,
+          "sampleLat": 39.221997257933914,
+          "sampleLon": -76.57400185765266,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1061,
+          "y": -310,
+          "sampleLat": 39.22699860840183,
+          "sampleLon": -76.575,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 355,
+          "y": 602,
+          "sampleLat": 39.221997257933914,
+          "sampleLon": -76.57999779076043,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 3180,
+          "y": 602,
+          "sampleLat": 39.221997257933914,
+          "sampleLon": -76.55999954869499,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1061,
+          "y": -2864,
+          "sampleLat": 39.2410026868233,
+          "sampleLon": -76.575,
+          "onScreen": false,
+          "owner": null
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.575,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 1.2694896740439312,
+      "scaleDenominator": 6000.168658275118,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 50854469.94153234,
+      "reference": "US5BALBB",
+      "id": "missingWest-in6k",
+      "route": "missingWest",
+      "action": "zoom",
+      "targetScale": 6000,
+      "available": [
+        "US3MD1AA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA",
+        "US5BALBB"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1019,
+          "y": 602,
+          "sampleLat": 39.221990860036016,
+          "sampleLon": -76.5759910354878,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1103,
+          "y": 602,
+          "sampleLat": 39.221990860036016,
+          "sampleLon": -76.5740089645122,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 328,
+          "sampleLat": 39.22699938194316,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 849,
+          "y": 602,
+          "sampleLat": 39.221990860036016,
+          "sampleLon": -76.58000236960508,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1697,
+          "y": 602,
+          "sampleLat": 39.221990860036016,
+          "sampleLon": -76.55999289118475,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1061,
+          "y": -438,
+          "sampleLat": 39.24099941192426,
+          "sampleLon": -76.575,
+          "onScreen": false,
+          "owner": null
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.575,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.3808575992840824,
+      "scaleDenominator": 19999.646102182844,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 15256769.496280512,
+      "reference": "US5BALBB",
+      "id": "missingWest-out20k",
+      "route": "missingWest",
+      "action": "zoom",
+      "targetScale": 20000,
+      "available": [
+        "US3MD1AA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1047,
+          "y": 602,
+          "sampleLat": 39.22197257961832,
+          "sampleLon": -76.57599105305671,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1075,
+          "y": 602,
+          "sampleLat": 39.22197257961832,
+          "sampleLon": -76.5740089469433,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 510,
+          "sampleLat": 39.22701774951467,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 990,
+          "y": 602,
+          "sampleLat": 39.22197257961832,
+          "sampleLon": -76.58002605478757,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1273,
+          "y": 602,
+          "sampleLat": 39.22197257961832,
+          "sampleLon": -76.55999262514136,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 255,
+          "sampleLat": 39.24099974869688,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.575,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.12695028254240828,
+      "scaleDenominator": 59996.96430743376,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 5085499.677249465,
+      "reference": "US3MD1AA",
+      "id": "missingWest-out60k",
+      "route": "missingWest",
+      "action": "zoom",
+      "targetScale": 60000,
+      "available": [
+        "US3MD1AA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1054,
+          "y": 602,
+          "sampleLat": 39.22194515644956,
+          "sampleLon": -76.57599110323005,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1068,
+          "y": 602,
+          "sampleLat": 39.22194515644956,
+          "sampleLon": -76.57400889676995,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 556,
+          "sampleLat": 39.22699058372616,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 1026,
+          "y": 602,
+          "sampleLat": 39.22194515644956,
+          "sampleLon": -76.57995551615026,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1167,
+          "y": 602,
+          "sampleLat": 39.22194515644956,
+          "sampleLon": -76.55999186537349,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 428,
+          "sampleLat": 39.241028124788805,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.575,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.06347192792229038,
+      "scaleDenominator": 119990.88767286342,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 2542621.1151234014,
+      "reference": "US3MD1AA",
+      "id": "missingWest-out120k",
+      "route": "missingWest",
+      "action": "zoom",
+      "targetScale": 120000,
+      "available": [
+        "US3MD1AA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1056,
+          "y": 602,
+          "sampleLat": 39.22191772841127,
+          "sampleLon": -76.57606197695496,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1066,
+          "y": 602,
+          "sampleLat": 39.22191772841127,
+          "sampleLon": -76.57393802304505,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 571,
+          "sampleLat": 39.22701838457338,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 1037,
+          "y": 602,
+          "sampleLat": 39.22191772841127,
+          "sampleLon": -76.58009748938382,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1132,
+          "y": 602,
+          "sampleLat": 39.22191772841127,
+          "sampleLon": -76.55991992723953,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 486,
+          "sampleLat": 39.24100215311215,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.575,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.0423114056205008,
+      "scaleDenominator": 179986.31918376248,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 1694952.0341173562,
+      "reference": "US3MD1AA",
+      "id": "missingWest-out180k",
+      "route": "missingWest",
+      "action": "zoom",
+      "targetScale": 180000,
+      "available": [
+        "US3MD1AA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1056,
+          "y": 717,
+          "sampleLat": 39.221997846304745,
+          "sampleLon": -76.57606197695496,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1066,
+          "y": 717,
+          "sampleLat": 39.221997846304745,
+          "sampleLon": -76.57393802304505,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 687,
+          "sampleLat": 39.22693396532276,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 1037,
+          "y": 717,
+          "sampleLat": 39.221997846304745,
+          "sampleLon": -76.58009748938382,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1132,
+          "y": 717,
+          "sampleLat": 39.221997846304745,
+          "sampleLon": -76.55991992723953,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 602,
+          "sampleLat": 39.24091775068412,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        }
+      ],
+      "centerLat": 39.241,
+      "centerLon": -76.575,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.0423114056205008,
+      "scaleDenominator": 179937.56485846097,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 1694952.0341173562,
+      "reference": "US3MD1AA",
+      "id": "missingWest-coast",
+      "route": "missingWest",
+      "action": "pan",
+      "targetScale": null,
+      "available": [
+        "US3MD1AA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1019,
+          "y": 1641,
+          "sampleLat": 39.221991251228744,
+          "sampleLon": -76.57599152245295,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1103,
+          "y": 1641,
+          "sampleLat": 39.221991251228744,
+          "sampleLon": -76.57400847754705,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 1367,
+          "sampleLat": 39.227002234057785,
+          "sampleLon": -76.575,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 849,
+          "y": 1641,
+          "sampleLat": 39.221991251228744,
+          "sampleLon": -76.58000482761967,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1696,
+          "y": 1641,
+          "sampleLat": 39.221991251228744,
+          "sampleLon": -76.56000912481845,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 602,
+          "sampleLat": 39.240990858020524,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        }
+      ],
+      "centerLat": 39.241,
+      "centerLon": -76.575,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.38067054917890236,
+      "scaleDenominator": 20004.055699217068,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 15249276.458608817,
+      "reference": "US3MD1AA",
+      "id": "missingWest-atCoast20k",
+      "route": "missingWest",
+      "action": "zoom",
+      "targetScale": 20000,
+      "available": [
+        "US3MD1AA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA",
+        "US5BALBB"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1019,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.57599152245295,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1103,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.57400847754705,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1061,
+          "y": 328,
+          "sampleLat": 39.22700183840218,
+          "sampleLon": -76.575,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 849,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.58000482761967,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1696,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.56000912481845,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1061,
+          "y": -438,
+          "sampleLat": 39.241008746401675,
+          "sampleLon": -76.575,
+          "onScreen": false,
+          "owner": null
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.575,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.38067054917890236,
+      "scaleDenominator": 20009.473080289812,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 15249276.458608817,
+      "reference": "US5BALBB",
+      "id": "missingWest-returnSeam",
+      "route": "missingWest",
+      "action": "pan",
+      "targetScale": null,
+      "available": [
+        "US3MD1AA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA",
+        "US5BALBB"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 1230,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.57601030251074,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 1315,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.57400364992738,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 1273,
+          "y": 328,
+          "sampleLat": 39.22700183840218,
+          "sampleLon": -76.57499517238033,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 1061,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.58,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1908,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.56000429719877,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 1273,
+          "y": -438,
+          "sampleLat": 39.241008746401675,
+          "sampleLon": -76.57499517238033,
+          "onScreen": false,
+          "owner": null
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.58,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.38067054917890236,
+      "scaleDenominator": 20009.473080289812,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 15249276.458608817,
+      "reference": "US5BALBB",
+      "id": "missingWest-returnWest",
+      "route": "missingWest",
+      "action": "pan",
+      "targetScale": null,
+      "available": [
+        "US3MD1AA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA",
+        "US5BALBB"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": 383,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.57600600531195,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": 468,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.5739993527286,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": 426,
+          "y": 328,
+          "sampleLat": 39.22700183840218,
+          "sampleLon": -76.57499087518156,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": 214,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.57999570280123,
+          "onScreen": true,
+          "owner": "US3MD1AA"
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1061,
+          "y": 602,
+          "sampleLat": 39.221990855544895,
+          "sampleLon": -76.56,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": 426,
+          "y": -438,
+          "sampleLat": 39.241008746401675,
+          "sampleLon": -76.57499087518156,
+          "onScreen": false,
+          "owner": null
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.56,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 0.38067054917890236,
+      "scaleDenominator": 20009.473080289812,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 15249276.458608817,
+      "reference": "US5BALBB",
+      "id": "missingWest-returnEast",
+      "route": "missingWest",
+      "action": "pan",
+      "targetScale": null,
+      "available": [
+        "US3MD1AA",
+        "US5BALBB"
+      ]
+    },
+    {
+      "visible": [
+        "US3MD1AA",
+        "US5BALBB"
+      ],
+      "controls": [
+        {
+          "id": "west",
+          "lat": 39.222,
+          "lon": -76.576,
+          "x": -1199,
+          "y": 602,
+          "sampleLat": 39.22199725796236,
+          "sampleLon": -76.57599842766368,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "east",
+          "lat": 39.222,
+          "lon": -76.574,
+          "x": -917,
+          "y": 602,
+          "sampleLat": 39.22199725796236,
+          "sampleLon": -76.57400216368087,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "north",
+          "lat": 39.227,
+          "lon": -76.575,
+          "x": -1058,
+          "y": -310,
+          "sampleLat": 39.2269985565421,
+          "sampleLon": -76.57500029567227,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "westInner",
+          "lat": 39.222,
+          "lon": -76.58,
+          "x": -1764,
+          "y": 602,
+          "sampleLat": 39.22199725796236,
+          "sampleLon": -76.5799980345796,
+          "onScreen": false,
+          "owner": null
+        },
+        {
+          "id": "eastInner",
+          "lat": 39.222,
+          "lon": -76.56,
+          "x": 1061,
+          "y": 602,
+          "sampleLat": 39.22199725796236,
+          "sampleLon": -76.56,
+          "onScreen": true,
+          "owner": "US5BALBB"
+        },
+        {
+          "id": "coast",
+          "lat": 39.241,
+          "lon": -76.575,
+          "x": -1058,
+          "y": -2864,
+          "sampleLat": 39.24100248969326,
+          "sampleLon": -76.57500029567227,
+          "onScreen": false,
+          "owner": null
+        }
+      ],
+      "centerLat": 39.222,
+      "centerLon": -76.56,
+      "width": 2122,
+      "height": 1203,
+      "viewScalePpm": 1.2695028453945545,
+      "scaleDenominator": 6000.106405748138,
+      "pixelsPerMm": 9.846153846153845,
+      "worldPixels": 50854997.572491504,
+      "reference": "US5BALBB",
+      "id": "missingWest-return6k",
+      "route": "missingWest",
+      "action": "zoom",
+      "targetScale": 6000,
+      "available": [
+        "US3MD1AA",
+        "US5BALBB"
+      ]
+    }
+  ]
+}

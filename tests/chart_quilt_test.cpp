@@ -222,27 +222,27 @@ private slots:
         harbor.coverage.front().holes.push_back(rectangle(0.1, 0.3, -0.4, -0.1).outer);
         catalog.cells.push_back(harbor);
         catalog.cells.push_back(cell("PORT-E", 12000, 5, rectangle(0.5, 2, -1, 1)));
-        // 同区另一用途的编图比例尺更大；港区在满足港图比例尺时以港图为先。
+        // 同区另一用途的编图比例尺更大，OpenCPN 先选原生分母更小的候选。
         catalog.cells.push_back(cell("APPROACH", 10000, 4, harbor.coverage.front()));
         const ChartQuilt quilt(catalog);
         const QuiltViewport broad{QRectF(-2,-2,4,4), 160000, 160};
         const auto coast = quilt.plan(broad);
         QCOMPARE(owner(coast, {0,0}), 0);
-        QCOMPARE(owner(coast, {1.7,0}), 2);
+        QCOMPARE(owner(coast, {1.7,0}), -1); // 沿岸参考图不会由更精细的港图补空。
         QuiltViewport detail = broad;
         detail.scale = 12000;
         const auto port = quilt.plan(detail);
-        QCOMPARE(owner(port, {0,0}), 1);
+        QCOMPARE(owner(port, {0,0}), 3);
         QCOMPARE(owner(port, {-0.35,-0.25}), 3);
         QCOMPARE(owner(port, {0.2,0.2}), 0);
-        QCOMPARE(owner(port, {0.49,0}), 1);
+        QCOMPARE(owner(port, {0.49,0}), 3);
         QCOMPARE(owner(port, {0.51,0}), 2);
         const auto fallback = quilt.plan(detail, {1,3});
         QCOMPARE(owner(fallback, {0,0}), 0);
         QCOMPARE(owner(fallback, {1,0}), 2);
     }
 
-    // 同尺度同用途的优先级由稳定标识决定。可见图与缓冲区预读不重合，极小港图排除。
+    // 参考图覆盖整个视口时先于等尺度重叠图。缓冲区预读与可见图独立。
     void prefetchAndTies()
     {
         Catalog catalog;
@@ -253,7 +253,7 @@ private slots:
         const ChartQuilt quilt(catalog);
         const auto plan = quilt.plan({QRectF(0,-1,1,1), 10000, 600});
         QCOMPARE(plan.visible.size(), std::size_t{1});
-        QCOMPARE(owner(plan, {0.7,-0.4}), 1);
+        QCOMPARE(owner(plan, {0.7,-0.4}), 0);
         QCOMPARE(plan.prefetch.size(), std::size_t{1});
         QCOMPARE(plan.prefetch.front(), 2);
         const auto world = quilt.plan({QRectF(-180,-90,360,180), 100000000, 2});

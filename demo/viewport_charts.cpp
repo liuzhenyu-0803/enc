@@ -71,7 +71,7 @@ void MainWindow::startViewport()
         if (ids.isEmpty() && !errors.isEmpty())
             map_->clearQuiltFrame();
         else
-            map_->setQuiltFrame(std::move(frame->layers));
+            map_->setQuiltFrame(std::move(frame->layers),frame->referenceScale);
         if (timing && profile::frame) {
             profile::frame->read = *timing;
             profile::frame->publishMs = profile::milliseconds(publishStart);

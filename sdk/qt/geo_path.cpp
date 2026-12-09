@@ -91,8 +91,11 @@ QPainterPath coveragePath(const Cell& cell, OverlayProjection projection)
         const auto mask = alignTo(projectPolygon(excluded, projection), path.boundingRect().center().x());
         for (int copy = -1; copy <= 1; ++copy) {
             const auto shifted = mask.translated(copy * period, 0);
-            if (path.boundingRect().intersects(shifted.boundingRect()))
-                path = path.subtracted(shifted);
+            if (path.boundingRect().intersects(shifted.boundingRect())) {
+                const auto clipped=path.subtracted(shifted).simplified();
+                // OpenCPN 对会吞掉全部正覆盖的 NOAA 外框保留原覆盖。
+                if (!clipped.isEmpty()) path=clipped;
+            }
         }
     }
     return path;

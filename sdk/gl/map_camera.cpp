@@ -17,6 +17,6 @@ std::optional<ChartBaseView> northUpMercatorView(GeoPoint anchor,std::array<doub
     const double cy=.5-std::asinh(std::tan(anchor.lat*pi/180.))/(2*pi)+(height*.5-anchorPixel[1])/world;
     const double scale=2*pi*6378137./std::cosh((.5-cy)*2*pi)/world*dpi/.0254;
     if (!std::isfinite(cx) || !std::isfinite(scale) || scale<=0) return {};
-    return ChartBaseView{cx,cy,world,double(width),double(height),scale};
+    return ChartBaseView{cx,cy,world,double(width),double(height),scale,scale*std::cosh((.5-cy)*2*pi)*.9996};
 }
 }

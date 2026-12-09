@@ -5,6 +5,7 @@
 #include <enc/gl/sounding_font.h>
 
 namespace enc::gl {
+struct ChartQuiltOwnership;
 // 第一项为最先命中的实际笔迹。源单元名和 S-57 记录共同标识对象。
 struct QuiltFeature { std::string cellId; FeatureInfo feature; };
 
@@ -15,6 +16,9 @@ public:
     bool matchesView(const ChartBaseView& v) const {return view_==v;}
     const std::vector<std::string>& visibleCells() const { return visible_; }
     // 本项目拼图选中的参考单元。宿主可用此值绘制提示，GL 海图层始终保持透明叠加。
+    const std::string& referenceCell() const { return referenceCell_; }
+    // 查询此帧覆盖掩膜的源单元。经纬度位于无覆盖区时返回空字符串。
+    std::string cellAt(GeoPoint point) const;
     int referenceScale() const { return referenceScale_; }
     bool overzoom() const { return isChartOverzoom(referenceScale_, view_.scaleDenominator); }
     const std::vector<std::string>& errors() const { return errors_; }
@@ -23,7 +27,9 @@ private:
     ChartBaseView view_{};
     int referenceScale_ = 0;
     std::shared_ptr<const char> owner_;
+    std::string referenceCell_;
     std::vector<std::string> visible_,errors_;
+    std::vector<std::shared_ptr<const ChartQuiltOwnership>> owned_;
     std::vector<std::shared_ptr<ChartLayer>> layers_;
     std::shared_ptr<const Cell> quiltCoverage_;
     std::vector<std::size_t> prefetch_;

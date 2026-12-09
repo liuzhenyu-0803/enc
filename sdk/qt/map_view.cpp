@@ -200,8 +200,9 @@ void MapView::setQuiltCatalog(std::shared_ptr<const ChartQuilt> quilt, bool keep
     }
 }
 
-void MapView::setQuiltFrame(std::vector<QuiltLayer> layers)
+void MapView::setQuiltFrame(std::vector<QuiltLayer> layers, int referenceScale)
 {
+    quiltReferenceScale_=referenceScale;
     dayChart_.reset();
     dayIndex_ = -1;
     layers_ = std::move(layers);
@@ -240,6 +241,7 @@ void MapView::rebuildScaleGuides()
 
 void MapView::clearQuiltFrame()
 {
+    quiltReferenceScale_=0;
     dayChart_.reset();
     coveragePortrayal_.reset();
     dayIndex_ = -1;
@@ -486,7 +488,7 @@ bool MapView::paintMap(QPainter& painter, ChartPass pass, bool drewCoverage)
     painter.setTransform(transform);
     const double displayScale = viewport().scale;
     const QRectF displayed = transform.inverted().mapRect(QRectF(rect()));
-    int finest = 0, referenceScale = 0;
+    int finest = 0, referenceScale = quiltReferenceScale_;
     bool hasCentralReference = false;
     if (quiltFrame_ && frameScaleMatches()) {
         if (coveragePortrayal_) finest = coveragePortrayal_->finestScale(displayed);
@@ -497,7 +499,7 @@ bool MapView::paintMap(QPainter& painter, ChartPass pass, bool drewCoverage)
             if (layer.portrayal && !visible.isEmpty()) {
                 if (!hasCentralReference && mask.intersects(displayed)) {
                     hasCentralReference = mask.contains(displayed.center());
-                    if (!referenceScale || hasCentralReference) referenceScale = quilt_->compilationScale(layer.patch.index);
+                    if (!quiltReferenceScale_ && (!referenceScale || hasCentralReference)) referenceScale = quilt_->compilationScale(layer.patch.index);
                 }
                 const auto overlay = [&](QPainter& target) {
                     if (coveragePortrayal_ && depthSettings_.displayCategory >= 1)
