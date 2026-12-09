@@ -97,6 +97,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     panel->addWidget(details_);
     map_ = new MapView(splitter);
     map_->enableNativeRendering();
+    // 普通浏览先显示标准图示，并避让互相重叠的海图文字。
+    auto display = map_->depthDisplaySettings();
+    display.displayCategory = 1;
+    display.declutterText = true;
+    map_->setDepthDisplaySettings(display);
     addDisplayControls(bar);
     connect(schemes_, qOverload<int>(&QComboBox::currentIndexChanged), map_, [this](int index) {
         map_->setColorScheme(static_cast<enc::ColorScheme>(schemes_->itemData(index).toInt()));

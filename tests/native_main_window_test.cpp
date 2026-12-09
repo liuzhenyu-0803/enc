@@ -139,6 +139,61 @@ void runChild(const QString& method, const QProcessEnvironment& env)
 class NativeMainWindowTest final : public QObject {
     Q_OBJECT
 private slots:
+    // 用截图中的沿岸单元验证启动菜单，并在同一相机比较全量文字与避让后的实际画面。
+    void coastalOverviewDefaults()
+    {
+        MainWindow window;
+        auto* map=window.findChild<MapView*>();
+        auto* standard=window.findChild<QAction*>("displayCategory1");
+        auto* other=window.findChild<QAction*>("displayCategory2");
+        auto* avoid=window.findChild<QAction*>("declutterText");
+        QVERIFY(map && standard && other && avoid);
+        QVERIFY(standard->isChecked() && avoid->isChecked());
+        QVERIFY(map->depthDisplaySettings().showSoundings);
+        map->setFixedSize(800,600);
+        window.show();
+        const QDir fixtures(QStringLiteral(ENC_QUILT_FIXTURE_DIR));
+        window.openDirectory(fixtures.filePath("US3MD1AA/ENC_ROOT/US3MD1AA"));
+        auto* canvas=map->findChild<QOpenGLWidget*>("nativeChartCanvas");
+        QTRY_VERIFY_WITH_TIMEOUT(published(canvas,{coast}),15000);
+        const auto camera=map->nativeView();
+        const auto initial=canvas->grabFramebuffer();
+        QVERIFY(!initial.isNull() && hasWater(initial,enc::ColorScheme::Day));
+        const auto output=qEnvironmentVariable("ENC_UI_FRAME_OUTPUT");
+        if (!output.isEmpty()) QVERIFY2(initial.save(output,"PNG"),qPrintable(output));
+
+        // 明显的深色笔迹用于验证渲染变化，同时用不变的相机排除缩放造成的差异。
+        const auto darkPixels=[](const QImage& image) {
+            int count=0;
+            for (int y=0;y<image.height();++y)
+                for (int x=0;x<image.width();++x) {
+                    const auto pixel=image.pixel(x,y);
+                    if (std::max({qRed(pixel),qGreen(pixel),qBlue(pixel)})<64) ++count;
+                }
+            return count;
+        };
+        other->trigger();
+        avoid->trigger();
+        const auto crowded=canvas->grabFramebuffer();
+        QCOMPARE(crowded.size(),initial.size());
+        QVERIFY(other->isChecked() && !avoid->isChecked());
+        const auto crowdedInk=darkPixels(crowded);
+        const auto initialInk=darkPixels(initial);
+        QVERIFY(initialInk<crowdedInk);
+
+        avoid->trigger();
+        const auto decluttered=canvas->grabFramebuffer();
+        QCOMPARE(decluttered.size(),initial.size());
+        const auto declutteredInk=darkPixels(decluttered);
+        QVERIFY(declutteredInk<crowdedInk);
+        standard->trigger();
+        QVERIFY(standard->isChecked() && avoid->isChecked());
+        QVERIFY(canvas->grabFramebuffer()==initial);
+        QVERIFY(map->nativeView()==camera);
+        qInfo() << "US3MD1AA overview scale" << camera.scaleDenominator
+                << "dark pixels standard/other/other with declutter" << initialInk << crowdedInk << declutteredInk;
+    }
+
     void normalNavigation()
     {
         MainWindow window;
@@ -194,6 +249,10 @@ private slots:
         map->setView({-76.575,39.224},20000.);
         show->trigger();
         QTRY_VERIFY_WITH_TIMEOUT(published(map->findChild<QOpenGLWidget*>("nativeChartCanvas"),{west,east,coast}),30000);
+        // 沉船验收重放全量图示，允许拾取标准显示过滤的记录。
+        auto* other=window.findChild<QAction*>("displayCategory2");
+        QVERIFY(other);
+        other->trigger();
         map->setView({-76.5779364,39.2159234},6000.);
         const auto anchor=QPoint(map->width()/2,map->height()/2);
         QTRY_VERIFY_WITH_TIMEOUT(wreckAt(*map,anchor),30000);

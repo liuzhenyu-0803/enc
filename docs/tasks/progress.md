@@ -2,7 +2,7 @@
 
 ## 现场
 
-当前没有进行中的任务。PC Demo 的原生 OpenGL 切换已完成并归档。
+当前没有进行中的任务。PC Demo 默认图示调整已验收并归档。
 
 ## 下一步
 
@@ -10,4 +10,4 @@
 
 ## 验证
 
-[PC Demo 原生验收](../verification/pc-native-demo.md)记录固定原图、普通窗口、三图拼接和连续相机路线。
+[沿岸总览验收](../verification/pc-native-demo.md#沿岸总览的默认图示)记录了 US3MD1AA 默认画面和菜单往返结果。
