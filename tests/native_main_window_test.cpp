@@ -16,6 +16,7 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QOpenGLWidget>
+#include <QMouseEvent>
 #include <QProcess>
 #include <QPointer>
 #include <QRegularExpression>
@@ -23,9 +24,11 @@
 #include <QTemporaryDir>
 #include <QTreeWidget>
 #include <QToolBar>
+#include <QWheelEvent>
 #include <QtTest>
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace {
 using enc::qt::MapView;
@@ -272,6 +275,105 @@ private slots:
         QVERIFY(map->nativeView()==camera);
         qInfo() << "US3MD1AA overview scale" << camera.scaleDenominator
                 << "dark pixels standard/other/other with declutter" << initialInk << crowdedInk << declutteredInk;
+    }
+
+    // 用实图复现连续拖动和滚轮。同步读取画布时，后台新帧尚未在 GUI 线程发布。
+    void navigationPreview()
+    {
+        MainWindow window;
+        auto* map=window.findChild<MapView*>();
+        QVERIFY(map);
+        map->setFixedSize(800,600);
+        window.show();
+        const QDir fixtures(QStringLiteral(ENC_QUILT_FIXTURE_DIR));
+        window.openDirectory(fixtures.filePath("US3MD1AA/ENC_ROOT/US3MD1AA"));
+        auto* canvas=map->findChild<QOpenGLWidget*>("nativeChartCanvas");
+        QTRY_VERIFY_WITH_TIMEOUT(published(canvas,{coast}),15000);
+        const auto settled=canvas->grabFramebuffer().convertToFormat(QImage::Format_RGB32);
+        QVERIFY(hasWater(settled,enc::ColorScheme::Day));
+        const auto reference=map->nativeView();
+        const auto ratio=canvas->devicePixelRatioF();
+        const QPoint offset(96,48);
+        const QPointF anchor=map->rect().center();
+        const auto moved=anchor+QPointF(offset)/ratio;
+        std::optional<QPointF> hit;
+        for (int y=80;y<map->height()-80 && !hit;y+=16) {
+            for (int x=80;x<map->width()-120 && !hit;x+=16) {
+                const QPointF pixel(x,y);
+                if (!map->featuresAt(pixel).empty()) hit=pixel;
+            }
+        }
+        QVERIFY(hit.has_value());
+
+        QMouseEvent press(QEvent::MouseButtonPress,anchor,Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+        QMouseEvent drag(QEvent::MouseMove,moved,Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+        QMouseEvent release(QEvent::MouseButtonRelease,moved,Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+        QCoreApplication::sendEvent(map,&press);
+        QCoreApplication::sendEvent(map,&drag);
+        const auto panned=canvas->grabFramebuffer().convertToFormat(QImage::Format_RGB32);
+        QCOMPARE(panned.size(),settled.size());
+        QVERIFY(canvas->property("nativePreviewActive").toBool());
+        QVERIFY(!canvas->property("nativeReady").toBool());
+        QVERIFY(map->featuresAt(*hit+QPointF(offset)/ratio).empty());
+        // 整块重合区连同文字一起平移，新露出的两条边为无数据色。
+        const QSize overlap(settled.width()-offset.x(),settled.height()-offset.y());
+        const auto previous=settled.copy(QRect(QPoint{},overlap));
+        const auto reused=panned.copy(QRect(offset,overlap));
+        QCOMPARE(residual(previous,reused,previous.rect()).aboveOne,0);
+        const auto nodata=enc::colorRgb(enc::ColorScheme::Day,enc::ChartColor::NODTA);
+        const auto background=qRgb(nodata[0],nodata[1],nodata[2]);
+        QImage solid(panned.size(),QImage::Format_RGB32);
+        solid.fill(background);
+        QCOMPARE(residual(solid,panned,QRect(0,0,offset.x(),panned.height())).aboveOne,0);
+        QCOMPARE(residual(solid,panned,QRect(0,0,panned.width(),offset.y())).aboveOne,0);
+
+        QCoreApplication::sendEvent(map,&release);
+        QWheelEvent wheel(anchor,map->mapToGlobal(anchor.toPoint()),{},QPoint(0,-240),
+                          Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+        QCoreApplication::sendEvent(map,&wheel);
+        const auto camera=map->nativeView();
+        const auto zoomed=canvas->grabFramebuffer().convertToFormat(QImage::Format_RGB32);
+        QCOMPARE(zoomed.size(),settled.size());
+        QVERIFY(camera.worldPixels<reference.worldPixels);
+        QVERIFY(canvas->property("nativePreviewActive").toBool());
+        QVERIFY(!canvas->property("nativeReady").toBool());
+        QVERIFY(hasWater(zoomed,enc::ColorScheme::Day));
+
+        // 将缩小后的地理位置逆投影回上一幅完整帧，只在平坦色块比较，容许 GL 线性滤波。
+        const auto step=reference.worldPixels/camera.worldPixels;
+        const auto sourceOrigin=QPointF(reference.width/2+(camera.centerX-reference.centerX)*reference.worldPixels,
+                                        reference.height/2+(camera.centerY-reference.centerY)*reference.worldPixels)
+                                -QPointF(camera.width,camera.height)*step/2;
+        int checked=0;
+        for (int y=4;y<zoomed.height();y+=12) for (int x=4;x<zoomed.width();x+=12) {
+            const auto source=sourceOrigin+QPointF(x+.5,y+.5)*step;
+            const auto pixel=source.toPoint();
+            const auto area=QRect(pixel-QPoint(2,2),QSize(5,5));
+            if (!settled.rect().contains(area)) continue;
+            const auto expected=settled.pixel(pixel);
+            if (expected==background) continue;
+            bool flat=true;
+            for (int row=area.top();row<=area.bottom() && flat;++row)
+                for (int col=area.left();col<=area.right() && flat;++col)
+                    flat=settled.pixel(col,row)==expected;
+            if (!flat) continue;
+            const auto actual=zoomed.pixel(x,y);
+            QVERIFY(std::max({std::abs(qRed(actual)-qRed(expected)),std::abs(qGreen(actual)-qGreen(expected)),
+                              std::abs(qBlue(actual)-qBlue(expected))})<=1);
+            ++checked;
+        }
+        QVERIFY(checked>=50);
+        QTRY_VERIFY_WITH_TIMEOUT(published(canvas,{coast}),15000);
+        QVERIFY(!canvas->property("nativePreviewActive").toBool());
+        QVERIFY(map->nativeView()==camera);
+
+        auto* show=window.findChild<QAction*>("dayChartAction");
+        QVERIFY(show && show->isChecked());
+        show->trigger();
+        QVERIFY(!show->isChecked());
+        QCoreApplication::sendEvent(map,&wheel);
+        QVERIFY(!hasWater(canvas->grabFramebuffer(),enc::ColorScheme::Day));
+        QVERIFY(!canvas->property("nativePreviewActive").toBool());
     }
 
     void normalNavigation()

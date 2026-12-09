@@ -6,6 +6,7 @@
 #include <QOpenGLWidget>
 #include <QStringList>
 #include <memory>
+#include <optional>
 
 class QOpenGLFramebufferObject;
 
@@ -32,8 +33,10 @@ protected:
 private:
     void releaseContext();
     void releaseLayer();
-    void report(bool ready,const QString& reason={},const QStringList& cells={});
+    void report(bool ready,const QString& reason={},const QStringList& cells={},bool preview=false);
     bool drawCoverage(const gl::ChartBaseView& view,const std::array<int,4>& clip);
+    void rememberChart(const gl::ChartBaseView& view,const QSize& extent,GLuint window);
+    bool drawPreview(const gl::ChartBaseView& view,GLuint window);
     bool initializeOverlay(std::unique_ptr<gl::OverlayRenderer>& overlay,std::string& failure);
     bool drawOverzoom(const std::array<int,4>& clip,std::string& failure);
     void clearTarget(const std::array<std::uint8_t,3>& rgb);
@@ -42,6 +45,9 @@ private:
     std::shared_ptr<gl::ChartQuiltLayer> layer_;
     std::shared_ptr<const gl::ChartQuiltFrame> frame_;
     std::unique_ptr<QOpenGLFramebufferObject> graphics_;
+    std::unique_ptr<QOpenGLFramebufferObject> preview_;
+    std::optional<gl::ChartBaseView> previewView_;
+    DepthDisplaySettings previewSettings_;
     std::unique_ptr<gl::OverlayRenderer> coverage_,overzoom_;
     qint64 overzoomImageKey_=0;
     std::shared_ptr<const gl::HazardSymbols> symbols_;

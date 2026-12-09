@@ -14,6 +14,7 @@
 #include <QScopedValueRollback>
 #include <QVariant>
 #include <cmath>
+#include <limits>
 
 namespace enc::qt {
 
@@ -31,6 +32,7 @@ NativeMapCanvas::NativeMapCanvas(MapView& map) : QOpenGLWidget(&map), map_(map)
     setProperty("nativeReady",false);
     setProperty("nativeError",QString());
     setProperty("nativeCells",QStringList());
+    setProperty("nativePreviewActive",false);
 }
 
 NativeMapCanvas::~NativeMapCanvas()
@@ -39,19 +41,21 @@ NativeMapCanvas::~NativeMapCanvas()
 }
 
 // 对外发布确实提交成功的画面状态，过期相机和失败附件均不显示旧点选数据。
-void NativeMapCanvas::report(bool ready,const QString& reason,const QStringList& cells)
+void NativeMapCanvas::report(bool ready,const QString& reason,const QStringList& cells,bool preview)
 {
     const bool changed=drawn_!=ready || property("nativeError").toString()!=reason;
     drawn_=ready;
     setProperty("nativeReady",ready);
     setProperty("nativeError",reason);
     setProperty("nativeCells",cells);
+    setProperty("nativePreviewActive",preview);
     if (changed) emit map_.gpuRenderingChanged(ready,ready ? driver_ : reason);
 }
 
 void NativeMapCanvas::setFrame(std::shared_ptr<gl::ChartQuiltLayer> layer,std::shared_ptr<const gl::ChartQuiltFrame> frame)
 {
     if (layer!=layer_) {
+        previewView_.reset();
         releaseLayer();
         layer_=std::move(layer);
     }
@@ -62,6 +66,7 @@ void NativeMapCanvas::setFrame(std::shared_ptr<gl::ChartQuiltLayer> layer,std::s
 
 void NativeMapCanvas::clearFrame()
 {
+    previewView_.reset();
     frame_.reset();
     report(false,contextError_);
     update();
@@ -123,6 +128,8 @@ void NativeMapCanvas::releaseContext()
     }
     overzoomImageKey_=0;
     graphics_.reset();
+    preview_.reset();
+    previewView_.reset();
     if (context() && QOpenGLContext::currentContext()==context()) doneCurrent();
     drawn_=false;
     driver_.clear();
@@ -137,7 +144,7 @@ void NativeMapCanvas::clearTarget(const std::array<std::uint8_t,3>& rgb)
     gl.glClear(GL_COLOR_BUFFER_BIT);
 }
 
-// 目录边界也用 GL 提交，在关闭详图或等待新视口时仍可看见覆盖位置。
+// 首次出图、关闭详图或没有可用预览时仍可看见目录覆盖位置。
 bool NativeMapCanvas::drawCoverage(const gl::ChartBaseView& view,const std::array<int,4>& clip)
 {
     if (!map_.quilt_ || view.width<=0 || view.height<=0) return false;
@@ -187,6 +194,52 @@ bool NativeMapCanvas::drawCoverage(const gl::ChartBaseView& view,const std::arra
     frame.scissor=clip;
     coverage_->draw(frame);
     return true;
+}
+
+// 将已合成的海图保存在 GPU 上，包含注记，窗口提示在此之后绘制。
+void NativeMapCanvas::rememberChart(const gl::ChartBaseView& view,const QSize& extent,GLuint window)
+{
+    auto& gl=*context()->extraFunctions();
+    if (!preview_ || preview_->size()!=extent) {
+        QOpenGLFramebufferObjectFormat format;
+        format.setInternalTextureFormat(GL_RGB10_A2);
+        preview_=std::make_unique<QOpenGLFramebufferObject>(extent,format);
+    }
+    if (preview_->isValid()) {
+        gl.glDisable(GL_SCISSOR_TEST);
+        gl.glBindFramebuffer(GL_READ_FRAMEBUFFER,window);
+        gl.glBindFramebuffer(GL_DRAW_FRAMEBUFFER,preview_->handle());
+        gl.glBlitFramebuffer(0,0,extent.width(),extent.height(),0,0,extent.width(),extent.height(),
+                             GL_COLOR_BUFFER_BIT,GL_NEAREST);
+        if (gl.glGetError()==GL_NO_ERROR) {
+            previewView_=view;
+            previewSettings_=map_.depthDisplaySettings();
+        }
+    } else gl.glGetError();
+    gl.glBindFramebuffer(GL_FRAMEBUFFER,window);
+}
+
+// 相机同为北向上的 Mercator。按世界坐标重投上一帧，未覆盖的新区域保留底色。
+bool NativeMapCanvas::drawPreview(const gl::ChartBaseView& view,GLuint window)
+{
+    if (!previewView_ || scheme_!=map_.colorScheme() || previewSettings_!=map_.depthDisplaySettings())
+        return false;
+    const auto& old=*previewView_;
+    const double scale=view.worldPixels/old.worldPixels;
+    const double x=(view.width-old.width*scale)*.5+std::remainder(old.centerX-view.centerX,1.)*view.worldPixels;
+    // 窗口坐标由上向下，GL 帧缓冲坐标由下向上。
+    const double y=(view.height-old.height*scale)*.5+(view.centerY-old.centerY)*view.worldPixels;
+    const double right=std::round(x+old.width*scale),top=std::round(y+old.height*scale);
+    const double left=std::round(x),bottom=std::round(y);
+    if (right<=0 || left>=view.width || top<=0 || bottom>=view.height) return true;
+    constexpr double limit=std::numeric_limits<int>::max()/2;
+    if (!(left>=-limit && bottom>=-limit && right<=limit && top<=limit)) return false;
+    auto& gl=*context()->extraFunctions();
+    gl.glBindFramebuffer(GL_READ_FRAMEBUFFER,preview_->handle());
+    gl.glBlitFramebuffer(0,0,int(old.width),int(old.height),int(left),int(bottom),int(right),int(top),
+                         GL_COLOR_BUFFER_BIT,GL_LINEAR);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER,window);
+    return gl.glGetError()==GL_NO_ERROR;
 }
 
 // 宿主画布边界和提示图层共用着色器接口，各自持有网格及纹理。
@@ -239,16 +292,19 @@ void NativeMapCanvas::paintGL()
     const auto background=colorRgb(scheme,ChartColor::NODTA);
     clearTarget(background);
     if (!contextError_.isEmpty()) {
+        previewView_.reset();
         report(false,contextError_);
         return;
     }
     if (profile::frame) profile::frame->paintStart=profile::Clock::now();
     if (!frame_ || !frame_->matchesView(view)) {
-        const bool coverage=drawCoverage(view,clip);
-        report(false);
+        const bool preview=drawPreview(view,window);
+        const bool coverage=!preview && drawCoverage(view,clip);
+        report(false,{},{},preview);
         map_.nativeFramePainted(coverage);
         return;
     }
+    previewView_.reset();
     if (frame_->visibleCells().empty()) {
         const bool coverage=!frame_->errors().empty() && drawCoverage(view,clip);
         report(false);
@@ -307,22 +363,30 @@ void NativeMapCanvas::paintGL()
             report(false,QString::fromStdString(failure));
             return;
         }
-        if (frame_->overzoom() && !drawOverzoom(clip,failure)) {
-            clearTarget(background);
-            report(false,QString::fromStdString(failure));
-            return;
-        }
         const auto error=gl.glGetError();
         if (error!=GL_NO_ERROR) {
             clearTarget(background);
             report(false,tr("海图 OpenGL 提交失败（%1）").arg(error));
             return;
         }
+        rememberChart(view,extent,window);
+        if (frame_->overzoom()) {
+            const bool drawn=drawOverzoom(clip,failure);
+            const auto hintError=gl.glGetError();
+            if (!drawn || hintError!=GL_NO_ERROR) {
+                previewView_.reset();
+                clearTarget(background);
+                report(false,drawn ? tr("海图 OpenGL 提交失败（%1）").arg(hintError)
+                                   : QString::fromStdString(failure));
+                return;
+            }
+        }
         QStringList cells;
         for (const auto& cell:frame_->visibleCells()) cells.append(QString::fromStdString(cell));
         report(true,{},cells);
         map_.nativeFramePainted(true);
     } catch (const std::exception& error) {
+        previewView_.reset();
         gl.glBindFramebuffer(GL_FRAMEBUFFER,window);
         clearTarget(background);
         report(false,QString::fromUtf8(error.what()));
