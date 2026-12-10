@@ -23,13 +23,19 @@
 #include <algorithm>
 #include <utility>
 
-// 初始化静态界面库中的 Qt 资源，从 UTF-8 翻译表读取类别名。
-static QJsonObject loadChineseCategoryNames()
+// 从随 Demo 发布的类别表读取英文名称，再覆盖已有中文译名。
+static QJsonObject loadCategoryNames()
 {
     Q_INIT_RESOURCE(feature_categories);
-    QFile file(QStringLiteral(":/enc-demo/s57objectclasses.zh-CN.json"));
-    if (!file.open(QIODevice::ReadOnly)) return {};
-    return QJsonDocument::fromJson(file.readAll()).object();
+    const auto read = [](const QString& path) {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject{};
+    };
+    auto names = read(QStringLiteral(":/enc-demo/s57objectclasses.en.json"));
+    const auto translations = read(QStringLiteral(":/enc-demo/s57objectclasses.zh-CN.json"));
+    for (auto it = translations.constBegin(); it != translations.constEnd(); ++it)
+        if (!it.value().toString().trimmed().isEmpty()) names.insert(it.key(), it.value());
+    return names;
 }
 
 namespace {
@@ -38,10 +44,11 @@ namespace {
 QString categoryName(std::string_view code)
 {
     const auto acronym = QString::fromUtf8(code.data(), int(code.size()));
-    static const auto chineseNames = loadChineseCategoryNames();
-    const auto chinese = chineseNames.value(acronym).toString();
-    if (!chinese.isEmpty()) return chinese;
+    static const auto names = loadCategoryNames();
+    const auto bundledName = names.value(acronym).toString();
+    if (!bundledName.isEmpty()) return bundledName;
 
+    // 工具链字典仍可为扩展要素提供英文名称。
     static const auto dictionary = [] {
         const auto path = (enc::qt::portrayalDataDirectory() / "s57objectclasses.csv").u8string();
         if (QFile::exists(QString::fromStdString(path))) return QByteArray::fromStdString(path);

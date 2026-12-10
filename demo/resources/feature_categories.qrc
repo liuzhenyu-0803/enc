@@ -1,6 +1,7 @@
-<!-- 将点选详情的中文类别表随 Demo 一起发布。 -->
+<!-- 将点选详情的中英文类别表随 Demo 一起发布。 -->
 <RCC>
     <qresource prefix="/enc-demo">
+        <file>s57objectclasses.en.json</file>
         <file>s57objectclasses.zh-CN.json</file>
     </qresource>
 </RCC>

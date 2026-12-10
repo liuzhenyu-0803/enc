@@ -9,6 +9,7 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QComboBox>
+#include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
 #include <QDir>
@@ -145,7 +146,7 @@ void runChild(const QString& method, const QProcessEnvironment& env)
 class NativeMainWindowTest final : public QObject {
     Q_OBJECT
 private slots:
-    // 按同一条详情入口验证中文资源、保留逗号的英文全称和原始代码。
+    // 通过详情入口验证中文类别、扩展代码及正式目录的双语覆盖。
     void featureCategoryNames()
     {
         FeatureInspector inspector;
@@ -158,14 +159,42 @@ private slots:
             {enc::FeatureInfo{"LIGHTS", {}, 370, {}}, {}, "US3MD1AA"},
             {enc::FeatureInfo{"TS_FEB", {}, 27, {}}, {}, "AA5OTHER"},
             {enc::FeatureInfo{"BCNISD", {}, 1, {}}, {}, "AA5OTHER"},
-            {enc::FeatureInfo{"ZZZZZZ", {}, 2, {}}, {}, "AA5OTHER"}
+            {enc::FeatureInfo{"ZZZZZZ", {}, 2, {}}, {}, "AA5OTHER"},
+            {enc::FeatureInfo{"ARCSLN", {}, 3, {}}, {}, "AA5OTHER"},
+            {enc::FeatureInfo{"ASLXIS", {}, 4, {}}, {}, "AA5OTHER"},
+            {enc::FeatureInfo{"T_TIMS", {}, 5, {}}, {}, "AA5OTHER"}
         }, false);
         QCOMPARE(title->text(), QStringLiteral("Upper Chesapeake Channel Lighted Buoy LP"));
         QCOMPARE(status->text(), QStringLiteral("安全水域浮标"));
         QCOMPARE(choices->itemData(1).toString(), QStringLiteral("灯光 · #370"));
         QCOMPARE(choices->itemData(2).toString(), QStringLiteral("涨落潮流 · #27"));
-        QCOMPARE(choices->itemData(3).toString(), QStringLiteral("Beacon, isolated danger · #1"));
+        QCOMPARE(choices->itemData(3).toString(), QStringLiteral("孤立危险立标 · #1"));
         QCOMPARE(choices->itemData(4).toString(), QStringLiteral("ZZZZZZ · #2"));
+        QCOMPARE(choices->itemData(5).toString(), QStringLiteral("群岛海道 · #3"));
+        QCOMPARE(choices->itemData(6).toString(), QStringLiteral("群岛海道轴线 · #4"));
+        QCOMPARE(choices->itemData(7).toString(), QStringLiteral("潮汐时间序列 · #5"));
+
+        const auto read = [](const QString& path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject{};
+        };
+        const auto english = read(QStringLiteral(":/enc-demo/s57objectclasses.en.json"));
+        const auto chinese = read(QStringLiteral(":/enc-demo/s57objectclasses.zh-CN.json"));
+        auto codes = english.keys();
+        codes.sort();
+        QCOMPARE(codes.size(), 184);
+        QCOMPARE(chinese.keys(), english.keys());
+        // 按字典序拼接代码，以换行分隔，与 IHO 目录和补编 3 提取的完整代码集核对。
+        QCOMPARE(QCryptographicHash::hash(codes.join(QLatin1Char('\n')).toUtf8(), QCryptographicHash::Sha256).toHex(),
+                 QByteArray("636603a628f2f53e879a84eba3f32f42cee702bd5a758d2438e3fdee4634d502"));
+        for (const auto& code : codes) {
+            QVERIFY2(!english.value(code).toString().trimmed().isEmpty(), qPrintable(code));
+            QVERIFY2(!chinese.value(code).toString().trimmed().isEmpty(), qPrintable(code));
+        }
+        QCOMPARE(english.value("ARCSLN").toString(), QStringLiteral("Archipelagic Sea Lane"));
+        QCOMPARE(english.value("ASLXIS").toString(), QStringLiteral("Archipelagic Sea Lane axis"));
+        QCOMPARE(english.value("T_TIMS").toString(), QStringLiteral("Tide - time series"));
+        QCOMPARE(english.value("TS_TIS").toString(), QStringLiteral("Tidal stream - time series"));
     }
 
     // 从空态打开真图，用相同窗口验收控制区、抽屉和逐级点选。

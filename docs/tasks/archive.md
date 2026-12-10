@@ -258,3 +258,11 @@
 - 状态：已完成
 - 交付：点选详情通过独立 JSON 表显示 32 个 S-57 类别的中文名。未收录的类别使用 S-57 字典的英文全称，查不到则显示源代码。
 - 验收：Windows Release 主窗口回归通过，覆盖中文名、带逗号的英文全称、原始代码和具名对象。另在 OpenCPN 资源目录缺少类别表时复跑，验证 GDAL 字典可提供英文名称。
+
+## 补齐 S-57 对象类别的中英文名称
+
+- 类型：任务
+- 状态：已完成
+- 范围：S-57 3.1 附录 A 第 1 章的 181 个有编号类别和第 3 号补编新增的 3 类，涵盖地理、元数据、集合和制图对象。[IHO 对象目录](https://iho.int/uploads/user/pubs/standards/s-57/31ApAch1.pdf) · [第 3 号补编](https://iho.int/uploads/user/pubs/standards/s-57/S-57_e3.1_Supp3_Jun14_EN.pdf#page=23)
+- 交付：中文保留原有 32 项并新增 152 项。英文名称以 GDAL 3.12.3 的类别名称为参考，按 IHO 校正并随 Demo 打包，补齐 OpenCPN 类别表缺失的群岛海道及其轴线，纠正潮汐时间序列等名称。[GDAL 类别字典](https://github.com/OSGeo/gdal/blob/v3.12.3/ogr/ogrsf_frmts/s57/data/s57objectclasses.csv)
+- 验收：两个资源表的 184 个非空类别名逐项对应，代码集合与 IHO 目录一致。Windows Release 主窗口回归通过，另在未提供 OpenCPN 类别表的情况下复验中文显示及内置英文名称。
