@@ -1,5 +1,6 @@
 // 普通主窗口打开三幅 NOAA 图，在实际提交的 OpenGL 帧上验证选图、像素和鼠标点选。
 #include "main_window.h"
+#include "feature_inspector.h"
 #include "../tools/reference_scene_settings.h"
 #include "../tools/windows_font_smoothing.h"
 #include <enc/qt/map_view.h>
@@ -144,6 +145,29 @@ void runChild(const QString& method, const QProcessEnvironment& env)
 class NativeMainWindowTest final : public QObject {
     Q_OBJECT
 private slots:
+    // 按同一条详情入口验证中文资源、保留逗号的英文全称和原始代码。
+    void featureCategoryNames()
+    {
+        FeatureInspector inspector;
+        const auto* title = inspector.findChild<QLabel*>("featureTitle");
+        const auto* status = inspector.findChild<QLabel*>("featureStatus");
+        const auto* choices = inspector.findChild<QComboBox*>("pickedObjects");
+        QVERIFY(title && status && choices);
+        inspector.showHits({
+            {enc::FeatureInfo{"BOYSAW", "Upper Chesapeake Channel Lighted Buoy LP", 258, {}}, {}, "US3MD1AA"},
+            {enc::FeatureInfo{"LIGHTS", {}, 370, {}}, {}, "US3MD1AA"},
+            {enc::FeatureInfo{"TS_FEB", {}, 27, {}}, {}, "AA5OTHER"},
+            {enc::FeatureInfo{"BCNISD", {}, 1, {}}, {}, "AA5OTHER"},
+            {enc::FeatureInfo{"ZZZZZZ", {}, 2, {}}, {}, "AA5OTHER"}
+        }, false);
+        QCOMPARE(title->text(), QStringLiteral("Upper Chesapeake Channel Lighted Buoy LP"));
+        QCOMPARE(status->text(), QStringLiteral("安全水域浮标"));
+        QCOMPARE(choices->itemData(1).toString(), QStringLiteral("灯光 · #370"));
+        QCOMPARE(choices->itemData(2).toString(), QStringLiteral("涨落潮流 · #27"));
+        QCOMPARE(choices->itemData(3).toString(), QStringLiteral("Beacon, isolated danger · #1"));
+        QCOMPARE(choices->itemData(4).toString(), QStringLiteral("ZZZZZZ · #2"));
+    }
+
     // 从空态打开真图，用相同窗口验收控制区、抽屉和逐级点选。
     void tabletProductShell()
     {

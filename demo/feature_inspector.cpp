@@ -1,13 +1,18 @@
 // 点选属性页与 SDK 值类型交互，查询期间无需重新打开海图。
 #include "feature_inspector.h"
+#include <enc/qt/native_resources.h>
 #include <enc/qt/nav_text.h>
+#include <cpl_csv.h>
 
 #include <QAbstractItemView>
 #include <QComboBox>
-#include <QCoreApplication>
+#include <QFile>
 #include <QHeaderView>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QPushButton>
+#include <QResource>
 #include <QScroller>
 #include <QSignalBlocker>
 #include <QStyleOption>
@@ -18,40 +23,34 @@
 #include <algorithm>
 #include <utility>
 
+// 初始化静态界面库中的 Qt 资源，从 UTF-8 翻译表读取类别名。
+static QJsonObject loadChineseCategoryNames()
+{
+    Q_INIT_RESOURCE(feature_categories);
+    QFile file(QStringLiteral(":/enc-demo/s57objectclasses.zh-CN.json"));
+    if (!file.open(QIODevice::ReadOnly)) return {};
+    return QJsonDocument::fromJson(file.readAll()).object();
+}
+
 namespace {
 
-// 用常见海图类别的名称作标题，其他类别保留其 S-57 缩写供查询。
+// 优先显示中文类别名，其次使用字典里的英文全称，最后使用源类别代码。
 QString categoryName(std::string_view code)
 {
-    static constexpr std::pair<std::string_view,const char*> names[] = {
-        {"ACHARE",QT_TRANSLATE_NOOP("FeatureInspector","锚地")},
-        {"BCNCAR",QT_TRANSLATE_NOOP("FeatureInspector","方位立标")},
-        {"BCNLAT",QT_TRANSLATE_NOOP("FeatureInspector","侧面立标")},
-        {"BOYCAR",QT_TRANSLATE_NOOP("FeatureInspector","方位浮标")},
-        {"BOYISD",QT_TRANSLATE_NOOP("FeatureInspector","孤立危险浮标")},
-        {"BOYLAT",QT_TRANSLATE_NOOP("FeatureInspector","侧面浮标")},
-        {"BOYSAW",QT_TRANSLATE_NOOP("FeatureInspector","安全水域浮标")},
-        {"BOYSPP",QT_TRANSLATE_NOOP("FeatureInspector","专用浮标")},
-        {"BRIDGE",QT_TRANSLATE_NOOP("FeatureInspector","桥梁")},
-        {"COALNE",QT_TRANSLATE_NOOP("FeatureInspector","岸线")},
-        {"DAYMAR",QT_TRANSLATE_NOOP("FeatureInspector","日标")},
-        {"DEPARE",QT_TRANSLATE_NOOP("FeatureInspector","水深区")},
-        {"DEPCNT",QT_TRANSLATE_NOOP("FeatureInspector","等深线")},
-        {"DRGARE",QT_TRANSLATE_NOOP("FeatureInspector","疏浚区")},
-        {"FAIRWY",QT_TRANSLATE_NOOP("FeatureInspector","航道")},
-        {"LIGHTS",QT_TRANSLATE_NOOP("FeatureInspector","灯光")},
-        {"LNDARE",QT_TRANSLATE_NOOP("FeatureInspector","陆地")},
-        {"LNDMRK",QT_TRANSLATE_NOOP("FeatureInspector","地标")},
-        {"OBSTRN",QT_TRANSLATE_NOOP("FeatureInspector","碍航物")},
-        {"RESARE",QT_TRANSLATE_NOOP("FeatureInspector","限制区")},
-        {"SOUNDG",QT_TRANSLATE_NOOP("FeatureInspector","测深点")},
-        {"UWTROC",QT_TRANSLATE_NOOP("FeatureInspector","岩礁")},
-        {"WEDKLP",QT_TRANSLATE_NOOP("FeatureInspector","海藻区")},
-        {"WRECKS",QT_TRANSLATE_NOOP("FeatureInspector","沉船")}
-    };
-    for (const auto& [key,name] : names)
-        if (code==key) return QCoreApplication::translate("FeatureInspector",name);
-    return QString::fromUtf8(code.data(),int(code.size()));
+    const auto acronym = QString::fromUtf8(code.data(), int(code.size()));
+    static const auto chineseNames = loadChineseCategoryNames();
+    const auto chinese = chineseNames.value(acronym).toString();
+    if (!chinese.isEmpty()) return chinese;
+
+    static const auto dictionary = [] {
+        const auto path = (enc::qt::portrayalDataDirectory() / "s57objectclasses.csv").u8string();
+        if (QFile::exists(QString::fromStdString(path))) return QByteArray::fromStdString(path);
+        return QByteArray(CPLFindFile("gdal", "s57objectclasses.csv"));
+    }();
+    if (dictionary.isEmpty()) return acronym;
+    const auto english = QString::fromUtf8(CSVGetField(dictionary.constData(), "Acronym",
+        acronym.toUtf8().constData(), CC_ExactString, "ObjectClass"));
+    return english.isEmpty() ? acronym : english;
 }
 
 // 下拉列表使用可辨认的名称和触摸行高，数据仍保留源记录标识。
