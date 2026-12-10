@@ -193,6 +193,7 @@ private slots:
         auto* buoy = window.findChild<QAction*>("buoy12");
         auto* status = window.findChild<QLabel*>("dayChartStatus");
         QVERIFY(map && status && buoy);
+        const auto initialDepthSettings = map->depthDisplaySettings();
         window.show();
         window.openDirectory(folder.path(), "buoy12");
         QTRY_VERIFY_WITH_TIMEOUT(window.statusBar()->currentMessage().contains("第 6 版、更新 3"), 15000);
@@ -204,7 +205,7 @@ private slots:
         const auto view = map->viewport();
         buoy->trigger();
         QCOMPARE(map->viewport().bounds, view.bounds);
-        QCOMPARE(map->depthDisplaySettings().safetyContour, 30.);
+        QVERIFY(map->depthDisplaySettings() == initialDepthSettings);
     }
 };
 

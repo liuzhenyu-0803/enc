@@ -194,10 +194,12 @@ bool MainWindow::replayReferenceScene(const QString& id, bool locateSample)
     const QSignalBlocker blockLayer(dayAction_);
     dayAction_->setChecked(true);
     schemes_->setCurrentIndex(schemes_->findData(static_cast<int>(enc::ColorScheme::Day)));
-    contourInput_->setValue(10);
-    depthInput_->setValue(10);
-    soundings_->setChecked(scene->showSoundings);
     auto settings = map_->depthDisplaySettings();
+    // 参考画面使用固定的 10 米安全设置和 30 米深水分界。
+    settings.safetyContour = 10.0;
+    settings.safetyDepth = 10.0;
+    settings.deepContour = 30.0;
+    settings.showSoundings = scene->showSoundings;
     settings.displayCategory = id == "s64-base" ? 0 : (&expected == &standard ? 1 : 2);
     settings.simplifiedPoints = true;
     settings.symbolizedBoundaries = &expected != &harbor;

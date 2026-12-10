@@ -76,9 +76,11 @@ private slots:
         auto* status = window.findChild<QLabel*>("dayChartStatus");
         auto* stats = window.findChild<QLabel*>("viewportStats");
         auto* contour = window.findChild<QDoubleSpinBox*>("safetyContourInput");
+        auto* deep = window.findChild<QDoubleSpinBox*>("deepContourInput");
         auto* actual = window.findChild<QListWidget*>("effectiveSafetyContours");
-        QVERIFY(map && list && status && stats && contour && actual);
+        QVERIFY(map && list && status && stats && contour && deep && actual);
         contour->setValue(10);
+        deep->setValue(30.0);
         map->setFixedSize(800, 600);
         window.show();
         window.openDirectory(QStringLiteral(ENC_QUILT_FIXTURE_DIR));

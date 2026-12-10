@@ -2,17 +2,17 @@
 
 ## 深度设置与绘制规则
 
-生产端直接调用固定版 DEPARE01、DEPCNT02、SNDFRM02。浅水、深水分界初值为 2 / 30 米，用户可调节各分界、独立的安全等深线和安全水深，以及两档或四档水色。两限皆缺的 DEPARE 在普通面和符号化面分别命中 RCID 32076 / 32415，填色为 DEPIT。UNSARE 仍按自己的查找表绘制。独立 x86 wx 运行采集了 97 对指令和显示类别，其中 6 组缺少 DRVAL2，原版此时读取未初始化的上限。SDK 取浅限加 0.01 米，所列 6 组与该发布环境的观测相符。[深度规则参考输入输出](../../tests/data/portrayal-reference/depth-conditions.tsv) · [采集脚本](../../tools/capture_opencpn_depth_conditions.py)
+生产端直接调用固定版 DEPARE01、DEPCNT02、SNDFRM02。PC Demo 普通窗口的安全等深线、安全水深、浅水等深线和深水等深线初值依次为 8、8、2、15 米。用户可调节这些值及水色档数。两限皆缺的 DEPARE 在普通面和符号化面分别命中 RCID 32076 / 32415，填色为 DEPIT。UNSARE 仍按自己的查找表绘制。独立 x86 wx 运行采集了 97 对指令和显示类别，其中 6 组缺少 DRVAL2，原版此时读取未初始化的上限。SDK 取浅限加 0.01 米，所列 6 组与该发布环境的观测相符。[深度规则参考输入输出](../../tests/data/portrayal-reference/depth-conditions.tsv) · [采集脚本](../../tools/capture_opencpn_depth_conditions.py)
 
 
 固定版原函数还生成了 234 组可重复的海员参数对照，包含四档与两档水色、阈值倒序、三种单位、干出高度、舍入和测量质量，逐条比较返回的完整指令。在 x86 MSVC 环境运行同一采集脚本，加上 --mariner-settings 即生成该表。[海员参数参考输入输出](../../tests/data/portrayal-reference/depth-mariner-settings.tsv)
 
 | 设置或数据 | 日间画面的预期行为 |
 | --- | --- |
-| 安全等深线 | 初值 30 米。在每个参与绘制的单元中，从有几何和 `VALDCO` 的 `DEPCNT` 选取等于请求值的档位，缺少时取下一档更深、且不超过当前深水阈值的线。侧栏列出各单元的实际值，提示取深一档或“无足够深的线”。找不到候选时，原版 DEPCNT02 仍会强调精确等于请求值的深度线。 |
+| 安全等深线 | 在每个参与绘制的单元中，从有几何和 `VALDCO` 的 `DEPCNT` 选取等于请求值的档位，缺少时取下一档更深、且不超过当前深水阈值的线。侧栏列出各单元的实际值，提示取深一档或“无足够深的线”。找不到候选时，原版 DEPCNT02 仍会强调精确等于请求值的深度线。 |
 | 等深线线型 | 普通线使用 DEPCN，安全线使用较粗的 DEPSC。`DEPCNT02` 读取要素的 `QUAPOS`，值 2 至 9 使用虚线，值 1 或 10 返回空指令。SENC 只给点补入空间定位质量。普通线沿用源 `SCAMIN`，未编码时默认 100000002。安全线进入基本类别，`DEPCNT02` 写入 100000001；比例尺分母超过该值时隐藏。 |
 | 水深面与线状水深区 | `DEPARE` 面按 `DRVAL1`、`DRVAL2` 和当前海员参数着色。四档水色使用浅水、安全、深水三条分界，两档水色只用安全等深线。线状 `DEPARE` 另按深度区间判断是否强调。侧栏的数值只代表 `DEPCNT` 的实际档位，线状水深区不会增加一个档位。 |
-| 安全水深 | Demo 初值为 30 米，与安全等深线分别设置。打开“显示测深值”时，原版 SNDFRM02 将水深和安全水深换成标注单位后，对正水深加该单位的 0.01，对零和负值减 0.01，再比较安全水深。修正后不超过阈值用 SNDG2，超过用 SNDG1。点选显示原始测深。缩小到显示比例尺分母超过 `SCAMIN` 时隐藏该组测深点。 |
+| 安全水深 | 与安全等深线分别设置。打开“显示测深值”时，原版 SNDFRM02 将水深和安全水深换成标注单位后，对正水深加该单位的 0.01，对零和负值减 0.01，再比较安全水深。修正后不超过阈值用 SNDG2，超过用 SNDG1。点选显示原始测深。缩小到显示比例尺分母超过 `SCAMIN` 时隐藏该组测深点。 |
 | 测深标注单位 | 侧栏可选英尺、米和英寻。四个深度阈值始终以米输入。普通 SOUNDG、沉船和碍航物数字都执行同一 SNDFRM02。选择英尺时，原函数在较浅水域使用专门的整数码位和取整分支。 |
 | 米制测深标注 | 绝对值小于 31 米时保留到十分位，非零十分位放在右下方；从 31 米起显示整数部分。负值表示干出高度，增加下划线。扫测（`TECSOU=6`）加托形标记；低可靠度（`QUASOU=3/4/5/8/9`、`STATUS=18` 或空间节点 `QUAPOS=2…9`）加圆圈。 |
 
@@ -20,7 +20,7 @@
 
 普通测深由原版 SNDFRM02 选择数字和修饰符，Qt 与原生 GL 用同一设备字体、码位与 SENC 标位。沉船上的 VALSOU 数字则按 WRECKS02 指定的 SY 图形绘制。普通测点按锚点决定图幅归属，归属于当前图幅的字形可以完整伸出覆盖外缘。巴尔的摩港开启普通测深的独立原图为 2122 × 1203 像素，两条 GL 路径复绘的 2,552,766 个 RGB 像素全部相同。[原版整图](../../tests/data/portrayal-reference/us5balba-352-soundings-opencpn-gl.png) · [采集设置](../../tests/data/portrayal-reference/us5balba-352-soundings-opencpn-gl.json)
 
-安全等深线的 30 米默认值、向深一档选线以及测深点按另一阈值强调，见 IHO S-52 6.1(.1) §3.2.2 和 IMO MSC.232(82) §§5.8–5.9。合规的 S-57 ENC 以米编码深度，测深值以测深基准面为参照。安全水深初值也取 30 米是本项目的界面选择。[IHO S-52 §3.2.2](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20Edition%206.1.1%20-%20June%202015.pdf#page=40) · [IMO MSC.232(82)](https://wwwcdn.imo.org/localresources/en/KnowledgeCentre/IndexofIMOResolutions/MSCResolutions/MSC.232%2882%29.pdf#page=6) · [IHO S-57 附录 B.1 附件 A §§2.1.3–2.1.4、5.3](https://iho.int/uploads/user/pubs/standards/s-57/S-57%20Appendix%20B.1%20Annex%20A_Ed%204.4.0_FINAL.pdf)
+安全等深线的 30 米默认值、向深一档选线以及测深点按另一阈值强调，见 IHO S-52 6.1(.1) §3.2.2 和 IMO MSC.232(82) §§5.8–5.9。合规的 S-57 ENC 以米编码深度，测深值以测深基准面为参照。SDK 的通用安全等深线和安全水深初值均为 30 米，PC Demo 启动时传入自己的设置。[IHO S-52 §3.2.2](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20Edition%206.1.1%20-%20June%202015.pdf#page=40) · [IMO MSC.232(82)](https://wwwcdn.imo.org/localresources/en/KnowledgeCentre/IndexofIMOResolutions/MSCResolutions/MSC.232%2882%29.pdf#page=6) · [IHO S-57 附录 B.1 附件 A §§2.1.3–2.1.4、5.3](https://iho.int/uploads/user/pubs/standards/s-57/S-57%20Appendix%20B.1%20Annex%20A_Ed%204.4.0_FINAL.pdf)
 
 日间软件对照沿用 OpenCPN `Release_5.14.2`。线型、数字码位与修饰标记参考 DEPCNT02、SOUNDG02 及其单点 SNDFRM 逻辑。DAY_BRIGHT 中 DEPSC 为 (82, 90, 92)，DEPCN 与 SNDG1 均为 (125, 137, 140)，SNDG2 为 (7, 7, 7)。SDK 自绘数字和标记，当前验证覆盖条件选择、码位和桌面像素。正式显示库全量图形、物理尺寸及 S-64 参考画面对照留给任务 08。[OpenCPN 条件规则](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52cnsy.cpp) · [OpenCPN 图示与色表](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/data/s57data/chartsymbols.xml)
 

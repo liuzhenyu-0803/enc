@@ -255,6 +255,11 @@ void MainWindow::buildInterface()
     statusBar()->hide(); // 让命令行参考场景的消息保留给验收读取，产品视口大小固定。
     map_=workspace_->map;
     auto display=map_->depthDisplaySettings();
+    // 普通 PC 窗口的水深设置在创建输入框之前写入视口。
+    display.safetyContour=8.0;
+    display.safetyDepth=8.0;
+    display.shallowContour=2.0;
+    display.deepContour=15.0;
     display.displayCategory=1;
     display.declutterText=true;
     map_->setDepthDisplaySettings(display);

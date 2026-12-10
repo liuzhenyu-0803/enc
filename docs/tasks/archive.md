@@ -266,3 +266,10 @@
 - 范围：S-57 3.1 附录 A 第 1 章的 181 个有编号类别和第 3 号补编新增的 3 类，涵盖地理、元数据、集合和制图对象。[IHO 对象目录](https://iho.int/uploads/user/pubs/standards/s-57/31ApAch1.pdf) · [第 3 号补编](https://iho.int/uploads/user/pubs/standards/s-57/S-57_e3.1_Supp3_Jun14_EN.pdf#page=23)
 - 交付：中文保留原有 32 项并新增 152 项。英文名称以 GDAL 3.12.3 的类别名称为参考，按 IHO 校正并随 Demo 打包，补齐 OpenCPN 类别表缺失的群岛海道及其轴线，纠正潮汐时间序列等名称。[GDAL 类别字典](https://github.com/OSGeo/gdal/blob/v3.12.3/ogr/ogrsf_frmts/s57/data/s57objectclasses.csv)
 - 验收：两个资源表的 184 个非空类别名逐项对应，代码集合与 IHO 目录一致。Windows Release 主窗口回归通过，另在未提供 OpenCPN 类别表的情况下复验中文显示及内置英文名称。
+
+## 调整 PC Demo 的水深默认值
+
+- 类型：任务
+- 状态：已完成
+- 交付：普通窗口的安全等深线、安全水深、浅水等深线和深水等深线依次为 8、8、2、15 米。固定参考场景采用 10 米安全设置和 30 米深水分界。
+- 验收：重启 Windows Release Demo，在显示设置中逐项核对读数。港图实测请求 8 米时选取 9.1 米等深线。水深设置、主窗口、图幅更新和参考场景的 8 个相关 CTest 套件通过。

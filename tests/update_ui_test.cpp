@@ -54,11 +54,13 @@ private slots:
         auto* map = window.findChild<enc::qt::MapView*>();
         auto* scheme = window.findChild<QComboBox*>("chartColorScheme");
         auto* contour = window.findChild<QDoubleSpinBox*>("safetyContourInput");
+        auto* deep = window.findChild<QDoubleSpinBox*>("deepContourInput");
         auto* status = window.findChild<QLabel*>("dayChartStatus");
         auto* stats = window.findChild<QLabel*>("viewportStats");
-        QVERIFY(map && scheme && contour && status && stats);
+        QVERIFY(map && scheme && contour && deep && status && stats);
         map->setFixedSize(800, 600);
         contour->setValue(10);
+        deep->setValue(30.0);
         window.show();
         QCOMPARE(scheme->currentText(), QStringLiteral("日间"));
         window.openDirectory(samples_.path());
@@ -105,9 +107,11 @@ private slots:
         auto* status = window.findChild<QLabel*>("dayChartStatus");
         auto* list = window.findChild<QTreeWidget*>();
         auto* map = window.findChild<enc::qt::MapView*>();
-        QVERIFY(errors && details && status && list && map);
+        auto* deep = window.findChild<QDoubleSpinBox*>("deepContourInput");
+        QVERIFY(errors && details && status && list && map && deep);
         map->setFixedSize(800, 600);
         window.findChild<QDoubleSpinBox*>("safetyContourInput")->setValue(10);
+        deep->setValue(30.0);
         window.show();
         window.openDirectory(working.path());
         const QString shown = QStringLiteral("正在显示 US5BALBA 的海图。");
