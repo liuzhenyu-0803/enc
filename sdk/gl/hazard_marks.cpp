@@ -126,11 +126,13 @@ HazardMarks::HazardMarks(const DayChart& chart):compilationScale_(chart.compilat
         auto xy=origin ? senc::projectedPoint(item.position,*origin,north) :
             std::make_pair(item.position.lon,-std::asinh(std::tan(lat))/senc::radians);
         auto rules=prepareHazard(item);
+        auto anchor=item.position;
         double halfWidth=0,halfHeight=0;
         if (rules.geometry!=HazardGeometry::Point) {
             auto e=extentOf(item);
             if (!e) return;
             const auto center=senc::hazardCenter(*e,rules.geometry);
+            anchor=rules.geometry==HazardGeometry::Line ? senc::sourceHazardCenter(*e) : center;
             const double south=senc::northing(e->south)/(senc::radius*senc::radians);
             const double top=senc::northing(e->north)/(senc::radius*senc::radians);
             xy={center.lon,-senc::northing(center.lat)/(senc::radius*senc::radians)};
@@ -140,7 +142,7 @@ HazardMarks::HazardMarks(const DayChart& chart):compilationScale_(chart.compilat
                 xy=senc::projectedPoint(center,*origin,north);
             }
         }
-        points_.push_back({.5+xy.first/360.,.5+xy.second/360.,halfWidth,halfHeight,
+        points_.push_back({.5+xy.first/360.,.5+xy.second/360.,halfWidth,halfHeight,anchor,
                            item.objectIndex,item.scaleMinimum,chart.objects[item.objectIndex].drawOrder(),std::move(rules),
                            FeaturePeriod::from(chart.objects[item.objectIndex])});
     };
@@ -227,6 +229,7 @@ std::vector<HazardMark> HazardMarks::layout(const ChartBaseView& view,const Dept
         for (double copy=std::ceil(-halfX-nearest);copy<=std::floor(halfX-nearest);++copy) {
             const double localX=nearest+copy;
             HazardMark mark;
+            mark.anchor=it->anchor;
             mark.objectIndex=it->object; mark.priority=style.priority; mark.order=it->order;
             mark.primitive=it->rules.geometry==HazardGeometry::Area?3:it->rules.geometry==HazardGeometry::Line?2:1;
             mark.screenX=view.width*.5+localX*view.worldPixels;

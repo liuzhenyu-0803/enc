@@ -81,13 +81,18 @@ std::vector<Polygon> chartPolygons(const OGRGeometry& geometry) {
 struct ChartQuiltOwnership {
     std::shared_ptr<const OGRGeometry> shape;
     OGREnvelope extent;
+    bool rectangular;
+
+    // 对矩形港图用分配后的精确包围框判断标位，避免为每个测点执行几何相交。
+    explicit ChartQuiltOwnership(std::shared_ptr<const OGRGeometry> area)
+        :shape(std::move(area)),rectangular(shape->IsRectangle()) { shape->getEnvelope(&extent); }
 };
 
 std::string ChartQuiltFrame::cellAt(GeoPoint point) const {
     const auto index=ownerAt(point,true);
     return index<visible_.size() ? visible_[index] : std::string{};
 }
-// 共边上的点由选图次序靠前的单元接收，视口外的灯位同样按有效覆盖判定。
+// 共边上的标位由选图次序靠前的单元接收，视口外的标位同样按有效覆盖判定。
 std::size_t ChartQuiltFrame::ownerAt(GeoPoint point,bool checkViewport) const {
     if (!std::isfinite(point.lon) || !std::isfinite(point.lat) || std::abs(point.lat)>85.0511287798066) return owned_.size();
     double x=(point.lon+180.)/360.;
@@ -99,6 +104,7 @@ std::size_t ChartQuiltFrame::ownerAt(GeoPoint point,bool checkViewport) const {
         const auto& part=*owned_[i];
         if (y<part.extent.MinY || y>part.extent.MaxY) continue;
         const double first=std::ceil(x-part.extent.MaxX),last=std::floor(x-part.extent.MinX);
+        if (part.rectangular && first<=last) return i;
         for (double copy=first;copy<=last;++copy) {
             const OGRPoint candidate(x-copy,y);
             if (part.shape->Intersects(&candidate)) return i;
@@ -283,7 +289,7 @@ std::shared_ptr<const ChartQuiltFrame> ChartQuiltLayer::prepare(const ChartBaseV
             s.cache.retain(index,mask.cutters,layer);
             frame->visible_.push_back(cell.id);
             frame->layers_.push_back(std::move(layer));
-            frame->owned_.push_back(std::make_shared<ChartQuiltOwnership>(ChartQuiltOwnership{shape,extent}));
+            frame->owned_.push_back(std::make_shared<ChartQuiltOwnership>(shape));
             assigned.push_back(index);
         }
         if (failed<0) break;
@@ -344,6 +350,8 @@ bool ChartQuiltLayer::drawGraphics(std::shared_ptr<const ChartQuiltFrame> frame,
                                    std::shared_ptr<const HazardSymbols> symbols,std::shared_ptr<const WreckLabelImage> label,
                                    std::string& error) {
     auto& s=*impl_;
+    // 文字避让依赖整组图层及顺序。换图、改序或上帧失败时，不能沿用任何一幅的旧布局。
+    const bool reuse=frame && s.drawn && s.drawn->layers_==frame->layers_;
     error.clear(); s.drawn.reset();
     if (!s.resolve || (frame && frame->owner_!=s.identity)) { error="Invalid quilt frame or context"; return false; }
     if (!frame) return true; // 背景准备尚未完成，保留底图并清除上一帧的拾取。
@@ -355,6 +363,7 @@ bool ChartQuiltLayer::drawGraphics(std::shared_ptr<const ChartQuiltFrame> frame,
     }
     // 先准备整幅拼图，记录真实存在的阶段。单图仍可合并相邻批次。
     std::set<int> stages;
+    std::vector<ChartLayer*> textLayers(frame->layers_.size());
     for (auto i=frame->layers_.size();i-- > 0;) {
         const auto& layer=frame->layers_[i];
         layer->setQuiltCoverage(frame->quiltCoverage_); // 指针不变时无需重新生成掩膜。
@@ -365,9 +374,11 @@ bool ChartQuiltLayer::drawGraphics(std::shared_ptr<const ChartQuiltFrame> frame,
             if (!layer->initialize(s.resolve,s.es,error)) return false;
             s.initialized.insert(layer);
         }
-        const auto ownsLight=[&frame,i](GeoPoint position){return frame->ownerAt(position,false)==i;};
-        if (!layer->prepareGraphics(frame->view_,clip,display,scheme,dpi,symbols,label,error,ownsLight,&stages)) return false;
+        const auto ownsMark=[&frame,i](GeoPoint position){return frame->ownerAt(position,false)==i;};
+        if (!layer->prepareGraphics(frame->view_,clip,display,scheme,dpi,symbols,label,error,ownsMark,&stages,reuse)) return false;
+        textLayers[i]=layer.get();
     }
+    if (!ChartLayer::prepareText(textLayers,error)) return false;
     // 每个阶段内先粗图后细图，避免邻幅底色覆盖已提交的灯弧。
     for (int stage:stages)
         for (auto it=frame->layers_.rbegin();it!=frame->layers_.rend();++it) (*it)->drawStage(stage);

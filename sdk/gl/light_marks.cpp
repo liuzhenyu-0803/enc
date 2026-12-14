@@ -338,6 +338,7 @@ std::vector<PointMark> LightMarks::layout(const ChartBaseView& view,const DepthD
             mark.lightPosition=it->position;
             mark.localX=float(nx+copy); mark.localY=float(dy);
             auto& obj=mark.graphics;
+            obj.anchor=it->position;
             obj.objectIndex=it->index;obj.order=it->info.drawOrder();obj.priority=rule->priority;
             obj.screenX=view.width*.5+(nx+copy)*view.worldPixels;obj.screenY=view.height*.5+dy*view.worldPixels;
             auto graphic=condition.graphic;

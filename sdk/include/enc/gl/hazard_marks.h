@@ -70,6 +70,7 @@ struct HazardMark {
     bool wantsWreckLabel = false;     // 海图文字开关通过，宿主还需执行注记避让。
     std::vector<Vertex> labelVertices; // 传入字形才生成，独立文字通路使用 WreckLabelImage::image。
     int primitive=1; // 中心符号随它的点、线或面所在的原始绘制通路排序。
+    GeoPoint anchor{}; // 拼图归属使用原始经纬标位或线面注记中心，不含 SENC 浮点量化和屏幕偏移。
 
     // 按实际三角形、双线性纹素与显式绘出的注记命中；宿主可先筛覆盖区及裁剪。
     bool containsLabel(double screenPixelX, double screenPixelY, const WreckLabelImage& label) const;
@@ -86,7 +87,15 @@ public:
                                    double physicalDpi, const HazardSymbols& symbols,
                                    const WreckLabelImage* label = nullptr) const;
 private:
-    struct Point { double x,y,halfWidth,halfHeight; int object,scamin; std::int64_t order; HazardRules rules; FeaturePeriod period; };
+    // x、y 沿用 SENC 显示坐标，anchor 独立保留用于拼图归属的经纬度。
+    struct Point {
+        double x,y,halfWidth,halfHeight;
+        GeoPoint anchor;
+        int object,scamin;
+        std::int64_t order;
+        HazardRules rules;
+        FeaturePeriod period;
+    };
     int compilationScale_=0;
     std::vector<Point> points_;
 };

@@ -18,7 +18,7 @@ struct PointMark {
     std::vector<ChartTextRequest> labels;
     std::shared_ptr<const SymbolAtlas> graphicsAtlas; // 如灯芒具有单独纹理则随命令传给宿主。
     std::vector<Vertex> soundingVertices; // 数字位通过 SoundingFont::atlas 在图形通路批量绘制。
-    std::optional<std::array<double,2>> soundingPosition; // 真实测点的墨卡托坐标，用于判断拼图归属。
+    std::optional<std::array<double,2>> soundingPosition; // 供布局使用的测点墨卡托坐标，原始经纬度见 graphics.anchor。
     std::optional<double> soundingDepth; // 保留换算显示单位及排版前的原始米数。
     std::optional<GeoPoint> lightPosition; // 用原始灯位确定接缝归属，不从屏幕浮点偏移反推。
 };
@@ -33,8 +33,10 @@ public:
     std::vector<PointMark> layout(const ChartBaseView& camera, const DepthDisplaySettings& display,
                                   double physicalDpi,const HazardSymbols& symbols,const SoundingFont* font=nullptr) const;
 private:
+    // 绘制坐标和原始经纬标位随同一条记录排序，每个 SOUNDG 测点独立保留。
     struct Entry {
         double x,y;
+        GeoPoint anchor;
         int id,scamin,quality,primitive;
         bool floating=false,swept=false,unreliable=false;
         std::optional<double> depth;

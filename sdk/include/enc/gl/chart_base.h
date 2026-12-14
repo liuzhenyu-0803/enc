@@ -36,7 +36,7 @@ struct ChartDrawRange {
     float strokeWidth=0;
     bool screenCoverage=false; // 在片元着色器中按有效覆盖裁剪符号与文字。
     std::optional<double> soundingDepth; // 本段数字或附记所属测点的原始米制深度。
-    bool acrossCells=false; // 由灯位唯一归属，笔迹受整幅拼图的有效覆盖约束。
+    bool acrossCells=false; // 标位唯一归属，整组图示可越过内部接缝，仍受拼图有效覆盖约束。
     // 各单元按同一次序提交填充、边界和线，再分优先级提交点符号。
     int stage() const { return fill ? 0 : primitive==1 ? 2+priority : 1; }
 };

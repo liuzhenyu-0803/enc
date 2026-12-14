@@ -25,7 +25,7 @@
 
 - 类型：任务
 - 状态：暂停
-- 说明：宿主接入、设备测试与后续验收已由独立项目 mapbox-enc 跟踪。共享 SDK 的窄扇区和跨图幅灯光已在华为 M6 与模拟器复验。[原生灯光](../verification/native-lights.md) · [EGL 实测及接入说明](../design/mapbox-android-layer.md)
+- 说明：宿主接入、设备测试与后续验收已由独立项目 mapbox-enc 跟踪。共享 SDK 的窄扇区、跨幅标注和点选已在华为 M6 与模拟器复验。[原生灯光](../verification/native-lights.md) · [接缝复验](../verification/native-gl-overlay.md#多幅接缝上的符号和文字) · [EGL 实测及接入说明](../design/mapbox-android-layer.md)
 - 恢复条件：Android 验收发现需要修改共享 SDK 的问题时，按宿主的复现场景处理。
 - 验收：用已知地理控制点检查偏移、缩放、像素密度和日期线副本，用真实海图检查跨单元接边、查询归属、外缘符号与覆盖孔洞。重建上下文并记录目标设备上的首图、帧耗时和内存。
 

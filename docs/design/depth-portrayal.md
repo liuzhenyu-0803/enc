@@ -18,7 +18,9 @@
 
 固定显示表中，等深线的绘制优先级为 5，线状水深区为 3。两者进入基本显示后仍沿用原优先级。初始查找行属于基本类别或 Group 1 时，原版跳过常规 SCAMIN；仅在条件过程执行后升级为基本类别的沉船和岩礁仍受源 SCAMIN 限制。[规则建链](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/gui/src/s57chart.cpp#L4341) · [类别与比例尺](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52plib.cpp#L10840) · [安全线重设比例尺](https://github.com/OpenCPN/OpenCPN/blob/Release_5.14.2/libs/s52plib/src/s52cnsy.cpp#L843)
 
-普通测深由原版 SNDFRM02 选择数字和修饰符，Qt 与原生 GL 用同一设备字体、码位与 SENC 标位。沉船上的 VALSOU 数字则按 WRECKS02 指定的 SY 图形绘制。普通测点按锚点决定图幅归属，归属于当前图幅的字形可以完整伸出覆盖外缘。巴尔的摩港开启普通测深的独立原图为 2122 × 1203 像素，两条 GL 路径复绘的 2,552,766 个 RGB 像素全部相同。[原版整图](../../tests/data/portrayal-reference/us5balba-352-soundings-opencpn-gl.png) · [采集设置](../../tests/data/portrayal-reference/us5balba-352-soundings-opencpn-gl.json)
+普通测深由原版 SNDFRM02 选择数字和修饰符，Qt 与原生 GL 用同一设备字体、码位与 SENC 标位。沉船上的 VALSOU 数字则按 WRECKS02 指定的 SY 图形绘制。单幅绘制时，归属于当前图幅的普通测深字形可以伸出覆盖外缘。多幅原生拼图按每个测点的原始标位决定归属，整组数字和修饰符可以跨越内部接缝，仍受所有参与单元的有效覆盖并集约束。[接缝复验](../verification/native-gl-overlay.md#多幅接缝上的符号和文字)
+
+巴尔的摩港开启普通测深的独立原图为 2122 × 1203 像素，两条 GL 路径复绘的 2,552,766 个 RGB 像素全部相同。[原版整图](../../tests/data/portrayal-reference/us5balba-352-soundings-opencpn-gl.png) · [采集设置](../../tests/data/portrayal-reference/us5balba-352-soundings-opencpn-gl.json)
 
 安全等深线的 30 米默认值、向深一档选线以及测深点按另一阈值强调，见 IHO S-52 6.1(.1) §3.2.2 和 IMO MSC.232(82) §§5.8–5.9。合规的 S-57 ENC 以米编码深度，测深值以测深基准面为参照。SDK 的通用安全等深线和安全水深初值均为 30 米，PC Demo 启动时传入自己的设置。[IHO S-52 §3.2.2](https://iho.int/uploads/user/pubs/standards/s-52/S-52%20Edition%206.1.1%20-%20June%202015.pdf#page=40) · [IMO MSC.232(82)](https://wwwcdn.imo.org/localresources/en/KnowledgeCentre/IndexofIMOResolutions/MSCResolutions/MSC.232%2882%29.pdf#page=6) · [IHO S-57 附录 B.1 附件 A §§2.1.3–2.1.4、5.3](https://iho.int/uploads/user/pubs/standards/s-57/S-57%20Appendix%20B.1%20Annex%20A_Ed%204.4.0_FINAL.pdf)
 

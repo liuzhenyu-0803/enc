@@ -38,12 +38,18 @@ inline GeoPoint associationReference(HazardExtent box,HazardGeometry geometry,Ge
     return {origin.lon+x/(radians*radius),latitude(y,y0)};
 }
 
+// 拼图归属使用原始范围的双精度墨卡托中心，保留跨日期线的连续经度。
+inline GeoPoint sourceHazardCenter(HazardExtent e)
+{
+    const double y=(northing(e.south)+northing(e.north))/(2.*radius);
+    return {(e.west+e.east)*.5,std::atan(std::sinh(y))/radians};
+}
+
 // SetLineGeometry 和 SetAreaGeometry 使用源几何两角的墨卡托中点；只有线记录的角点经过 float。
 inline GeoPoint hazardCenter(HazardExtent e,HazardGeometry geometry)
 {
     if (geometry==HazardGeometry::Line) e={float(e.west),float(e.south),float(e.east),float(e.north)};
-    const double y=(northing(e.south)+northing(e.north))/(2.*radius);
-    return {(e.west+e.east)*.5,std::atan(std::sinh(y))/radians};
+    return sourceHazardCenter(e);
 }
 
 // o_senc 以 CATCOV=1 的浮点范围计算单元公共参考点。

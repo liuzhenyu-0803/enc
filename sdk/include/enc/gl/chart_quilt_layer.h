@@ -26,7 +26,7 @@ public:
     const std::vector<std::string>& errors() const { return errors_; }
 private:
     friend class ChartQuiltLayer;
-    // 灯心可在视口外而灯弧仍在屏内，所以归属查询不裁视口。
+    // 标位可在视口外而图示仍在屏内，所以绘制时的归属查询不裁视口。
     std::size_t ownerAt(GeoPoint point,bool checkViewport) const;
     ChartBaseView view_{};
     int referenceScale_ = 0;

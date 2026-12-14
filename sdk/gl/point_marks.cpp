@@ -95,7 +95,7 @@ PointMarks::PointMarks(const DayChart& chart) : compilationScale_(chart.compilat
     for (const auto& object:objects_) periods_.push_back(FeaturePeriod::from(object));
     const auto origin=senc::cellOrigin(chart);
     const double north=origin?senc::northing(origin->lat):0;
-    const auto anchor=[&](GeoPoint p) {
+    const auto displayPoint=[&](GeoPoint p) {
         if (!origin) return project(p);
         const auto xy=senc::projectedPoint(p,*origin,north);
         return std::array<double,2>{.5+xy.first/360.,.5+xy.second/360.};
@@ -110,25 +110,30 @@ PointMarks::PointMarks(const DayChart& chart) : compilationScale_(chart.compilat
             floating.emplace(g.anchor.lon,g.anchor.lat);
     for (const auto& g:chart.lookupFeatures) {
         if (!valid(g.objectIndex)) continue;
-        const auto p=anchor(g.anchor);
+        const auto p=displayPoint(g.anchor);
         const auto box=g.primitive==1?std::array<double,4>{p[0],p[1],0,0}:geometryBounds(g);
-        if (std::isfinite(box[0]) && std::isfinite(box[1]))
-            entries_.push_back({box[0],box[1],g.objectIndex,g.scaleMinimum,g.positionQuality,g.primitive,
-                               floating.count({g.anchor.lon,g.anchor.lat})!=0,false,false,{},box[2],box[3]});
+        if (!std::isfinite(box[0]) || !std::isfinite(box[1])) continue;
+        // 线面以整幅几何包围框的墨卡托中心放置注记，点要素直接保留源经纬度。
+        const auto anchor=g.primitive==1 ? g.anchor :
+            GeoPoint{(box[0]-.5)*360.,std::atan(std::sinh((.5-box[1])*360.*senc::radians))/senc::radians};
+        entries_.push_back({box[0],box[1],anchor,g.objectIndex,g.scaleMinimum,g.positionQuality,g.primitive,
+                            floating.count({g.anchor.lon,g.anchor.lat})!=0,false,false,{},box[2],box[3]});
     }
     for (const auto& nav:chart.navPoints) {
         if (!valid(nav.objectIndex)) continue;
-        const auto xy=anchor(nav.position);
+        const auto xy=displayPoint(nav.position);
         if (std::isfinite(xy[0]) && std::isfinite(xy[1]))
-            entries_.push_back({xy[0],xy[1],nav.objectIndex,nav.scaleMinimum,0,1,
+            entries_.push_back({xy[0],xy[1],nav.position,nav.objectIndex,nav.scaleMinimum,0,1,
                                floating.count({nav.position.lon,nav.position.lat})!=0});
     }
     for (const auto& h:chart.obstructions) {
         if (!valid(h.objectIndex) || objects_[h.objectIndex].attribute("OBJNAM").empty()) continue;
-        const auto xy=anchor(h.sourceExtent ? senc::hazardCenter(*h.sourceExtent,h.geometry) : h.position);
+        const auto center=h.sourceExtent ? senc::hazardCenter(*h.sourceExtent,h.geometry) : h.position;
+        const auto anchor=h.sourceExtent && h.geometry==HazardGeometry::Line ? senc::sourceHazardCenter(*h.sourceExtent) : center;
+        const auto xy=displayPoint(center);
         const auto rules=prepareHazard(h);
         const int primitive=rules.geometry==HazardGeometry::Point ? 1 : rules.geometry==HazardGeometry::Area ? 3 : 2;
-        entries_.push_back({xy[0],xy[1],h.objectIndex,h.scaleMinimum,h.positionQuality,primitive});
+        entries_.push_back({xy[0],xy[1],anchor,h.objectIndex,h.scaleMinimum,h.positionQuality,primitive});
         entries_.back().nameIndex=int(namedHazards_.size());
         namedHazards_.push_back(rules);
     }
@@ -138,9 +143,9 @@ PointMarks::PointMarks(const DayChart& chart) : compilationScale_(chart.compilat
         const bool swept=has(s.technique,6),unreliable=(s.positionQuality>=2 && s.positionQuality<=9) ||
             has(s.status,18) || has(s.quality,3) || has(s.quality,4) || has(s.quality,5) || has(s.quality,8) || has(s.quality,9);
         for (const auto& p:s.points) {
-            const auto xy=anchor(p.position);
+            const auto xy=displayPoint(p.position);
             if (std::isfinite(xy[0]) && std::isfinite(xy[1]) && std::isfinite(p.depth))
-                entries_.push_back({xy[0],xy[1],s.objectIndex,s.scaleMinimum,s.positionQuality,1,false,swept,unreliable,p.depth});
+                entries_.push_back({xy[0],xy[1],p.position,s.objectIndex,s.scaleMinimum,s.positionQuality,1,false,swept,unreliable,p.depth});
         }
     }
     // 用当前单元的文字长度保守扩大空间查询；离屏标签可伸入相邻屏幕。
@@ -223,6 +228,7 @@ std::vector<PointMark> PointMarks::layout(const ChartBaseView& view,const DepthD
             PointMark mark;
             mark.localX=float(dx); mark.localY=float(localY); mark.primitive=it->primitive;
             auto& object=mark.graphics;
+            object.anchor=it->anchor;
             object.objectIndex=it->id; object.order=info.drawOrder(); object.priority=rule->priority;
             object.screenX=halfX+dx*view.worldPixels; object.screenY=halfY+localY*view.worldPixels;
             const auto append=[&](const std::string& name,double angle=0.) {

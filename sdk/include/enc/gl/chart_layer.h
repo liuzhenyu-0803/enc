@@ -50,7 +50,9 @@ private:
     // 拼图先准备各单元的缓冲，再按共同的阶段逐批提交，归属回调只在准备时使用。
     bool prepareGraphics(const ChartBaseView&,const std::array<int,4>&,const DepthDisplaySettings&,ColorScheme,double,
                          std::shared_ptr<const HazardSymbols>,std::shared_ptr<const WreckLabelImage>,std::string&,
-                         const std::function<bool(GeoPoint)>& ownsLight,std::set<int>* stages);
+                         const std::function<bool(GeoPoint)>& ownsMark,std::set<int>* stages,bool reuse);
+    // 灯光保持从粗到细的首次求值顺序，文字另按选图优先级共享一份屏幕避让结果。
+    static bool prepareText(const std::vector<ChartLayer*>& layers,std::string& error);
     void drawStage(int stage);
     struct Impl;
     std::unique_ptr<Impl> impl_;
