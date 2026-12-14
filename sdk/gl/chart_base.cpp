@@ -584,7 +584,8 @@ void ChartBase::Impl::appendView(const ChartBaseView& view, const DepthDisplaySe
         }
 }
 
-std::vector<ChartObjectHit> ChartBaseMesh::objectHitsAt(double x, double y, int priority, double worldPixels,bool covered) const
+std::vector<ChartObjectHit> ChartBaseMesh::objectHitsAt(double x, double y, int priority, double worldPixels,
+                                                      bool covered,bool adjacent) const
 {
     std::vector<ChartObjectHit> hits;
     // 反向检查所有真正覆盖该点的图元；同一物标跨多段或有两层笔画时只返回一次。
@@ -593,7 +594,7 @@ std::vector<ChartObjectHit> ChartBaseMesh::objectHitsAt(double x, double y, int 
         return (b[0]-a[0])*(py-a[1])-(b[1]-a[1])*(px-a[0]);
     };
     for (auto it = ranges.rbegin(); it != ranges.rend(); ++it) {
-        if (!covered && !it->exterior) continue;
+        if (!covered && !(adjacent ? it->acrossCells : it->exterior)) continue;
         if (priority >= 0 && priority != it->priority) continue;
         if (it->objectIndex < 0 || std::any_of(hits.begin(), hits.end(), [&](const ChartObjectHit& hit) {
             return hit.objectIndex == it->objectIndex;
@@ -635,7 +636,7 @@ std::vector<ChartObjectHit> ChartBaseMesh::objectHitsAt(double x, double y, int 
                         (1-fy)*((1-fx)*alpha(col,row)+fx*alpha(col+1,row))+fy*((1-fx)*alpha(col,row+1)+fx*alpha(col+1,row+1));
                     if (ink<.5) continue;
                 }
-                hits.push_back({it->objectIndex, it->soundingDepth});
+                hits.push_back({it->objectIndex, it->soundingDepth,it->stage()});
                 break;
             }
         }

@@ -2,6 +2,7 @@
 #pragma once
 #include <enc/gl/point_marks.h>
 #include <memory>
+#include <set>
 
 namespace enc::gl {
 struct LightRulesCache;
@@ -10,6 +11,7 @@ struct LightRulesCache;
 struct ChartFeatureHit {
     FeatureInfo feature;
     std::optional<double> soundingDepth;
+    int stage=0; // 供拼图按实际提交顺序合并命中。
 };
 
 // 字体由平台宿主提供。返回的字形包含原始定位点、物理避让尺寸和直通道纹理。
@@ -44,6 +46,12 @@ public:
     void release();
     void contextLost();
 private:
+    friend class ChartQuiltLayer;
+    // 拼图先准备各单元的缓冲，再按共同的阶段逐批提交，归属回调只在准备时使用。
+    bool prepareGraphics(const ChartBaseView&,const std::array<int,4>&,const DepthDisplaySettings&,ColorScheme,double,
+                         std::shared_ptr<const HazardSymbols>,std::shared_ptr<const WreckLabelImage>,std::string&,
+                         const std::function<bool(GeoPoint)>& ownsLight,std::set<int>* stages);
+    void drawStage(int stage);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

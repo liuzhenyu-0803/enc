@@ -244,7 +244,13 @@ double DayPortrayal::itemScale(const Item& item,const DepthDisplaySettings& sett
         if (kind.empty()) kind="COALNE";
         priority=7;
     }
-    return featureScale(settings,kind,tableCategory,priority,category,scamin,denominator,compilationScale_,areaColor);
+    const auto factor=featureScale(settings,kind,tableCategory,priority,category,scamin,denominator,compilationScale_,areaColor);
+    // 扇区在同位灯组内统一缩放，不能再用单个点符号的临界比例尺系数缩小。
+    if (factor && item.style==Style::Navigation && lights_) {
+        const auto* light=lights_->ruleForObject(item.objectIndex);
+        if (light && !light->graphic.symbol) return 1.;
+    }
+    return factor;
 }
 
 std::vector<DayPortrayal::Candidate> DayPortrayal::visibleItems(const QRectF& target,
@@ -289,10 +295,12 @@ std::vector<DayPortrayal::Candidate> DayPortrayal::visibleItems(const QRectF& ta
         return !visibleHazard(item, entry.second, projection, targetScreen, settings, displayScale, dpi);
     }), candidates.end());
     const auto navStart = candidates.size();
-    const double flareDensity = openGl ? (settings.displayPixelsPerMm > 0 ? settings.displayPixelsPerMm : dpi*ratio/25.4) : 0.;
+    const double density=settings.displayPixelsPerMm > 0 ? settings.displayPixelsPerMm : dpi*ratio/25.4;
+    const double flareDensity = openGl ? density : 0.;
     const double navReach = navReach96_ * std::max(dpi,flareDensity*25.4/ratio) / 96.0;
-    query(navigationRoot_, std::max(navReach, lightFlarePixelExtent(flareExtentHpgl_, flareDensity) / ratio) + 2.,
-          0);
+    // 同位重叠扇区的半径可能超过单灯静态轮廓，预筛时也纳入最外层弧。
+    const double arcReach=lights_ ? std::max(32.,lights_->maxArcRadiusMm()+5.)*density/ratio : 0.;
+    query(navigationRoot_, std::max({navReach,arcReach,lightFlarePixelExtent(flareExtentHpgl_,flareDensity)/ratio})+2.,0);
     // 搜索半径由最长名称决定，再用每个符号的实际屏幕范围剔除短名称的远处锚点。
     candidates.erase(std::remove_if(candidates.begin() + navStart, candidates.end(), [&](const Candidate& entry) {
         const auto& item = items_[entry.first];
@@ -300,13 +308,15 @@ std::vector<DayPortrayal::Candidate> DayPortrayal::visibleItems(const QRectF& ta
         if (lights_ && lookupEngine().ready() && objects_[item.objectIndex].objectClass=="LIGHTS" && !lights_->ruleForObject(item.objectIndex))
             return true;
         const auto anchor = projection.map(item.bounds.topLeft() + QPointF(entry.second * geo::period, 0));
+        // 标位已在窗口内时直接保留，避免预筛和绘制各构建一次灯弧。
+        if (targetScreen.contains(anchor)) return false;
         NavSymbol rotated;
-        const auto& symbol=displayNavSymbol(item,settings,openGl,rotated);
+        const auto& symbol=displayNavSymbol(item,settings,openGl,rotated,projection,dpi,ratio);
         auto bounds = QTransform::fromScale(dpi / 96., dpi / 96.).mapRect(symbol.bounds);
         const auto flare = lightFlareTexture(symbol,flareDensity,ColorScheme::Day);
         if (flare.active) bounds = bounds.united(QTransform::fromScale(1./ratio,1./ratio).mapRect(flare.ink.boundingRect()));
         bounds.translate(anchor);
-        return !targetScreen.contains(anchor) && !targetScreen.intersects(bounds);
+        return !targetScreen.intersects(bounds);
     }), candidates.end());
     const auto lookupStart = candidates.size();
     const double lookupDpi=std::max(dpi,settings.displayPixelsPerMm*25.4/ratio);
@@ -402,7 +412,7 @@ std::vector<FeatureHit> DayPortrayal::hitTest(const QPointF& screen, const QTran
             static const std::set<int> noText;
             const auto& allowed = text ? text->groups : settings.navigationTextGroups(objects_[item.objectIndex].objectClass);
             NavSymbol rotated;
-            matched = navHitInClip(displayNavSymbol(item,settings,openGl,rotated), placement.map(item.bounds.topLeft()),
+            matched = navHitInClip(displayNavSymbol(item,settings,openGl,rotated,placement,dpi,ratio), placement.map(item.bounds.topLeft()),
                                    screen, dpi, radius, visibleScreen,
                                    it->pass == PaintPass::Details ? noText : allowed,
                                    openGl ? (settings.displayPixelsPerMm > 0 ? settings.displayPixelsPerMm : dpi*ratio/25.4) : 0.,ratio,symbolScale);

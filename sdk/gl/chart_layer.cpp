@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <tuple>
 
@@ -46,10 +47,17 @@ struct Annotation {
     float x,y;
     double px,py;
     std::shared_ptr<const WreckLabelImage> glyph;
+    bool acrossCells=false;
 };
 // 一次 VBO 上传包含全部资源。相邻且使用相同纹理的源对象合并为一次 GL 提交。
 struct Batch {
-    struct Run { std::size_t first,count; const SymbolAtlas* texture; float width; std::shared_ptr<const SymbolAtlas> screenMask; };
+    struct Run {
+        std::size_t first,count;
+        const SymbolAtlas* texture;
+        float width;
+        std::shared_ptr<const SymbolAtlas> screenMask;
+        int stage;
+    };
     ChartBaseMesh mesh;
     OverlayRenderer device;
     std::vector<Run> runs;
@@ -66,7 +74,8 @@ struct Batch {
         clip={};
     }
     bool upload(ChartBaseMesh source,std::shared_ptr<const SymbolAtlas> main,std::string& error,
-                std::shared_ptr<const SymbolAtlas> mask={},std::shared_ptr<const SymbolAtlas> exteriorMask={}) {
+                std::shared_ptr<const SymbolAtlas> mask,std::shared_ptr<const SymbolAtlas> exteriorMask,
+                const std::shared_ptr<const SymbolAtlas>& quiltMask,bool splitStages) {
         profile::Timer frameTimer(profile::Upload);
         std::vector<Vertex> packed;
         std::vector<Run> blocks;
@@ -81,8 +90,9 @@ struct Batch {
         for (auto& range:source.ranges) {
             const auto width=device.supportsLineWidth(range.strokeWidth) ? range.strokeWidth : 0.f;
             // 已裁剪面在接缝处沿用同一组 GL 三角形边，避免半像素位置重复裁剪。
-            const auto coverage=range.exterior ? exteriorMask : (range.strokeWidth>0 || range.screenCoverage) ? mask : nullptr;
-            const auto& screenMask=coverage;
+            const auto coverage=range.acrossCells ? quiltMask : range.exterior ? exteriorMask :
+                                (range.strokeWidth>0 || range.screenCoverage) ? mask : nullptr;
+            const int stage=splitStages ? range.stage() : 0;
             const auto texture=range.texture!=main ? range.texture : nullptr;
             const auto* extra=texture.get();
             if (!prepare(texture) || !prepare(coverage)) return false;
@@ -90,8 +100,9 @@ struct Batch {
             if (width) packed.insert(packed.end(),source.strokes.begin()+range.strokeFirst,source.strokes.begin()+range.strokeEnd);
             else packed.insert(packed.end(),source.vertices.begin()+range.first,source.vertices.begin()+range.end);
             const auto count=packed.size()-first;
-            if (!blocks.empty() && blocks.back().texture==extra && blocks.back().width==width && blocks.back().screenMask==screenMask) blocks.back().count+=count;
-            else blocks.push_back({first,count,extra,width,screenMask});
+            if (!blocks.empty() && blocks.back().stage==stage && blocks.back().texture==extra &&
+                blocks.back().width==width && blocks.back().screenMask==coverage) blocks.back().count+=count;
+            else blocks.push_back({first,count,extra,width,coverage,stage});
         }
         while (packed.size()%3) packed.push_back({}); // GL_LINES 与三角形共用一个缓冲，尾部不提交。
         if (!device.uploadStraight(packed,error,std::move(main))) return false;
@@ -105,10 +116,11 @@ struct Batch {
             privateTextureBytes+=sizeof(SymbolAtlas)+memory::storage(exteriorMask->rgba);
         return true;
     }
-    void draw(const Frame& frame) {
+    // 仍只上传一份顶点缓冲，阶段切换只改变提交的区间。
+    void draw(const Frame& frame,int stage=0) {
         profile::Timer frameTimer(profile::Submit);
-        clip={};
-        for (const auto& run:runs) device.drawRange(frame,run.first,run.count,&clip,run.texture,run.width,run.screenMask.get());
+        for (const auto& run:runs) if (run.stage==stage)
+            device.drawRange(frame,run.first,run.count,&clip,run.texture,run.width,run.screenMask.get());
     }
 };
 // 文字纹理的透明补边保留在几何中，避让仍用上游的屏幕字体实测框。
@@ -139,7 +151,7 @@ struct ChartLayer::Impl {
     std::vector<SencEdgeUse> edgeUses;
     senc::ConnectorDirections connectors;
     senc::EdgePriorityIndex edgePriorities;
-    bool hasSoundings=false,hasWrecks=false;
+    bool hasSoundings=false,hasWrecks=false,hasCrossingLights=false;
     Batch graphics,text;
     std::optional<ChartBaseView> view;
     DepthDisplaySettings display;
@@ -180,7 +192,8 @@ struct ChartLayer::Impl {
         return id>=0 && std::size_t(id)<objects.size() ? objects[id].drawOrder() : -1;
     }
     bool prepare(const ChartBaseView& camera,const DepthDisplaySettings& settings,ColorScheme paletteName,double physicalDpi,
-                 const std::shared_ptr<const HazardSymbols>& resources,const std::shared_ptr<const WreckLabelImage>& wk,std::string& error) {
+                 const std::shared_ptr<const HazardSymbols>& resources,const std::shared_ptr<const WreckLabelImage>& wk,
+                 std::string& error,const std::function<bool(GeoPoint)>& ownsLight) {
         profile::Timer buildTimer(profile::FrameBuild);
         ChartPalette palette;
         for (std::size_t i=0;i<palette.size();++i) {
@@ -206,7 +219,7 @@ struct ChartLayer::Impl {
         const auto atlas=std::shared_ptr<const SymbolAtlas>(resources,&resources->atlas());
         const auto mark=[&](const HazardMark& item,int primitive,const std::vector<Vertex>& vertices,
                             const std::shared_ptr<const SymbolAtlas>& texture,bool complete=false,
-                            std::optional<double> soundingDepth={}) {
+                            std::optional<double> soundingDepth={},bool acrossCells=false) {
             if (vertices.empty()) return;
             const auto& ink=vertices;
             const auto first=graph.vertices.size();
@@ -214,6 +227,7 @@ struct ChartLayer::Impl {
             graph.ranges.push_back({first,graph.vertices.size(),item.objectIndex,item.priority,primitive,false,texture,complete});
             graph.ranges.back().screenCoverage=true;
             graph.ranges.back().soundingDepth=soundingDepth;
+            graph.ranges.back().acrossCells=acrossCells;
         };
         // 移动宿主可使用同一套 TX 字形服务生成 Wk；固定 PC 对照也可直接传入预制字形。
         auto wreckText=wk;
@@ -231,11 +245,16 @@ struct ChartLayer::Impl {
             error="Sounding display requires a host digit atlas";
             return false;
         }
+        hasCrossingLights=false;
         const auto appendPoint=[&](const PointMark& p) {
             // 测点属于当前拼图时，整枚标深可跨过图幅边缘；孔洞和相邻图幅各自决定测点归属。
             if (p.soundingPosition && !base.covers((*p.soundingPosition)[0],(*p.soundingPosition)[1])) return;
+            // 同位的所有扇区都归灯心所在的单元。光弧和灯质文字可以伸入有海图的邻幅。
+            if (p.lightPosition && ownsLight && !ownsLight(*p.lightPosition)) return;
+            const bool acrossCells=p.lightPosition && quiltCoverage && ownsLight;
+            hasCrossingLights|=acrossCells;
             const bool complete=p.soundingPosition.has_value();
-            mark(p.graphics,p.primitive,p.graphics.vertices,p.graphicsAtlas ? p.graphicsAtlas : atlas,complete,p.soundingDepth);
+            mark(p.graphics,p.primitive,p.graphics.vertices,p.graphicsAtlas ? p.graphicsAtlas : atlas,complete,p.soundingDepth,acrossCells);
             if (font && font->atlas) mark(p.graphics,p.primitive,p.soundingVertices,font->atlas,complete,p.soundingDepth);
             if (!p.labels.empty() && !rasterize)
                 throw std::runtime_error("Chart text display requires a host text rasterizer");
@@ -243,7 +262,7 @@ struct ChartLayer::Impl {
                 profile::Timer glyphTimer(profile::Glyphs);
                 if (auto glyph=rasterize(request,paletteName,physicalDpi))
                     labels.push_back({p.graphics.objectIndex,p.graphics.priority,p.primitive,p.localX,p.localY,
-                                      p.graphics.screenX,p.graphics.screenY,std::move(glyph)});
+                                      p.graphics.screenX,p.graphics.screenY,std::move(glyph),acrossCells});
             }
         };
         for (const auto& p:points.layout(camera,settings,physicalDpi,*resources,font.get())) appendPoint(p);
@@ -257,13 +276,20 @@ struct ChartLayer::Impl {
         });
         ChartBaseMesh letters;
         const auto mask=coverage.texture(camera);
+        std::shared_ptr<const SymbolAtlas> exteriorMask;
+        quiltMask.reset();
+        const bool hasExterior=std::any_of(graph.ranges.begin(),graph.ranges.end(),[](const auto& r){return r.exterior;});
+        if (quiltCoverage && mask && (hasExterior || hasCrossingLights)) {
+            quiltMask=quiltCoverage->texture(camera);
+            if (hasExterior) exteriorMask=exteriorCoverage(mask,quiltMask);
+        }
         std::vector<LabelBox> occupied;
         for (const auto& a:labels) {
             const auto& g=*a.glyph;
             const double x=a.px+g.left,y=a.py+g.top;
             const LabelBox box{x,y,x+(g.collisionWidth>0 ? g.collisionWidth : g.image.width),
                                    y+(g.collisionHeight>0 ? g.collisionHeight : g.image.height)};
-            if (!visibleLabel({x,y,x+g.image.width,y+g.image.height},mask,camera)) continue;
+            if (!visibleLabel({x,y,x+g.image.width,y+g.image.height},a.acrossCells ? quiltMask : mask,camera)) continue;
             if (settings.declutterText && std::any_of(occupied.begin(),occupied.end(),
                 [&](const auto& previous){return box.overlaps(previous);})) continue;
             auto glyphTexture=g.texture ? g.texture() : std::shared_ptr<const SymbolAtlas>(a.glyph,&g.image);
@@ -275,19 +301,13 @@ struct ChartLayer::Impl {
             letters.ranges.push_back({first,letters.vertices.size(),a.object,a.priority,a.primitive,false,
                                       std::move(glyphTexture)});
             letters.ranges.back().screenCoverage=true;
+            letters.ranges.back().acrossCells=a.acrossCells;
         }
         auto mainText=letters.ranges.empty() ? nullptr : letters.ranges.front().texture;
         if (resources!=symbols || physicalDpi!=dpi) graphics.device.discardExtraAtlases();
-        std::shared_ptr<const SymbolAtlas> exteriorMask;
-        quiltMask.reset();
-        const bool hasExterior=std::any_of(graph.ranges.begin(),graph.ranges.end(),[](const auto& r){return r.exterior;});
-        if (quiltCoverage && mask && hasExterior) {
-            quiltMask=quiltCoverage->texture(camera);
-            exteriorMask=exteriorCoverage(mask,quiltMask);
-        }
-        if (!graphics.upload(std::move(graph),atlas,error,mask,exteriorMask)) return false;
+        if (!graphics.upload(std::move(graph),atlas,error,mask,exteriorMask,quiltMask,quiltCoverage && ownsLight)) return false;
         profile::TextUploadScope textPass(mask.get());
-        if (!text.upload(std::move(letters),std::move(mainText),error,mask)) {view.reset();return false;}
+        if (!text.upload(std::move(letters),std::move(mainText),error,mask,{},quiltMask,false)) {view.reset();return false;}
         return true;
     }
 };
@@ -328,6 +348,15 @@ bool ChartLayer::drawGraphics(const ChartBaseView& view,const std::array<int,4>&
                               const DepthDisplaySettings& display,ColorScheme scheme,double dpi,
                               std::shared_ptr<const HazardSymbols> symbols,std::shared_ptr<const WreckLabelImage> label,
                               std::string& error) {
+    if (!prepareGraphics(view,scissor,display,scheme,dpi,std::move(symbols),std::move(label),error,{},nullptr)) return false;
+    drawStage(0);
+    return true;
+}
+// 缓存只依赖本次视图、资源与已设定的拼图覆盖，不持有帧的归属回调。
+bool ChartLayer::prepareGraphics(const ChartBaseView& view,const std::array<int,4>& scissor,
+                                 const DepthDisplaySettings& display,ColorScheme scheme,double dpi,
+                                 std::shared_ptr<const HazardSymbols> symbols,std::shared_ptr<const WreckLabelImage> label,
+                                 std::string& error,const std::function<bool(GeoPoint)>& ownsLight,std::set<int>* stages) {
     auto& s=*impl_;
     error.clear();
     if (!symbols || symbols->scheme()!=scheme || !(dpi>0 && view.width>0 && view.height>0 &&
@@ -340,7 +369,7 @@ bool ChartLayer::drawGraphics(const ChartBaseView& view,const std::array<int,4>&
     if (!s.view || !(*s.view==view) || s.display!=display || s.displayDate!=displayDate ||
         s.scheme!=scheme || s.dpi!=dpi || s.symbols!=symbols || s.label!=label) {
         try {
-            const auto ready=s.prepare(view,display,scheme,dpi,symbols,label,error);
+            const auto ready=s.prepare(view,display,scheme,dpi,symbols,label,error,ownsLight);
             s.publishBytes();
             if (!ready) {s.view.reset(); return false;}
         } catch (const std::exception& e) { s.view.reset(); s.publishBytes(); error=e.what(); return false; }
@@ -366,14 +395,20 @@ bool ChartLayer::drawGraphics(const ChartBaseView& view,const std::array<int,4>&
         }
     }
     s.frame.scissor=scissor;
-    s.graphics.draw(s.frame);
+    s.graphics.clip={};
     s.text.clip={};
+    if (stages) for (const auto& run:s.graphics.runs) stages->insert(run.stage);
     return true;
+}
+// 接缝两侧先画完底色和线，再画对应优先级的符号。
+void ChartLayer::drawStage(int stage) {
+    impl_->graphics.draw(impl_->frame,stage);
 }
 void ChartLayer::drawText(const std::array<int,4>& scissor) {
     auto& s=*impl_;
     if (!s.view) return;
     s.frame.scissor=scissor;
+    s.text.clip={};
     s.text.draw(s.frame);
 }
 std::vector<ChartFeatureHit> ChartLayer::featureHitsAt(double x,double y) const {
@@ -383,15 +418,16 @@ std::vector<ChartFeatureHit> ChartLayer::featureHitsAt(double x,double y) const 
     const auto& v=*s.view;
     const double lx=(x-v.width/2)/v.worldPixels,ly=(y-v.height/2)/v.worldPixels;
     const bool covered=s.base.covers(v.centerX+lx,v.centerY+ly);
-    if (!covered && s.quiltCoverage && coveragePixel(s.quiltMask,x,y,v)) return hits;
+    const bool adjacent=!covered && s.quiltCoverage && coveragePixel(s.quiltMask,x,y,v);
+    if (adjacent && !s.hasCrossingLights) return hits;
     std::set<int> seen;
     for (const Batch* pass:{&s.text,&s.graphics}) {
         if (!inClip(pass->clip,x,y)) continue;
         const auto& objects=s.points.sourceObjects();
-        for (const auto& hit:pass->mesh.objectHitsAt(lx,ly,-1,v.worldPixels,covered)) {
+        for (const auto& hit:pass->mesh.objectHitsAt(lx,ly,-1,v.worldPixels,covered,adjacent)) {
             const int id=hit.objectIndex;
             if (id>=0 && std::size_t(id)<objects.size() && seen.insert(id).second)
-                hits.push_back({objects[id],hit.soundingDepth});
+                hits.push_back({objects[id],hit.soundingDepth,pass==&s.text ? std::numeric_limits<int>::max() : hit.stage});
         }
     }
     return hits;

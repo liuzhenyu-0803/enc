@@ -29,6 +29,7 @@ struct LightRulesCache {
     std::vector<LightRule> rules;
     std::size_t ready = 0;
     double maxTextWidth96 = 0;
+    double maxArcRadiusMm = 0, groupedScale = 0;
     double lastWorldPixels = 0;
     std::int64_t displayDate = 0;
     LightBounds initial;
@@ -55,6 +56,8 @@ public:
     }
     void clearGlBearings() { cache_->sequence->glLightBearings.clear(); }
     const LightRule* ruleForObject(int index) const;
+    // 准备可见对象后给宿主预筛选提供本单元最外层灯弧半径。
+    double maxArcRadiusMm() const { return cache_->maxArcRadiusMm; }
     std::size_t estimatedCpuBytes() const;
     std::vector<PointMark> layout(const ChartBaseView& view, const DepthDisplaySettings& settings,
                                   double physicalDpi, const HazardSymbols& symbols,const ChartTextRasterizer& text={}) const;

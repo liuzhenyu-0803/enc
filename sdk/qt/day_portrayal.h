@@ -112,7 +112,9 @@ private:
     const QString& currentText(const Item&,const LookupMode&) const;
     void prepareLightRules(const QRectF& viewport,const QTransform&,double ratio,double dpi,double scale,
                            const DepthDisplaySettings&,bool renderGlSymbols=false) const;
-    const NavSymbol& displayNavSymbol(const Item&,const DepthDisplaySettings&,bool gl,NavSymbol& rotated) const;
+    // 候选筛选、绘制和点选共用同位灯组在本帧的实际尺寸。
+    const NavSymbol& displayNavSymbol(const Item&,const DepthDisplaySettings&,bool gl,NavSymbol& result,
+                                      const QTransform&,double dpi,double ratio) const;
     QString lookupCommands(const Item&, const LookupMode&, const DepthDisplaySettings&) const;
     void drawLookup(QPainter&, const Item&, const QTransform&, const QRectF&, const QPainterPath& visibleScreen,
                     const DepthDisplaySettings&, double dpi, ColorScheme, PaintPass pass,double symbolScale=1,const QString* selectedText=nullptr) const;

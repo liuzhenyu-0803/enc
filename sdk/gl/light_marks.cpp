@@ -6,6 +6,7 @@
 #include "../src/senc_coordinates.h"
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <tuple>
 
 
@@ -62,8 +63,68 @@ void populate(PointMark& mark,const LightGraphic& graphic,int scamin,const Chart
             texturedFlare(mark,lights::flare(symbols,graphic.name,density,graphic.bearing));
         return;
     }
-    lights::arc(mark,symbols,view,density,displayMm,scamin,{"CHBLK",graphic.name,4,graphic.faint ? 1 : 2,
-        graphic.start,graphic.end,int(graphic.radiusMm),int(graphic.legsMm)});
+    lights::lightArc(mark,symbols,view,density,displayMm,scamin,graphic);
+}
+
+// 同位扇区按左闭右开区间比较，相邻扇区共享端点时仍可拼成同一条弧。
+bool overlaps(const LightGraphic& a,const LightGraphic& b)
+{
+    const auto contains=[](const LightGraphic& g,double angle) {
+        return g.start<g.end ? g.start<=angle && angle<g.end : g.start<=angle || angle<g.end;
+    };
+    return contains(a,b.start) || contains(b,a.start);
+}
+
+// 每组只包含当前比例尺和日期可见的弧，源次序用于等长重叠扇区的稳定排序。
+struct GroupArc {
+    LightGraphic* graphic;
+    std::int64_t order;
+    int scamin;
+};
+
+// 全周灯沿用原始内外次序。宽扇区先占内层，窄扇区只在方位相交时移到下一层。
+double arrangeArcs(std::vector<GroupArc>& group)
+{
+    std::stable_sort(group.begin(),group.end(),[](const GroupArc& a,const GroupArc& b) {
+        const auto& x=*a.graphic;
+        const auto& y=*b.graphic;
+        if (x.sweep()!=y.sweep()) return x.sweep()>y.sweep();
+        if (x.nominalRadiusMm!=y.nominalRadiusMm) return x.nominalRadiusMm<y.nominalRadiusMm;
+        return a.order<b.order;
+    });
+    bool hasScamin=false,narrow=false;
+    double base=0,outer=0;
+    for (const auto& item:group) {
+        const auto& g=*item.graphic;
+        if (g.legsMm>0) base=std::max(base,g.nominalRadiusMm);
+        hasScamin|=item.scamin>0 && item.scamin<=1e8;
+        narrow|=g.sweep()<=1.;
+    }
+    constexpr double spacing=5.; // 毫米，为两条色带和轮廓保留间距。
+    std::vector<std::vector<const LightGraphic*>> layers;
+    for (auto& item:group) {
+        auto& g=*item.graphic;
+        if (g.legsMm==0) {
+            g.radiusMm=outer>0 ? std::max(g.nominalRadiusMm,outer+spacing) : g.nominalRadiusMm;
+            base=std::max(base,g.radiusMm+spacing);
+        } else {
+            std::size_t layer=0;
+            while (layer<layers.size() && std::any_of(layers[layer].begin(),layers[layer].end(),
+                   [&](const LightGraphic* other){ return overlaps(g,*other); })) ++layer;
+            if (layer==layers.size()) layers.emplace_back();
+            layers[layer].push_back(&g);
+            g.radiusMm=base+spacing*layer;
+        }
+        outer=std::max(outer,g.radiusMm);
+    }
+    for (auto& item:group) {
+        auto& g=*item.graphic;
+        g.groupRadiusMm=outer;
+        g.groupInnerMm=group.front().graphic->radiusMm;
+        g.groupHasScamin=hasScamin;
+        g.groupNarrow=narrow;
+    }
+    return outer;
 }
 }
 
@@ -101,7 +162,7 @@ std::optional<LightPixelBox> lightGraphicBounds(const LightGraphic& g,const Rast
                                                 double worldPixels,int scamin,double density,double displayMm)
 {
     if (!g.symbol) {
-        const double radius=lights::arcRadius(g.radiusMm,density,displayMm,worldPixels,scamin);
+        const double radius=lights::layoutLightArc(g,density,displayMm,worldPixels,scamin).radius;
         return LightPixelBox{-radius,-radius,radius,radius};
     }
     if (!bitmap) return {};
@@ -137,12 +198,14 @@ void LightMarks::prepareVisible(double centerLon,double widthDegrees,double sout
         cache.rules.assign(lights_.size(),{});
         cache.ready=0;
         cache.maxTextWidth96=0;
+        cache.maxArcRadiusMm=0;
+        cache.groupedScale=0;
         cache.display=settings;
         cache.displayDate=displayDate;
         cache.bytes.store(cache.rules.capacity()*sizeof(LightRule)+cache.drawnBounds.size()*
                           (sizeof(std::pair<const std::size_t,LightBounds>)+3*sizeof(void*)),std::memory_order_relaxed);
     }
-    if (!measure && cache.ready==lights_.size()) return;
+    if (!measure && cache.ready==lights_.size() && cache.groupedScale==scale) return;
     const auto table=settings.simplifiedPoints?LookupTable::Simplified:LookupTable::Paper;
     const auto first=std::lower_bound(lights_.begin(),lights_.end(),north+cache.latitudeReach,
                                       [](const Light& l,double lat){return l.position.lat>lat;});
@@ -160,12 +223,27 @@ void LightMarks::prepareVisible(double centerLon,double widthDegrees,double sout
     std::stable_sort(pending.begin(),pending.end(),[](const Light* a,const Light* b) {
         return a->info.drawOrder()<b->info.drawOrder();
     });
+    bool regroup=cache.groupedScale!=scale;
     for (auto light:pending) {
         auto& result=cache.rules[light->slot];
         result=evaluateLight(light->info,light->position,*cache.sequence,settings.text);
+        regroup|=!result.graphic.symbol;
         cache.maxTextWidth96=std::max(cache.maxTextWidth96,double(result.text.size())*20.);
         cache.bytes.fetch_add(result.graphic.name.capacity()+result.text.capacity(),std::memory_order_relaxed);
         ++cache.ready;
+    }
+    if (regroup) {
+        // 依据原始经纬度归组，避免平移时受各段不同的包围框影响。灯质游标仍只由 pending 推进。
+        std::map<std::pair<double,double>,std::vector<GroupArc>> groups;
+        for (const auto& light:lights_) {
+            auto& graphic=cache.rules[light.slot].graphic;
+            if (graphic.symbol || !visibleRule(light.info,light.scamin,scale,settings,source,table,light.period,compilationScale_))
+                continue;
+            groups[{light.position.lon,light.position.lat}].push_back({&graphic,light.info.drawOrder(),light.scamin});
+        }
+        cache.maxArcRadiusMm=0;
+        for (auto& entry:groups) cache.maxArcRadiusMm=std::max(cache.maxArcRadiusMm,arrangeArcs(entry.second));
+        cache.groupedScale=scale;
     }
     // RenderCachedVectorSymbol 在首个绘制对象上生成有方向的纹理。同一查找行按 SENC 顺序绘制。
     if (renderGlSymbols) {
@@ -243,7 +321,7 @@ std::vector<PointMark> LightMarks::layout(const ChartBaseView& view,const DepthD
     const auto lower=[&](double lat) {
         return std::lower_bound(lights_.begin(),lights_.end(),lat,[](const Light& light,double limit){return light.position.lat>limit;});
     };
-    const double reach=std::max({512.*std::pow(density/10.,2),32.*density,cache.maxTextWidth96*dpi/96.});
+    const double reach=std::max({512.*std::pow(density/10.,2),std::max(32.,cache.maxArcRadiusMm+5.)*density,cache.maxTextWidth96*dpi/96.});
     const double rx=(view.width*.5+reach)/view.worldPixels,ry=(view.height*.5+reach)/view.worldPixels;
     std::vector<PointMark> out;
     const double top=latitude(view.centerY-ry-maxProjectionOffsetY_),bottom=latitude(view.centerY+ry+maxProjectionOffsetY_);
@@ -257,6 +335,7 @@ std::vector<PointMark> LightMarks::layout(const ChartBaseView& view,const DepthD
         const double nx=std::remainder(it->x-view.centerX,1.),dy=it->y-view.centerY;
         for(double copy=std::ceil(-rx-nx);copy<=std::floor(rx-nx);++copy) {
             PointMark mark;
+            mark.lightPosition=it->position;
             mark.localX=float(nx+copy); mark.localY=float(dy);
             auto& obj=mark.graphics;
             obj.objectIndex=it->index;obj.order=it->info.drawOrder();obj.priority=rule->priority;

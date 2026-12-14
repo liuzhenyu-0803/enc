@@ -157,10 +157,43 @@ LightRule evaluate(LightRun& run,const FeatureInfo& feature,GeoPoint pos, ChartT
 }
 }
 
-// 原生宿主在通过可见性和图类检查后，以 SENC 次序调用一次并缓存结果。
-LightRule evaluateLight(const FeatureInfo& feature,GeoPoint position,LightSequence& sequence,ChartTextSettings settings) {
+// 保持引入的源程序及其输出不变，供原版指令逐条验证。
+LightRule evaluateOpenCpnLight(const FeatureInfo& feature,GeoPoint position,LightSequence& sequence,ChartTextSettings settings) {
     LightRun run(sequence);
     return evaluate(run,feature,position,settings);
+}
+
+// 原生宿主和 Qt 在同一个入口恢复 S-57 浮点扇界，避免上游 CA 的一位小数将两端舍入到同一方位。
+LightRule evaluateLight(const FeatureInfo& feature,GeoPoint position,LightSequence& sequence,ChartTextSettings settings) {
+    auto rule=evaluateOpenCpnLight(feature,position,sequence,settings);
+    auto& g=rule.graphic;
+    if (g.symbol) return rule;
+    const auto first=portrayalNumber(feature.attribute("SECTR1"));
+    const auto last=portrayalNumber(feature.attribute("SECTR2"));
+    if (first && last && *first>=0 && *first<=360 && *last>=0 && *last<=360 &&
+        *first!=*last && std::abs(*last-*first)<360.) {
+        // 从海上看向灯位的方位转为从灯位向外的方位，跨北由布局按顺时针展开。
+        const auto bearing=[](double v){ return v>=180. ? v-180. : v+180.; };
+        g.start=bearing(*first);
+        g.end=bearing(*last);
+        if (!g.legsMm) {
+            // 5.14.2 将不足 1° 的扇区送入整圈分支。补回 LIGHTS06 的扇腿、射程分档和差异色。
+            const double range=portrayalNumber(feature.attribute("VALNMR")).value_or(9.);
+            g.radiusMm=range<=0 || range>=30 ? 20. : range<15 ? 10. : 15.;
+            g.legsMm=25.;
+            const auto colour=feature.attribute("COLOUR");
+            if (colour=="11") g.name="LITYW";
+            if (colour=="9") g.name="CHMGD";
+            char visibility[32]{};
+            LightRun::_parseList(std::string(feature.attribute("LITVIS")).c_str(),visibility,sizeof(visibility));
+            if (std::strpbrk(visibility,"\003\007\010")) {
+                g.name="CHBRN";
+                g.faint=true;
+            }
+        }
+    }
+    g.nominalRadiusMm=g.radiusMm;
+    return rule;
 }
 
 // 独立图标或对象面板无需共享状态，_LITDSN01 可直接计算完整的图面说明。

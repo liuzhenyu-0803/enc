@@ -15,8 +15,9 @@ void stroke(NavSymbol& symbol, const QPainterPath& path, ChartColor ink, double 
 void question(NavSymbol& symbol, QPointF at);
 // 由给定顶点闭合构造轮廓。
 QPainterPath polygon(std::initializer_list<QPointF> points);
-// 画短程灯芒、全周灯或扇形灯，并保留指向与标位关系。
-void addLight(NavSymbol& symbol, const LightGraphic& graphic);
+// 灯弧先按本帧物理参数排版，再转回符号共用的 96 DPI 坐标。独立图例使用默认尺寸。
+void addLight(NavSymbol& symbol, const LightGraphic& graphic, double density=96./25.4, double displayMm=0,
+              double worldPixels=0, int scamin=0, double pixelsPerUnit=1);
 // 用于文字组 23 的图面灯质；原始扇区角另外保留在对象详情。
 QString lightChartText(const FeatureInfo& feature);
 }

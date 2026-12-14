@@ -58,6 +58,87 @@ private slots:
         QVERIFY(cached.entries>0 && cached.bytes<=cached.budgetBytes);
         quilt.release();
     }
+    // 西图同站五段窄灯弧朝东跨过接缝；按实际色带点选时仍能同时查到东图底下的水域。
+    void narrowSectorsAcrossSeam() {
+        constexpr enc::GeoPoint lamp{-76.5763294,39.2211747};
+        const QSize size(800,600);
+        Host host(size,360.);
+        const double density=host.dpi/25.4;
+        host.display.displayPixelsPerMm=density;
+        host.display.displayWidthMm=113.;
+        const auto camera=view(lamp,20000,size,host.dpi);
+        auto catalog=enc::readCatalog(ENC_QUILT_FIXTURE_DIR);
+        enc::gl::ChartQuiltLayer quilt(catalog);
+        host.attach(quilt);
+        const auto frame=quilt.prepare(camera);
+        QVERIFY(frame && frame->errors().empty());
+        QCOMPARE(frame->cellAt(lamp),std::string("US5BALBA"));
+        const auto image=host.paint(quilt,frame);
+        const auto center=pixel(camera,lamp);
+        const double seamX=pixel(camera,seam).x();
+        // 10 mm 灯弧在 1:20000 下落入相邻海图，留出抗锯齿与取整余量。
+        const int x0=int(center.x()+8*density),x1=int(center.x()+12*density);
+        QVERIFY(x0>seamX);
+        // 两段红、两段绿和中间的白光（图上黄色），均使用原始海图记录号。
+        struct Band { const char* color; int first,second; };
+        const Band bands[]={{"LITRD",28,33},{"LITYW",34,34},{"LITGN",22,27}};
+        std::vector<QPoint> ink;
+        for (const auto& band:bands) {
+            const auto rgb=host.symbols->areas().color(band.color).value();
+            const auto matches=[&](QColor c) {
+                return std::abs(c.red()-rgb[0])<=2 && std::abs(c.green()-rgb[1])<=2 &&
+                       std::abs(c.blue()-rgb[2])<=2;
+            };
+            QPoint p;
+            for (int y=int(center.y()-density);y<=center.y()+2 && p.isNull();++y)
+                for (int x=x0;x<x1;++x)
+                    if (matches(image.pixelColor(x,y))) { p={x,y}; break; }
+            QVERIFY2(!p.isNull(),band.color);
+            ink.push_back(p);
+            const auto hits=quilt.featuresAt(p.x()+.5,p.y()+.5);
+            const auto sector=[&](const enc::gl::QuiltFeature& h) {
+                return h.cellId=="US5BALBA" && h.feature.objectClass=="LIGHTS" &&
+                       (h.feature.recordId==band.first || h.feature.recordId==band.second);
+            };
+            QVERIFY2(!hits.empty() && sector(hits.front()),band.color);
+            QVERIFY(std::any_of(hits.begin(),hits.end(),[](const auto& h){return h.cellId=="US5BALBB";}));
+            // 同半径西侧不得出现伪全圆，也不能留下透明的点选热区。
+            const int opposite=size.width()-1-p.x();
+            QVERIFY(!matches(image.pixelColor(opposite,p.y())));
+            const auto behind=quilt.featuresAt(opposite+.5,p.y()+.5);
+            QVERIFY(std::none_of(behind.begin(),behind.end(),sector));
+        }
+        quilt.release();
+        // 灯位仍有效，但在全部图幅的弧线位置挖孔，底图必须透出且孔中没有灯光命中。
+        auto gaps=catalog;
+        const double gapLon=lamp.lon+360.*(ink.front().x()+.5-center.x())/camera.worldPixels;
+        for (auto& cell:gaps.cells) cell.exclusions.push_back(box(gapLon,lamp.lat,.00015,.0003));
+        enc::gl::ChartQuiltLayer hole(std::move(gaps));
+        host.attach(hole);
+        const auto transparent=hole.prepare(camera);
+        QVERIFY(transparent && transparent->errors().empty());
+        QCOMPARE(transparent->cellAt(lamp),std::string("US5BALBA"));
+        QVERIFY(transparent->cellAt({gapLon,lamp.lat}).empty());
+        const auto cut=host.paint(hole,transparent);
+        for (const auto& p:ink) {
+            QCOMPARE(qAlpha(cut.pixel(p)),0);
+            QVERIFY(hole.featuresAt(p.x()+.5,p.y()+.5).empty());
+        }
+        hole.release();
+        // 仅挖掉灯位，弧所在的东图覆盖不变。西图不可借跨缝绘制漏出失去归属的灯弧。
+        for (auto& cell:catalog.cells) if (cell.id=="US5BALBA")
+            cell.exclusions.push_back(box(lamp.lon,lamp.lat,.0001,.0001));
+        enc::gl::ChartQuiltLayer excluded(std::move(catalog));
+        host.attach(excluded);
+        const auto masked=excluded.prepare(camera);
+        QVERIFY(masked && masked->errors().empty() && masked->cellAt(lamp)!="US5BALBA");
+        const auto background=host.paint(excluded,masked);
+        for (auto p:ink) {
+            QVERIFY(image.pixel(p)!=background.pixel(p));
+            owns(excluded,QPointF(p)+QPointF(.5,.5),"US5BALBB");
+        }
+        excluded.release();
+    }
     // 同一显示分母下，只要原参考图仍相交，移到相邻图的覆盖区也保留原参考。
     void centerReferenceAcrossSeam()
     {

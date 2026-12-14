@@ -25,9 +25,8 @@
 
 - 类型：任务
 - 状态：暂停
-- 恢复条件：按用户安排，先完成 PC 绘制对照，再决定何时接入移动端。
-- 前置：PC 的可移植海图层、OpenCPN 固定画面、桌面 GL / ES 接边及视口性能已完成复验。独立 EGL 消费程序已验证不链接 Qt 或 wxWidgets 的 C++ 图层可以叠加到宿主目标上。[PC 原生基线](../verification/native-gl-overlay.md) · [EGL 实测及接入说明](../design/mapbox-android-layer.md)
-- 范围：第一轮选 Android OpenGL ES 3、平面 Mercator、北向上、无倾斜及地形。选定 Mapbox SDK 版本，准备 Android NDK 与 arm64 GDAL、符号与字体，在地图渲染回调中接入。iOS 的 Metal 后端单独适配。
+- 说明：宿主接入、设备测试与后续验收已由独立项目 mapbox-enc 跟踪。共享 SDK 的窄扇区和跨图幅灯光已在华为 M6 与模拟器复验。[原生灯光](../verification/native-lights.md) · [EGL 实测及接入说明](../design/mapbox-android-layer.md)
+- 恢复条件：Android 验收发现需要修改共享 SDK 的问题时，按宿主的复现场景处理。
 - 验收：用已知地理控制点检查偏移、缩放、像素密度和日期线副本，用真实海图检查跨单元接边、查询归属、外缘符号与覆盖孔洞。重建上下文并记录目标设备上的首图、帧耗时和内存。
 
 ## 取得正式资料后独立复核 S-52

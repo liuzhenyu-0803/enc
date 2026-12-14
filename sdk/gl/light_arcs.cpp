@@ -56,17 +56,40 @@ ArcLayout layoutArc(const ArcInstruction& s,double density,double displayMm,doub
             std::max(4.,2.*int(3.6*density/3)),std::max(4.,2.*int(1.8*density/3))};
 }
 
-// 灯的逐帧地理包围框与绘制半径共享同一计算。
-double arcRadius(double mm,double density,double displayMm,double worldPixels,int scamin)
+// 屏幕限幅和未设 SCAMIN 的额外缩放均取决于同位最外环，所有半径、线宽、腿长共用浮点比例。
+ArcLayout layoutLightArc(const LightGraphic& g,double density,double displayMm,double worldPixels,int scamin)
 {
-    return layoutArc({{}, {}, 0,0,0,360,int(mm),0},density,displayMm,worldPixels,scamin).radius;
+    const double outer=g.groupRadiusMm>0 ? g.groupRadiusMm : g.radiusMm;
+    const double inner=g.groupInnerMm>0 ? g.groupInnerMm : g.radiusMm;
+    double pixelsPerMm=density;
+    if (displayMm>0 && outer>displayMm/10.) pixelsPerMm*=displayMm/(10.*outer);
+    const bool autoScale=!g.groupHasScamin && (scamin<=0 || scamin>1e8) && worldPixels>0;
+    if (autoScale && outer>0 && pixelsPerMm>0) {
+        const double ppm=worldPixels/(360.*senc::radians*senc::radius);
+        pixelsPerMm*=std::clamp(1000.*ppm/(outer*pixelsPerMm),.5,1.);
+    }
+    const double radius=g.radiusMm*pixelsPerMm;
+    double width=(displayMm>200 || g.faint ? 1. : 2.)*pixelsPerMm;
+    if (autoScale) width=std::min(width,radius/10.);
+    const double sweep=g.sweep();
+    const double legs=g.legsMm>0 ? std::max(g.legsMm,outer+5.)*pixelsPerMm : 0.;
+    ArcLayout a{g.start,sweep,radius,width,width+4.,legs,
+                std::max(4.,2.*int(3.6*density/3)),std::max(4.,2.*int(1.8*density/3))};
+    if (legs>0 && (g.groupNarrow || sweep<=1. || sweep*senc::radians*radius<4.)) {
+        // 两像素黑色扇腿可能盖住整段窄弧。相邻灯也留出相同的缺口，且不改变真实扇界。
+        const double margin=pixelsPerMm+3.;
+        a.skipFrom=std::max(0.,inner*pixelsPerMm-margin);
+        a.skipTo=outer*pixelsPerMm+margin;
+    }
+    return a;
 }
 
-void arc(PointMark& mark,const HazardSymbols& symbols,const ChartBaseView& view,double density,double displayMm,
-         int scamin,const ArcInstruction& source)
+namespace {
+// 通用 CA 和灯光扇区共用相同的着色器顶点格式、轮廓与虚线笔迹。
+void submitArc(PointMark& mark,const HazardSymbols& symbols,const ChartBaseView& view,
+               const std::string& color,const ArcLayout& a)
 {
-    const auto rgb=symbols.areas().color(source.color).value_or(std::array<std::uint8_t,3>{});
-    const auto a=layoutArc(source,density,displayMm,view.worldPixels,scamin);
+    const auto rgb=symbols.areas().color(color).value_or(std::array<std::uint8_t,3>{});
     const double radius=a.radius, start=a.start, sweep=a.sweep;
     const auto ring=[&](double thickness,float r,float g,float b) {
         const auto vertex=[&](double x,double y)->Vertex {
@@ -89,5 +112,20 @@ void arc(PointMark& mark,const HazardSymbols& symbols,const ChartBaseView& view,
         const auto v0=vertex(start,-1),v1=vertex(end,-1),v2=vertex(start,1),v3=vertex(end,1);
         mark.graphics.vertices.insert(mark.graphics.vertices.end(),{v0,v1,v2,v2,v1,v3});
     });
+}
+}
+
+// NEWOBJ 等原始 CA 继续遵循固定版的整毫米参数规则。
+void arc(PointMark& mark,const HazardSymbols& symbols,const ChartBaseView& view,double density,double displayMm,
+         int scamin,const ArcInstruction& source)
+{
+    submitArc(mark,symbols,view,source.color,layoutArc(source,density,displayMm,view.worldPixels,scamin));
+}
+
+// LIGHTS 的图形和命中范围使用同一组物理像素参数。
+void lightArc(PointMark& mark,const HazardSymbols& symbols,const ChartBaseView& view,double density,double displayMm,
+              int scamin,const LightGraphic& graphic)
+{
+    submitArc(mark,symbols,view,graphic.name,layoutLightArc(graphic,density,displayMm,view.worldPixels,scamin));
 }
 }

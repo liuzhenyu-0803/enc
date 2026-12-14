@@ -10,6 +10,11 @@ struct LightGraphic {
     std::string name;
     double bearing = 0, start = 0, end = 0, radiusMm = 0, legsMm = 0;
     bool symbol = true, faint = false, flare = false;
+    // 同位灯共享屏幕限幅和无 SCAMIN 时的缩放。保留单灯初始半径，允许可见成员变化后重新排弧。
+    double nominalRadiusMm = 0, groupRadiusMm = 0, groupInnerMm = 0;
+    bool groupHasScamin = false, groupNarrow = false;
+    // 从起始方位顺时针到终止方位，跨北时只展开一次。
+    double sweep() const { return end>start ? end-start : 360.-start+end; }
 };
 // LITDSN01 按当前高度单位生成的图面灯质，详情窗可另行显示原始属性。
 std::string lightChartDescription(const FeatureInfo& light, ChartTextSettings settings = {});
@@ -30,5 +35,8 @@ struct LightSequence {
         return it==glLightBearings.end() ? symbol.bearing : it->second;
     }
 };
+// 宿主按原始 SECTR 方位绘制，包含小于一度的非零扇区。
 LightRule evaluateLight(const FeatureInfo& light, GeoPoint position, LightSequence& sequence, ChartTextSettings settings = {});
+// 独立回归入口保留固定版 OpenCPN 的整圈阈值与一位小数 CA 指令。
+LightRule evaluateOpenCpnLight(const FeatureInfo& light, GeoPoint position, LightSequence& sequence, ChartTextSettings settings = {});
 }

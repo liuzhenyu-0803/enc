@@ -36,12 +36,16 @@ struct ChartDrawRange {
     float strokeWidth=0;
     bool screenCoverage=false; // 在片元着色器中按有效覆盖裁剪符号与文字。
     std::optional<double> soundingDepth; // 本段数字或附记所属测点的原始米制深度。
+    bool acrossCells=false; // 由灯位唯一归属，笔迹受整幅拼图的有效覆盖约束。
+    // 各单元按同一次序提交填充、边界和线，再分优先级提交点符号。
+    int stage() const { return fill ? 0 : primitive==1 ? 2+priority : 1; }
 };
 
 // 同一 SOUNDG 记录可有多个测点，命中值取自当前实际覆盖点击位置的图元。
 struct ChartObjectHit {
     int objectIndex;
     std::optional<double> soundingDepth;
+    int stage=0;
 };
 
 // 保存裁剪后的显示几何。点选沿本帧真正提交的三角形逆序检查，覆盖孔洞自然保留。
@@ -50,7 +54,9 @@ struct ChartBaseMesh {
     std::vector<ChartDrawRange> ranges;
     std::vector<Vertex> strokes; // 成对的真实 GL_LINES 端点，拾取和窄线设备复用对应三角形。
     // x、y 为相对相机中心、向东向南的归一化世界坐标。
-    std::vector<ChartObjectHit> objectHitsAt(double x, double y, int priority = -1, double worldPixels = 1., bool covered = true) const;
+    // 落在邻幅时只查询跨幅笔迹，落在整幅拼图以外时只查询允许伸出外缘的笔迹。
+    std::vector<ChartObjectHit> objectHitsAt(double x, double y, int priority = -1, double worldPixels = 1.,
+                                            bool covered = true, bool adjacent = false) const;
     std::vector<int> objectsAt(double x, double y, int priority = -1, double worldPixels = 1., bool covered = true) const;
 };
 

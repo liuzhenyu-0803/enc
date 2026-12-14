@@ -1,5 +1,19 @@
 # 原生灯光和航渡线整幅对照
 
+## 窄扇区和跨图幅点选
+
+US5BALBA 第 6 版更新 3 的 Curtis Bay Channel Directional Sector Light 位于 39.2211747°N、76.5763294°W。五条相邻的 LIGHTS 记录从 266.8° 延续到 270.2°。原始方位从海上望向灯位，图上从灯位向外绘制时反转 180°，五段合起来占 86.8° 至 90.2°。同位的 #25 为独立灯芒。
+
+| LIGHTS 记录 | 海图扇界 | 图面色带 |
+|---|---|---|
+| #28、#33 | 266.8° 至 267.6°、267.6° 至 268.3° | 红 |
+| #34 | 268.3° 至 268.7° | 黄，代表白光 |
+| #22、#27 | 268.7° 至 269.4°、269.4° 至 270.2° | 绿 |
+
+固定版 OpenCPN 的旧程序把小于 1° 的扇区并入整圈分支。SDK 保留独立的原版指令对照，实际绘图取原始扇界。相邻扇区在同一半径上拼接。同位方位重叠时先画宽扇区，窄扇区向外排，每层间隔 5 mm，整组再用浮点比例适配物理屏宽。5 mm 是本项目的布局选择。扇界虚线在窄色带处断开，避免盖住颜色。[IHO 对旧扇区规则的更正](https://docs.iho.int/mtg_docs/com_wg/DIPWG/DIPWG_Misc/S-52_Maintenance_Documents/MD05_Jan2008.pdf#page=47) · [上游程序](../../third_party/opencpn/portrayal/lights.inc)
+
+原生拼图按灯位分配归属。各幅先提交填充、边界与线，再依显示优先级提交点符号，最后提交文字。灯光与灯质注记使用拼图有效覆盖并集，拾取按相反顺序查同一帧的笔迹。在 360 DPI、屏宽 113 mm、1∶20 000 的接缝测试中，灯弧进入 US5BALBB 后优先命中西幅的灯光，仍能查到东幅底层要素。排除灯位或在弧线下方挖出覆盖孔洞时，相应笔迹与命中一起消失。[接缝测试](../../tests/native_quilt_test.cpp) · [扇界和同位灯测试](../../tests/native_lights_test.cpp)
+
 ## 固定海图
 
 S-64 的 AA5STNDR，版次 1、更新 0，固定相机为 10.1535°E、10.1486°N，实测 0.7201440382242202 px/m。参考图由两个独立启动的 OpenCPN 5.14.2 发行版进程在 OVERLAY_CHARTS 阶段读取相同的 OpenGL 目标，各自建立 SENC。SDK 原生图层另行解析原始单元、绘制海图，只有字体由 Windows 宿主提供。固定 Intel Arc、192 DPI、3072 px / 312 mm、MSAA 0，2122 × 1203 的 2,552,766 个 RGB 像素全部相同，最大通道差 0。RGB 的 SHA-256 为 `38764a0bbae89d8bcb48962196a57beefd749909f66f9decc3cf40fd64df3f25`。[发行版原图](../../tests/data/portrayal-reference/aa5stndr-lights-opencpn-gl.png) · [帧清单与输入摘要](../../tests/data/portrayal-reference/aa5stndr-lights-opencpn-gl.json)

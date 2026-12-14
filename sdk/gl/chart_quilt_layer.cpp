@@ -84,21 +84,27 @@ struct ChartQuiltOwnership {
 };
 
 std::string ChartQuiltFrame::cellAt(GeoPoint point) const {
-    if (!std::isfinite(point.lon) || !std::isfinite(point.lat) || std::abs(point.lat)>85.0511287798066) return {};
-    double x=.5+point.lon/360.;
+    const auto index=ownerAt(point,true);
+    return index<visible_.size() ? visible_[index] : std::string{};
+}
+// 共边上的点由选图次序靠前的单元接收，视口外的灯位同样按有效覆盖判定。
+std::size_t ChartQuiltFrame::ownerAt(GeoPoint point,bool checkViewport) const {
+    if (!std::isfinite(point.lon) || !std::isfinite(point.lat) || std::abs(point.lat)>85.0511287798066) return owned_.size();
+    double x=(point.lon+180.)/360.;
     x+=std::round(view_.centerX-x);
     const double y=.5-std::asinh(std::tan(point.lat*pi/180.))/(2*pi);
-    if (std::abs(x-view_.centerX)>view_.width*.5/view_.worldPixels ||
-        std::abs(y-view_.centerY)>view_.height*.5/view_.worldPixels) return {};
+    if (checkViewport && (std::abs(x-view_.centerX)>view_.width*.5/view_.worldPixels ||
+        std::abs(y-view_.centerY)>view_.height*.5/view_.worldPixels)) return owned_.size();
     for (std::size_t i=0;i<owned_.size();++i) {
         const auto& part=*owned_[i];
+        if (y<part.extent.MinY || y>part.extent.MaxY) continue;
         const double first=std::ceil(x-part.extent.MaxX),last=std::floor(x-part.extent.MinX);
         for (double copy=first;copy<=last;++copy) {
             const OGRPoint candidate(x-copy,y);
-            if (part.shape->Intersects(&candidate)) return visible_[i];
+            if (part.shape->Intersects(&candidate)) return i;
         }
     }
-    return {};
+    return owned_.size();
 }
 
 // 当前帧的安全线直接取自实际绘制图层。
@@ -347,18 +353,24 @@ bool ChartQuiltLayer::drawGraphics(std::shared_ptr<const ChartQuiltFrame> frame,
         (*it)->release();
         it=s.initialized.erase(it);
     }
-    // 先画粗图。归属掩膜已扣除细图，透明孔洞能保留底图或低优先图。
-    for (auto it=frame->layers_.rbegin();it!=frame->layers_.rend();++it) {
-        (*it)->setQuiltCoverage(frame->quiltCoverage_); // 指针不变时无需重新生成掩膜。
-        if (!s.initialized.count(*it)) {
+    // 先准备整幅拼图，记录真实存在的阶段。单图仍可合并相邻批次。
+    std::set<int> stages;
+    for (auto i=frame->layers_.size();i-- > 0;) {
+        const auto& layer=frame->layers_[i];
+        layer->setQuiltCoverage(frame->quiltCoverage_); // 指针不变时无需重新生成掩膜。
+        if (!s.initialized.count(layer)) {
             profile::Timer attachTimer(profile::AttachLayer);
-            (*it)->setTextRasterizer(s.rasterizer);
-            (*it)->setSoundingFontProvider(s.soundings);
-            if (!(*it)->initialize(s.resolve,s.es,error)) return false;
-            s.initialized.insert(*it);
+            layer->setTextRasterizer(s.rasterizer);
+            layer->setSoundingFontProvider(s.soundings);
+            if (!layer->initialize(s.resolve,s.es,error)) return false;
+            s.initialized.insert(layer);
         }
-        if (!(*it)->drawGraphics(frame->view_,clip,display,scheme,dpi,symbols,label,error)) return false;
+        const auto ownsLight=[&frame,i](GeoPoint position){return frame->ownerAt(position,false)==i;};
+        if (!layer->prepareGraphics(frame->view_,clip,display,scheme,dpi,symbols,label,error,ownsLight,&stages)) return false;
     }
+    // 每个阶段内先粗图后细图，避免邻幅底色覆盖已提交的灯弧。
+    for (int stage:stages)
+        for (auto it=frame->layers_.rbegin();it!=frame->layers_.rend();++it) (*it)->drawStage(stage);
     s.drawn=std::move(frame);
     return true;
 }
@@ -370,9 +382,14 @@ void ChartQuiltLayer::drawText(const std::array<int,4>& clip) {
 std::vector<QuiltFeature> ChartQuiltLayer::featuresAt(double x,double y) const {
     std::vector<QuiltFeature> result;
     const auto& f=impl_->drawn;
-    if (f) for (std::size_t i=0;i<f->layers_.size();++i)
-        for (auto& hit:f->layers_[i]->featureHitsAt(x,y))
-            result.push_back({f->visible_[i],std::move(hit.feature),hit.soundingDepth});
+    if (!f) return result;
+    // 各单元已按逆绘制顺序返回，跨单元只需按阶段稳定合并，同阶段优先细图。
+    std::vector<std::pair<std::size_t,ChartFeatureHit>> hits;
+    for (std::size_t i=0;i<f->layers_.size();++i)
+        for (auto& hit:f->layers_[i]->featureHitsAt(x,y)) hits.emplace_back(i,std::move(hit));
+    std::stable_sort(hits.begin(),hits.end(),[](const auto& a,const auto& b){return a.second.stage>b.second.stage;});
+    result.reserve(hits.size());
+    for (auto& [i,hit]:hits) result.push_back({f->visible_[i],std::move(hit.feature),hit.soundingDepth});
     return result;
 }
 void ChartQuiltLayer::release() {

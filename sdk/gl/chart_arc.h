@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+namespace enc { struct LightGraphic; }
 namespace enc::gl::lights {
 // 毫米单位的圆弧、扇腿和原始轮廓参数。
 struct ArcInstruction {
@@ -19,9 +20,12 @@ struct ArcInstruction {
 // 解析后的顺时针方位和屏幕物理像素。
 struct ArcLayout {
     double start, sweep, radius, width, border, legs, dash, gap;
+    double skipFrom=0, skipTo=0; // 窄弧色带所在的半径区间，扇腿在此断开。
 };
 std::optional<ArcInstruction> parseArc(const std::vector<std::string>& args);
 ArcLayout layoutArc(const ArcInstruction& source,double density,double displayMm,double worldPixels,int scamin);
+// LIGHTS 的同位组在同一个物理尺寸下布局，保留每段方位与层间距。
+ArcLayout layoutLightArc(const LightGraphic& graphic,double density,double displayMm,double worldPixels,int scamin);
 // 剪去扇腿上屏外的距离区间，保留首划相位和靠近视口的实段。
 template<class Emit> void arcDashes(const ArcLayout& a,const std::array<double,4>& clip,Emit append)
 {
@@ -38,8 +42,15 @@ template<class Emit> void arcDashes(const ArcLayout& a,const std::array<double,4
         };
         if (!limit(x,clip[0]-2,clip[2]+2) || !limit(y,clip[1]-2,clip[3]+2)) continue;
         const double period=a.dash+a.gap;
-        for (double t=std::floor(first/period)*period;t<last;t+=period)
-            if (t+a.dash>=first) append(x,y,t,std::min(a.legs,t+a.dash));
+        for (double t=std::floor(first/period)*period;t<last;t+=period) {
+            const double end=std::min(a.legs,t+a.dash);
+            if (end<first) continue;
+            if (t>=a.skipTo || end<=a.skipFrom) append(x,y,t,end);
+            else {
+                if (t<a.skipFrom) append(x,y,t,a.skipFrom);
+                if (end>a.skipTo) append(x,y,a.skipTo,end);
+            }
+        }
     }
 }
 } // namespace enc::gl::lights

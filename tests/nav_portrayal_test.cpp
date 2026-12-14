@@ -134,6 +134,42 @@ private slots:
         QCOMPARE(recordIds(query({55, 81})), QVector<int>({2, 1}));
     }
 
+    // 同位重叠弧共用 96 毫米显示宽度的上限，绘制和查询都应保留内外两层。
+    void overlappingLightSectors()
+    {
+        enc::DayChart chart;
+        const auto wide=addRecord(chart,"LIGHTS",21);
+        const auto narrow=addRecord(chart,"LIGHTS",22);
+        chart.objects[wide].attributes={{"SECTR1","250"},{"SECTR2","290"},{"COLOUR","3"},{"VALNMR","9"}};
+        chart.objects[narrow].attributes={{"SECTR1","260"},{"SECTR2","280"},{"COLOUR","4"},{"VALNMR","9"}};
+        chart.navPoints={{geoPoint(80,80),wide,12000},{geoPoint(80,80),narrow,12000}};
+        DayPortrayal portrayal(chart,0);
+        enc::DepthDisplaySettings settings;
+        settings.displayWidthMm=96.;
+        settings.textGroups.clear();
+        for (const int ratio : {1,2}) {
+            settings.displayPixelsPerMm=8.*ratio;
+            QImage frame(320*ratio,180*ratio,QImage::Format_ARGB32_Premultiplied);
+            frame.setDevicePixelRatio(ratio);
+            frame.setDotsPerMeterX(qRound(96./.0254));
+            frame.setDotsPerMeterY(qRound(96./.0254));
+            frame.fill(Qt::transparent);
+            QPainter painter(&frame);
+            painter.setTransform(projection);
+            portrayal.paint(painter,coverage(),world,settings,12000);
+            painter.end();
+            // 10、15 毫米的同位弧等比缩为 6.4、9.6 毫米，正东距标位 51.2、76.8 逻辑像素。
+            const auto hits=[&](int x) {
+                return recordIds(portrayal.hitTest({double(x),80},projection,coverage(),world,settings,12000,96,ratio));
+            };
+            QCOMPARE(frame.pixelColor(131*ratio,80*ratio),enc::qt::chartColor(enc::ColorScheme::Day,enc::ChartColor::LITRD));
+            QCOMPARE(frame.pixelColor(157*ratio,80*ratio),enc::qt::chartColor(enc::ColorScheme::Day,enc::ChartColor::LITGN));
+            QCOMPARE(hits(131),QVector<int>{21});
+            QCOMPARE(hits(157),QVector<int>{22});
+            QVERIFY(hits(144).isEmpty());
+        }
+    }
+
     // 原表 DPRI 为浮标 8、昼标 7、等深线 5。安全等深线仅改变类别和线型。
     void safetyAndDaymarkPriority()
     {

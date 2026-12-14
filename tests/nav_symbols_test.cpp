@@ -201,7 +201,11 @@ private slots:
         const auto narrow = enc::qt::compileNavSymbol(f);
         QCOMPARE(narrow.label, QStringLiteral("Alt"));
         QCOMPARE(enc::qt::lightDescription(f),QStringLiteral("Al WG 268.7°–269.4°"));
-        QVERIFY(enc::qt::hitNavSymbol(narrow, {0, -38}, 96, 0.6));
+        // 不足 1° 的弧只覆盖东侧的实际扇界，北侧不能再命中旧整环。
+        const std::set<int> noText;
+        QVERIFY(enc::qt::hitNavSymbol(narrow, {38,-.62}, 96, 0, &noText));
+        QVERIFY(!enc::qt::hitNavSymbol(narrow, {38,1}, 96, 0, &noText));
+        QVERIFY(!enc::qt::hitNavSymbol(narrow, {0,-38}, 96, .6, &noText));
         f = {"TOPMAR", "", 578, {{"TOPSHP", "3"}, {"COLOUR", "3"}}};
         const auto ordinary = enc::qt::compileNavSymbol(f);
         QVERIFY(ordinary.parts.empty());
@@ -276,7 +280,7 @@ private slots:
         }
     }
 
-    // 固定版同位短程灯都以 135° 作图，扇区半径只看射程，遮蔽弧用棕色细笔。
+    // 独立预览保留短程灯芒角度、单灯名义半径与遮蔽弧的棕色细笔。
     void combinedLights()
     {
         enc::FeatureInfo f{"LIGHTS","",1,{{"COLOUR","11"}}};

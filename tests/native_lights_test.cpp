@@ -55,7 +55,7 @@ private slots:
             LightSequence sequence;
             for (std::size_t i=0;i<source.navPoints.size();++i) {
                 const auto& point=source.navPoints[i];
-                const auto rule=evaluateLight(source.objects[point.objectIndex],point.position,sequence);
+                const auto rule=evaluateOpenCpnLight(source.objects[point.objectIndex],point.position,sequence);
                 const auto& g=rule.graphic;
                 auto commands=expected[source.navPoints[i].objectIndex].split(';');
                 QCOMPARE(commands.takeFirst(),QByteArray());
@@ -90,6 +90,133 @@ private slots:
             }
         };
         verify(chart);
+    }
+    // 精确端点须跨过原始或反向方位的北点，也须保留两端在 CA 中舍入相同的短弧。
+    void sectorLimits() {
+        LightSequence sequence;
+        const auto light=[&](const char* first,const char* last,const char* colour,const char* vis="") {
+            FeatureInfo f{"LIGHTS","",1,{{"SECTR1",first},{"SECTR2",last},{"COLOUR",colour},{"LITVIS",vis}}};
+            return evaluateLight(f,{},sequence).graphic;
+        };
+        const auto north=light("359.98","0.02","3");
+        QCOMPARE(north.start,179.98); QCOMPARE(north.end,180.02);
+        QVERIFY(std::abs(north.sweep()-.04)<1.e-10);
+        const auto wrap=light("179.99","180.02","1,4");
+        QCOMPARE(wrap.start,359.99);
+        QVERIFY(std::abs(wrap.sweep()-.03)<1.e-10);
+        const auto regular=light("350.74","20.36","1");
+        QCOMPARE(regular.start,170.74); QCOMPARE(regular.end,200.36);
+        const auto faint=light("0","0.5","3","1,7");
+        QVERIFY(faint.faint && faint.name=="CHBRN");
+        QVERIFY(light("0","0.5","11").name=="LITYW");
+        QVERIFY(light("0","0.5","9").name=="CHMGD");
+        for (const auto& g:{light("0","360","3"),light("110","110","3"),light("360","0","3")}) {
+            QVERIFY(!g.symbol && g.name=="LITRD");
+            QCOMPARE(g.sweep(),360.); QCOMPARE(g.legsMm,0.); QCOMPARE(g.radiusMm,11.);
+        }
+        QVERIFY(light("","","4").flare);
+        QVERIFY(light("270","","4").flare);
+    }
+
+    // Curtis Bay 五段真实扇界在两种屏幕上同径拼接，白光和两侧红绿光都不会被扇腿覆盖。
+    void curtisBaySectors() {
+        const auto symbols=HazardSymbols::load(ENC_S52_TEST_DATA_DIR,ColorScheme::Day);
+        const char* limits[]={"266.8","267.6","268.3","268.7","269.4","270.2"};
+        const char* colours[]={"3","1,3","1","1,4","4"};
+        const char* expected[]={"LITRD","LITRD","LITYW","LITGN","LITGN"};
+        DayChart chart;
+        for (int i=0;i<5;++i) {
+            chart.objects.push_back({"LIGHTS","",i+1,{{"COLOUR",colours[i]},{"SECTR1",limits[i]},{"SECTR2",limits[i+1]}}});
+            chart.navPoints.push_back({{0,0},i,29999});
+        }
+        chart.objects.push_back({"LIGHTS","",6,{{"COLOUR","1"},{"LITCHR","2"}}});
+        chart.navPoints.push_back({{0,0},5,29999});
+        LightMarks marks(chart);
+        DepthDisplaySettings settings;
+        for (double dpi:{420.,359.646}) {
+            const double density=dpi/25.4,width=dpi==420. ? 1080. : 1600.;
+            settings.displayWidthMm=width/density;
+            const auto out=marks.layout({.5,.5,36000000.,width,1200.,6500.},settings,dpi,symbols);
+            QCOMPARE(out.size(),std::size_t(6));
+            QVERIFY(marks.ruleForObject(5)->graphic.flare);
+            for (const auto& mark:out) {
+                const int i=mark.graphics.objectIndex;
+                if (i==5) continue;
+                const auto& g=marks.ruleForObject(i)->graphic;
+                QVERIFY(!g.symbol && g.name==expected[i]);
+                QCOMPARE(g.start,QString::fromLatin1(limits[i]).toDouble()-180.);
+                QCOMPARE(g.end,QString::fromLatin1(limits[i+1]).toDouble()-180.);
+                const auto a=lights::layoutLightArc(g,density,settings.displayWidthMm,36000000.,29999);
+                QCOMPARE(a.radius,std::min(width/10.,10.*density));
+                const auto& vertices=mark.graphics.vertices;
+                QVERIFY(vertices.size()>12);
+                QCOMPARE(vertices[6].v,float(a.radius));
+                QCOMPARE(vertices[6].dashPeriod,float(g.start*std::acos(-1.)/180.));
+                QCOMPARE(vertices[6].dashFraction,float(g.end*std::acos(-1.)/180.));
+                for (std::size_t j=12;j+1<vertices.size();j+=6) {
+                    const auto r=[](const Vertex& v) { return std::hypot(v.dx,v.dy); };
+                    QVERIFY(r(vertices[j])>a.radius+a.border*.5 || r(vertices[j+1])<a.radius-a.border*.5);
+                }
+            }
+        }
+    }
+    // 跨北扇区与相邻扇区可以同径，内嵌扇区外移。切换 SCAMIN 后重新分组不得累计偏移。
+    void overlappingSectors() {
+        const auto symbols=HazardSymbols::load(ENC_S52_TEST_DATA_DIR,ColorScheme::Day);
+        DayChart chart;
+        chart.objects={
+            {"LIGHTS","",1,{{"SECTR1","179.9"},{"SECTR2","180.3"},{"COLOUR","1"}}},
+            {"LIGHTS","",2,{{"SECTR1","170"},{"SECTR2","190"},{"COLOUR","3"}}},
+            {"LIGHTS","",3,{{"SECTR1","190"},{"SECTR2","220"},{"COLOUR","4"},{"VALNMR","18"}}}};
+        chart.navPoints={{{0,0},0,8000},{{0,0},1,50000},{{0,0},2,0}};
+        LightMarks marks(chart);
+        DepthDisplaySettings settings;
+        settings.visibility.useScamin=true;
+        const auto radius=[&](int i) {
+            const auto& g=marks.ruleForObject(i)->graphic;
+            return lights::layoutLightArc(g,16.,65.5,1000.,chart.navPoints.at(i).scaleMinimum).radius;
+        };
+        for (const int scale:{5000,30000,5000}) {
+            marks.prepareVisible(0.,1.,-1.,1.,1000.,scale,settings,symbols.rules(),{});
+            QVERIFY(marks.ruleForObject(1) && marks.ruleForObject(2));
+            QCOMPARE(radius(1),radius(2));
+            if (scale==5000) {
+                QVERIFY(marks.ruleForObject(0));
+                QCOMPARE(marks.maxArcRadiusMm(),20.);
+                QCOMPARE(radius(0),6.55*16.);
+                QCOMPARE(radius(1),radius(0)*.75);
+            } else {
+                QCOMPARE(marks.maxArcRadiusMm(),15.);
+                QCOMPARE(radius(1),6.55*16.);
+            }
+        }
+    }
+
+    // 三盏真正的全周灯即使同位且小屏限幅，也保持各自的色带和共同的物理比例。
+    void concentricCircles() {
+        const auto symbols=HazardSymbols::load(ENC_S52_TEST_DATA_DIR,ColorScheme::Day);
+        DayChart chart;
+        for (const auto* colour:{"4","3","1"}) {
+            const int i=int(chart.objects.size());
+            chart.objects.push_back({"LIGHTS","",i+1,{{"COLOUR",colour},{"VALNMR","10"}}});
+            chart.navPoints.push_back({{0,0},i,0});
+        }
+        LightMarks marks(chart);
+        marks.prepareVisible(0.,1.,-1.,1.,1000.,5000.,{},symbols.rules(),{});
+        for (const auto width:{65.5,113.,312.}) {
+            double last=0;
+            for (int i=0;i<3;++i) {
+                QVERIFY(marks.ruleForObject(i));
+                const auto& g=marks.ruleForObject(i)->graphic;
+                const auto a=lights::layoutLightArc(g,16.,width,1000.,0);
+                QCOMPARE(a.sweep,360.); QCOMPARE(a.legs,0.);
+                QCOMPARE(a.radius,std::min(width/10.,20.)*16.*.5*g.radiusMm/g.groupRadiusMm);
+                QVERIFY(a.radius-last>a.border);
+                last=a.radius;
+                const auto box=lightGraphicBounds(g,nullptr,1000.,0,16.,width);
+                QVERIFY(box); QCOMPARE(box->right,a.radius);
+            }
+        }
     }
     // A、C 的点位和灯色相同，源序中间的 B 在远处。预期来自独立原函数的实际调用次序。
     void firstVisibleOrder() {
@@ -260,13 +387,13 @@ private slots:
         QVERIFY(out[1].labels.empty());QCOMPARE(out[2].labels.front().yOffset,1);
         QCOMPARE(QString::fromStdString(out[2].labels.front().text),QString("Fl 5s"));
         QVERIFY(!out[2].graphicsAtlas && out[2].graphics.vertices.front().u<-1.5f);
-        // 窄窗口仍受同一显示器标定；在真正的小屏上用整毫米限幅。
+        // 窄窗口仍受同一显示器标定，真正的小屏按浮点毫米限幅。
         view.width=700;settings.displayWidthMm=312.;
         const auto desktop=marks.layout(view,settings,192.,symbols).back().graphics.vertices.front();
         QCOMPARE(desktop.v,out[2].graphics.vertices.front().v);
         settings.displayWidthMm=73.;
         const auto mobile=marks.layout(view,settings,192.,symbols).back().graphics.vertices.front();
-        QCOMPARE(mobile.v,float(7*settings.displayPixelsPerMm));
+        QCOMPARE(mobile.v,float(7.3*settings.displayPixelsPerMm));
         settings.showLightDescriptions=false;
         for(const auto& mark:marks.layout(view,settings,192.,symbols)) QVERIFY(mark.labels.empty());
         view.centerX=.6;QVERIFY(marks.layout(view,settings,192.,symbols).empty());

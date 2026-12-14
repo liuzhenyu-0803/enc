@@ -1,44 +1,48 @@
 // 灯光符号与显示库色名，灯弧和界线按从海上观测的真方位绘制。
 #include "nav_parts.h"
+#include "../gl/chart_arc.h"
 #include <enc/light_procedure.h>
 #include "nav_flare.h"
 #include "lookup_graphics.h"
-#include <algorithm>
-#include <cmath>
 
 namespace enc::qt::nav {
 namespace {
 constexpr double mm = 96. / 25.4;
 
-// 方位从真北顺时针量取，海图投影已经转换成屏幕向下的纵轴。
-QPointF bearingPoint(double radius, double degrees)
+// 由外弧和反向内弧封闭色带，径向切口不加圆帽，避免相邻窄扇区互相盖住。
+QPainterPath band(const gl::lights::ArcLayout& arc, double width, double pixelsPerUnit)
 {
-    const double r = degrees * 3.14159265358979323846 / 180.;
-    return {radius * std::sin(r), -radius * std::cos(r)};
+    const auto circle=[&](double radius) {
+        const double r=radius/pixelsPerUnit;
+        return QRectF(-r,-r,2*r,2*r);
+    };
+    const auto outer=circle(arc.radius+width*.5);
+    const double inner=arc.radius-width*.5, start=90.-arc.start;
+    QPainterPath path;
+    path.arcMoveTo(outer,start);
+    path.arcTo(outer,start,-arc.sweep);
+    if (inner>0) path.arcTo(circle(inner),start-arc.sweep,arc.sweep);
+    else path.lineTo(0,0);
+    path.closeSubpath();
+    return path;
 }
 
-// 以固定的显示尺寸画灯光范围示意弧，只有边界的方向具有地理意义。
-void arc(NavSymbol& symbol, double radius, double start, double sweep, ChartColor colour, bool faint = false)
-{
-    const QRectF circle(-radius, -radius, 2 * radius, 2 * radius);
-    QPainterPath path;
-    path.arcMoveTo(circle, 90 - start);
-    path.arcTo(circle, 90 - start, -sweep);
-    stroke(symbol,path,ChartColor::OUTLW,4 + (faint ? 1 : 2) * mm);
-    stroke(symbol,path,colour,(faint ? 1 : 2) * mm);
-}
-
-// 方位线使用分段笔迹，让绘制和点选同时保留虚线空隙。
-void leg(NavSymbol& symbol, double angle, double lengthMm)
+// 复用原生图层的扇腿分段和色带留空，按两物理像素宽的矩形收集可点选笔迹。
+QPainterPath legs(const gl::lights::ArcLayout& arc,double pixelsPerUnit)
 {
     QPainterPath path;
-    const double length=lengthMm*mm;
-    const double dash=std::max(4.,2.*int(3.6*mm/3.)), gap=std::max(4.,2.*int(1.8*mm/3.));
-    for (double r=0; r<length; r+=dash+gap) {
-        path.moveTo(bearingPoint(r,angle));
-        path.lineTo(bearingPoint(std::min(length,r+dash),angle));
-    }
-    stroke(symbol,path,ChartColor::OUTLW,2);
+    path.setFillRule(Qt::WindingFill);
+    gl::lights::arcDashes(arc,{-arc.legs,-arc.legs,arc.legs,arc.legs},[&](double x,double y,double from,double to) {
+        const auto point=[&](double d,double side) {
+            return QPointF(d*x-side*y,d*y+side*x)/pixelsPerUnit;
+        };
+        path.moveTo(point(from,-1));
+        path.lineTo(point(to,-1));
+        path.lineTo(point(to,1));
+        path.lineTo(point(from,1));
+        path.closeSubpath();
+    });
+    return path;
 }
 
 // 直接复用显示库矢量的真实笔迹、定位点及透明度；点选使用相同轮廓。
@@ -84,18 +88,17 @@ void lightSymbol(NavSymbol& symbol, const char* name, double bearing = 0)
 }
 
 // Qt 命中轮廓和灯光图示都使用同一组便携条件过程输出。
-void addLight(NavSymbol& symbol, const LightGraphic& graphic)
+void addLight(NavSymbol& symbol, const LightGraphic& graphic, double density, double displayMm,
+              double worldPixels, int scamin, double pixelsPerUnit)
 {
     if (graphic.symbol) {
         lightSymbol(symbol,graphic.name.c_str(),graphic.bearing);
         return;
     }
-    const double sweep=graphic.end>graphic.start ? graphic.end-graphic.start : graphic.end+360-graphic.start;
+    const auto arc=gl::lights::layoutLightArc(graphic,density,displayMm,worldPixels,scamin);
     const auto ink=graphic.faint ? ChartColor::CHBRN : lightInkColor(QString::fromStdString(graphic.name));
-    arc(symbol,graphic.radiusMm*mm,graphic.start,sweep,ink,graphic.faint);
-    if (graphic.legsMm > 0) {
-        leg(symbol,graphic.start,graphic.legsMm);
-        leg(symbol,graphic.end,graphic.legsMm);
-    }
+    fill(symbol,band(arc,arc.border,pixelsPerUnit),ChartColor::OUTLW);
+    fill(symbol,band(arc,arc.width,pixelsPerUnit),ink);
+    if (arc.legs>0) fill(symbol,legs(arc,pixelsPerUnit),ChartColor::OUTLW);
 }
 }

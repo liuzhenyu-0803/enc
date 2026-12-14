@@ -9,6 +9,7 @@
 #include "gl_area_pattern.h"
 #include "depth_symbols.h"
 #include "geo_path.h"
+#include "nav_parts.h"
 #include <enc/day_chart.h>
 
 #include <QPainter>
@@ -463,13 +464,22 @@ std::size_t DayPortrayal::paint(QPainter& painter, const QPainterPath& coverage,
     return pass == ChartPass::Text ? ordered.size() : candidates.size();
 }
 
-// DC 使用当前对象的 ORIENT；GL 重放同一宿主首次绘制该查找行和色引用时的角度。
-const NavSymbol& DayPortrayal::displayNavSymbol(const Item& item,const DepthDisplaySettings& settings,bool gl,NavSymbol& rotated) const
+// 两种后端共用同位灯的扇区布局，只有 GL 需要复用同一查找行和色引用的首次灯芒角度。
+const NavSymbol& DayPortrayal::displayNavSymbol(const Item& item,const DepthDisplaySettings& settings,bool gl,
+                                               NavSymbol& rotated,const QTransform& transform,double dpi,double ratio) const
 {
     const auto& source=navSymbols_[item.symbolIndex];
-    if (!gl || !lights_) return source;
+    if (!lights_) return source;
     const auto* light=lights_->ruleForObject(item.objectIndex);
-    if (!light || (!light->graphic.flare && light->graphic.name!="LIGHTS82")) return source;
+    if (!light) return source;
+    if (!light->graphic.symbol) {
+        const double density=settings.displayPixelsPerMm>0 ? settings.displayPixelsPerMm : dpi*ratio/25.4;
+        const double worldPixels=std::hypot(transform.m11(),transform.m12())*360.*ratio;
+        rotated.priority=source.priority;
+        nav::addLight(rotated,light->graphic,density,settings.displayWidthMm,worldPixels,item.scaleMinimum,dpi*ratio/96.);
+        return rotated;
+    }
+    if (!gl || (!light->graphic.flare && light->graphic.name!="LIGHTS82")) return source;
     const auto table=settings.simplifiedPoints ? LookupTable::Simplified : LookupTable::Paper;
     const auto* rule=lookupEngine().find(objects_[item.objectIndex],table);
     if (!rule) return source;
@@ -510,7 +520,9 @@ void DayPortrayal::drawItem(QPainter& painter, const Item& item, const QTransfor
         static const std::set<int> noText;
         const auto& allowed = text ? text->groups : settings.navigationTextGroups(objects_[item.objectIndex].objectClass);
         NavSymbol rotated;
-        drawNavSymbol(painter, displayNavSymbol(item,settings,glHit || painter.paintEngine()->type()==QPaintEngine::OpenGL2,rotated), transform.map(item.bounds.topLeft()), dpi, scheme,
+        const auto& symbol=displayNavSymbol(item,settings,glHit || painter.paintEngine()->type()==QPaintEngine::OpenGL2,
+                                            rotated,transform,dpi,painter.device()->devicePixelRatioF());
+        drawNavSymbol(painter, symbol, transform.map(item.bounds.topLeft()), dpi, scheme,
                       pass == PaintPass::Details ? &noText : &allowed, settings.displayPixelsPerMm, pass == PaintPass::Labels,symbolScale);
         return;
     }
