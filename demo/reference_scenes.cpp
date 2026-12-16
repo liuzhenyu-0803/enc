@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFileInfo>
+#include <QPushButton>
 #include <QSignalBlocker>
 #include <QStatusBar>
 #include <algorithm>
@@ -43,6 +44,7 @@ struct ReferenceScene {
 };
 
 constexpr ReferenceScene scenes[] = {
+    {"simulation", "模拟航行 · 巴尔的摩港", harbor, {-76.5739, 39.2153}, 12000, false},
     {"native-gl-chart", "原生 OpenGL · 巴尔的摩港完整海图", harbor, wreck352, 6093, false},
     {"native-gl-s64-hazards", "原生 OpenGL · 安全设置与水下危险物", base, {9.84318, 10.00525}, 12000, false},
     {"native-gl-harbor", "原生 OpenGL · 港图水深、陆地与岸线", harbor, wreck352, 6093, false},
@@ -138,18 +140,20 @@ bool MainWindow::replayReferenceScene(const QString& id, bool locateSample)
     }
     const auto& expected = scene->cell;
     const bool quilt = id == QLatin1String("mercator-quilt");
-    const auto missing = quilt ? tr("请打开同时包含西港 US5BALBA、东港 US5BALBB 和沿岸 US3MD1AA 的目录（构建目录下 fixtures）。")
+    const bool simulation = id == QLatin1String("simulation");
+    const bool multiple = quilt || simulation;
+    const auto missing = multiple ? tr("请打开同时包含西港 US5BALBA、东港 US5BALBB 和沿岸 US3MD1AA 的目录（构建目录下 fixtures）。")
                          : tr("请打开 %1 第 %2 版、更新 %3 所在目录（构建目录下 %4）。")
                          .arg(QLatin1String(expected.id)).arg(expected.edition).arg(expected.update)
                          .arg(QLatin1String(expected.directory));
     const int index = referenceCellIndex(catalog_.get(), expected.id);
-    const auto* samples = quilt ? quiltSamples : &expected;
-    const auto count = quilt ? std::size(quiltSamples) : 1;
+    const auto* samples = multiple ? quiltSamples : &expected;
+    const auto count = multiple ? std::size(quiltSamples) : 1;
     for (std::size_t i = 0; i < count; ++i) {
         const auto& sample = samples[i];
         const int cellIndex = i == 0 ? index : referenceCellIndex(catalog_.get(), sample.id);
         if (cellIndex < 0) {
-            const auto directory = locateSample ? exampleDirectory(expected, quilt) : QString();
+            const auto directory = locateSample ? exampleDirectory(expected, multiple) : QString();
             if (!directory.isEmpty()) {
                 openDirectory(directory, id);
                 return true;
@@ -189,6 +193,7 @@ bool MainWindow::replayReferenceScene(const QString& id, bool locateSample)
     }
     delete overlayScene_.data();
     showPanel(nullptr);
+    simulationButton_->setChecked(false);
     selectCell(index);
     // 恢复详图时由最后的相机定位统一请求一帧，避免短暂提交旧相机的请求。
     const QSignalBlocker blockLayer(dayAction_);
@@ -200,13 +205,14 @@ bool MainWindow::replayReferenceScene(const QString& id, bool locateSample)
     settings.safetyDepth = 10.0;
     settings.deepContour = 30.0;
     settings.showSoundings = scene->showSoundings;
-    settings.displayCategory = id == "s64-base" ? 0 : (&expected == &standard ? 1 : 2);
+    settings.displayCategory = id == "s64-base" ? 0 : (simulation || &expected == &standard ? 1 : 2);
     settings.simplifiedPoints = true;
     settings.symbolizedBoundaries = &expected != &harbor;
     settings.showQuality = false;
     settings.textGroups = id.startsWith("s64-") ? std::set<int>{} : std::set<int>{-1};
     map_->setDepthDisplaySettings(settings);
     map_->setView(scene->center, scene->scale);
+    if (simulation) simulationButton_->setChecked(true);
     statusBar()->showMessage(tr("已定位到%1。").arg(QString::fromUtf8(scene->title)), 8000);
     return true;
 }

@@ -21,6 +21,12 @@ option(ENC_BUILD_PC "构建 Qt 桌面 Demo 与桌面验收程序" ON)
 if(ENC_BUILD_PC)
     find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Concurrent)
 endif()
+
+# 模拟航行只复用经纬度结构，允许 Android 宿主单独链接。
+add_library(enc_nav STATIC sdk/src/navigation.cpp)
+set_target_properties(enc_nav PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(enc_nav PUBLIC sdk/include)
+
 add_library(enc_gl STATIC sdk/gl/overlay_renderer.cpp sdk/gl/map_camera.cpp sdk/gl/chart_base.cpp sdk/gl/chart_base_layer.cpp sdk/gl/chart_layer.cpp sdk/gl/chart_quilt_layer.cpp
     sdk/gl/hazard_marks.cpp sdk/gl/hazard_symbols.cpp sdk/gl/point_symbol_geometry.cpp sdk/gl/point_marks.cpp sdk/gl/point_instructions.cpp sdk/gl/hazard_edges.cpp sdk/gl/geometry_marks.cpp sdk/gl/stroke_coverage.cpp sdk/gl/chart_strokes.cpp sdk/gl/senc_stroke_path.cpp sdk/gl/base_strokes.cpp sdk/gl/area_fill.cpp)
 set_target_properties(enc_gl PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -71,10 +77,10 @@ target_compile_definitions(enc_qt PRIVATE ENC_S52_DEFAULT_DATA_DIR="${ENC_S52_DA
 add_library(enc_ui STATIC demo/main_window.cpp demo/catalog_monitor.cpp demo/tablet_interface.cpp demo/viewport_charts.cpp demo/depth_controls.cpp
     demo/feature_inspector.cpp demo/reference_scenes.cpp demo/display_controls.cpp demo/overlay_scene.cpp
     demo/overlay_basemap.cpp demo/overlay_canvas.cpp demo/quilt_scene_layer.cpp demo/native_gl_canvas.cpp
-    demo/resources/feature_categories.qrc)
+    demo/simulation_panel.cpp demo/simulation_overlay.cpp demo/resources/feature_categories.qrc)
 set_target_properties(enc_ui PROPERTIES AUTORCC ON)
 target_include_directories(enc_ui PUBLIC demo)
-target_link_libraries(enc_ui PUBLIC enc_qt PRIVATE Qt5::Concurrent GDAL::GDAL)
+target_link_libraries(enc_ui PUBLIC enc_qt PRIVATE enc_nav Qt5::Concurrent GDAL::GDAL)
 
 add_executable(EncDemo WIN32 demo/main.cpp)
 target_link_libraries(EncDemo PRIVATE enc_ui)
@@ -99,6 +105,11 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    # 直接调用核心函数验证模拟航程，无需运行地图或 Qt 窗口。
+    add_executable(navigation_test tests/navigation_test.cpp)
+    target_link_libraries(navigation_test PRIVATE enc_nav)
+    add_test(NAME navigation COMMAND navigation_test)
+
     find_package(Qt5 5.15 REQUIRED COMPONENTS Test)
     # 实机对照同一条沉船浏览路线的栅格与硬件绘制；独立运行以免无显示器环境干扰测量。
     add_executable(wreck_scene_probe tools/wreck_scene_probe.cpp)
@@ -143,7 +154,7 @@ if(BUILD_TESTING)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${quilt_archive}")
         file(ARCHIVE_EXTRACT INPUT "${quilt_archive}" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/fixtures/${cell}")
     endforeach()
-    set(enc_test_suites coverage day_chart update_chain update_ui catalog_index chart_cache chart_quilt viewport_ui
+    set(enc_test_suites coverage day_chart update_chain update_ui catalog_index chart_cache chart_quilt viewport_ui simulation_ui
         viewport_edge viewport_residency viewport_transition
         depth_reader depth_portrayal depth_ui nav_reader nav_portrayal nav_symbols nav_ui
         reference_scene chart_overlay overlay_scene mercator_overlay mercator_quilt native_overlay native_scene s52_reference wreck_reader wreck_reference wreck_portrayal
@@ -342,13 +353,13 @@ if(BUILD_TESTING)
         set_tests_properties(${enc_test_suites} PROPERTIES ENVIRONMENT_MODIFICATION
             "QT_QPA_FONTDIR=set:$ENV{SystemRoot}/Fonts;PATH=path_list_prepend:${gdal_root}/bin;PATH=path_list_prepend:${qt_bin};OSGEO4W_ROOT=set:${gdal_root};GDAL_DATA=set:${enc_gdal_data};S57_CSV=set:${enc_gdal_data};PROJ_DATA=set:${enc_proj_data};PROJ_LIB=set:${enc_proj_data}")
         # 字形度量和真实 GL 帧缓冲都需要 Windows 窗口系统。
-        set_property(TEST native_main_window native_overlay native_scene native_marks native_quilt overlay_scene mercator_overlay mercator_quilt viewport_ui depth_ui nav_ui update_ui viewport_residency coverage reference_scene display_reference obstruction_reference nav_portrayal depth_portrayal lookup_engine APPEND PROPERTY ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=set:windows")
+        set_property(TEST native_main_window simulation_ui native_overlay native_scene native_marks native_quilt overlay_scene mercator_overlay mercator_quilt viewport_ui depth_ui nav_ui update_ui viewport_residency coverage reference_scene display_reference obstruction_reference nav_portrayal depth_portrayal lookup_engine APPEND PROPERTY ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=set:windows")
         if(ENC_TEST_OPENCPN_PIXELS)
             set_property(TEST ${enc_pixel_tests} APPEND PROPERTY ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=set:windows" "QT_OPENGL=set:desktop")
         endif()
     elseif(APPLE OR DEFINED ENV{DISPLAY} OR DEFINED ENV{WAYLAND_DISPLAY})
         # 桌面会话或 Xvfb 下，使用宿主选择的 Qt 平台以便创建真实 GL 上下文。
-        set_tests_properties(native_main_window native_overlay native_scene native_marks native_quilt overlay_scene mercator_overlay mercator_quilt viewport_ui depth_ui nav_ui update_ui viewport_residency coverage reference_scene display_reference obstruction_reference nav_portrayal depth_portrayal lookup_engine PROPERTIES ENVIRONMENT
+        set_tests_properties(native_main_window simulation_ui native_overlay native_scene native_marks native_quilt overlay_scene mercator_overlay mercator_quilt viewport_ui depth_ui nav_ui update_ui viewport_residency coverage reference_scene display_reference obstruction_reference nav_portrayal depth_portrayal lookup_engine PROPERTIES ENVIRONMENT
             "QT_FORCE_STDERR_LOGGING=1;ENC_CATALOG_CACHE_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}/Testing/catalog-cache")
     endif()
 endif()

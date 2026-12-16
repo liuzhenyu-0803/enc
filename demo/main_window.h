@@ -22,6 +22,7 @@ class QTreeWidget;
 class QAction;
 class QPushButton;
 class ChartWorkspace;
+class SimulationPanel;
 class QComboBox;
 class QCheckBox;
 class QDoubleSpinBox;
@@ -102,6 +103,8 @@ private:
     QPushButton* catalogButton_;
     QPushButton* locateCellButton_;
     QPushButton* settingsButton_;
+    QPushButton* simulationButton_;
+    SimulationPanel* simulation_;
     QLabel* catalogTitle_;
     QLabel* emptyChartMessage_;
     QLabel* positionLabel_;

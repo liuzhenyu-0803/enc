@@ -2,6 +2,8 @@
 #include "main_window.h"
 #include "feature_inspector.h"
 #include "overlay_scene.h"
+#include "simulation_panel.h"
+#include "simulation_overlay.h"
 #include "senc_build_settings.h"
 #include <enc/gl/chart_quilt_layer.h>
 #include <enc/qt/chart_quilt.h>
@@ -67,6 +69,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     connect(map_,&MapView::cellPicked,this,&MainWindow::selectCell);
     connect(map_,&MapView::mapClicked,this,[this](QPointF screen) {
         if (!dayAction_->isChecked() || !catalog_ || catalog_->cells.empty()) return;
+        if (simulationButton_->isChecked()) {
+            simulation_->pick(SimulationOverlay::coordinateAt(map_,screen));
+            return;
+        }
         pickedPosition_=screen;
         inspector_->showHits(map_->featuresAt(screen),false);
         showPosition(screen);
@@ -129,6 +135,7 @@ void MainWindow::loadDirectory(const QString& path,const QString& scene,bool aut
     const QDir requested(path);
     const bool sameDirectory = !currentDirectory_.isEmpty() && requested == QDir(currentDirectory_);
     if (!sameDirectory) {
+        simulation_->clearRoute();
         selectedCellId_.clear();
         locatedCellId_.clear();
     }

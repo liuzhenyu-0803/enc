@@ -1,6 +1,8 @@
 // Qt 产品界面将目录、设置和要素面板叠在海图上，打开面板时相机保持原位。
 #include "main_window.h"
 #include "feature_inspector.h"
+#include "simulation_overlay.h"
+#include "simulation_panel.h"
 #include <enc/gl/chart_base.h>
 #include <enc/qt/map_view.h>
 
@@ -29,7 +31,6 @@
 
 namespace {
 constexpr int edge=18;
-constexpr double pi=3.14159265358979323846;
 
 // 点选标记属于界面，鼠标和触摸继续传入下面的海图。
 class ChartPin final : public QWidget {
@@ -134,6 +135,9 @@ public:
         map->setObjectName("chartView");
         map->enableNativeRendering();
         map->enableTabletInteraction();
+        // 标绘在海图之上、操作控件之下，保持地图原有的拖动与缩放手势。
+        overlay=new SimulationOverlay(map,this);
+        simulation=new SimulationPanel(overlay,this);
         pin_=new ChartPin(this);
         pin_->hide();
         notice_=new QLabel(this);
@@ -147,11 +151,15 @@ public:
     void relayout() {
         const int w=width(),h=height();
         const int right=w-edge;
+        if (!simulation->isHidden()) simulation->place(edge);
         if (controls) controls->move(right-controls->width(),std::max(edge,(h-controls->height())/2));
         if (orientation) orientation->move(right-orientation->width(),edge);
         if (scale) {
             scale->adjustSize();
             scale->move(right-scale->width(),h-edge-scale->height());
+            // 小窗下操作区占两行，比例尺移到左上，避免盖住播放键。
+            if (!simulation->isHidden() && scale->geometry().intersects(simulation->geometry()))
+                scale->move(edge,edge);
         }
         if (empty && !empty->isHidden()) {
             const auto size=QSize(std::min(390,std::max(200,w-2*edge)),205);
@@ -200,6 +208,8 @@ public:
     }
 
     enc::qt::MapView* const map;
+    SimulationOverlay* overlay;
+    SimulationPanel* simulation;
     QWidget* controls=nullptr;
     QWidget* orientation=nullptr;
     QLabel* scale=nullptr;
@@ -209,6 +219,7 @@ protected:
     void resizeEvent(QResizeEvent* event) override {
         QWidget::resizeEvent(event);
         map->setGeometry(rect());
+        overlay->setGeometry(rect());
         relayout();
     }
 
@@ -242,10 +253,13 @@ void MainWindow::buildInterface()
     const auto catalogLabel=tr("图幅目录");
     catalogButton_=tabletButton(header,catalogLabel,"catalogButton");
     settingsButton_=tabletButton(header,tr("显示设置"),"settingsButton");
-    for (auto* button:{catalogButton_,settingsButton_}) button->setCheckable(true);
+    simulationButton_=tabletButton(header,tr("模拟航行"),"simulationButton");
+    simulationButton_->setStyleSheet(QStringLiteral("QPushButton { padding: 0 10px; }"));
+    simulationButton_->setEnabled(false);
+    for (auto* button:{catalogButton_,settingsButton_,simulationButton_}) button->setCheckable(true);
     headerLayout->addWidget(title);
-    headerLayout->addSpacing(8);
     headerLayout->addWidget(catalogTitle_,1);
+    headerLayout->addWidget(simulationButton_);
     headerLayout->addWidget(catalogButton_);
     headerLayout->addWidget(settingsButton_);
     shell->addWidget(header);
@@ -254,6 +268,7 @@ void MainWindow::buildInterface()
     setCentralWidget(root);
     statusBar()->hide(); // 让命令行参考场景的消息保留给验收读取，产品视口大小固定。
     map_=workspace_->map;
+    simulation_=workspace_->simulation;
     auto display=map_->depthDisplaySettings();
     // 普通 PC 窗口的水深设置在创建输入框之前写入视口。
     display.safetyContour=8.0;
@@ -276,6 +291,15 @@ void MainWindow::buildInterface()
     dayAction_->setObjectName("dayChartAction");
     dayAction_->setCheckable(true);
     dayAction_->setChecked(true);
+    connect(dayAction_,&QAction::toggled,this,&MainWindow::updateScale);
+    connect(simulationButton_,&QPushButton::toggled,this,[this](bool active) {
+        if (active) {
+            clearFeaturePick();
+            showPanel(nullptr);
+        }
+        simulation_->activate(active);
+        workspace_->relayout();
+    });
 
     // 选图与读取日志供自动化继续观测，产品页面只呈现可以操作的状态。
     summary_=new QLabel(this);
@@ -400,7 +424,10 @@ void MainWindow::buildInterface()
     connect(catalogButton_,&QPushButton::clicked,this,[this](bool openPanel){showPanel(openPanel?catalogPanel_:nullptr);});
     connect(settingsButton_,&QPushButton::clicked,this,[this](bool openPanel){showPanel(openPanel?settingsPanel_:nullptr);});
     auto* escape=new QShortcut(QKeySequence(Qt::Key_Escape),root);
-    connect(escape,&QShortcut::activated,this,[this]{showPanel(nullptr);});
+    connect(escape,&QShortcut::activated,this,[this]{
+        simulationButton_->setChecked(false);
+        showPanel(nullptr);
+    });
 
     auto* navigation=new QWidget(workspace_);
     navigation->setObjectName("zoomControls");
@@ -469,6 +496,7 @@ void MainWindow::chooseDirectory()
 // 面板互斥，关闭查询时同时撤掉临时地图标记。
 void MainWindow::showPanel(QWidget* panel)
 {
+    if (panel) simulationButton_->setChecked(false);
     catalogButton_->setChecked(panel==catalogPanel_);
     settingsButton_->setChecked(panel==settingsPanel_);
     if (panel!=inspectionPanel_) workspace_->clearPin();
@@ -484,12 +512,7 @@ void MainWindow::showMapNotice(const QString& text)
 // 以同一帧的墨卡托相机反投影点选位置。
 void MainWindow::showPosition(QPointF position)
 {
-    const auto view=map_->nativeView();
-    const auto point=position*map_->devicePixelRatioF();
-    const double x=view.centerX+(point.x()-view.width*.5)/view.worldPixels;
-    const double y=view.centerY+(point.y()-view.height*.5)/view.worldPixels;
-    const double lon=std::remainder(360*(x-.5),360);
-    const double lat=std::atan(std::sinh((.5-y)*2*pi))*180/pi;
+    const auto [lon,lat]=SimulationOverlay::coordinateAt(map_,position);
     positionLabel_->setText(tr("%1° %2    %3° %4")
         .arg(std::abs(lat),0,'f',5).arg(lat<0?QStringLiteral("S"):QStringLiteral("N"))
         .arg(std::abs(lon),0,'f',5).arg(lon<0?QStringLiteral("W"):QStringLiteral("E")));
@@ -500,6 +523,9 @@ void MainWindow::showPosition(QPointF position)
 void MainWindow::updateScale()
 {
     const bool ready=catalog_ && !catalog_->cells.empty();
+    const bool allowSimulation=ready && dayAction_->isChecked() && nativeQuilt_;
+    if (!allowSimulation) simulationButton_->setChecked(false);
+    simulationButton_->setEnabled(allowSimulation);
     scaleLabel_->setVisible(ready);
     if (ready)
         scaleLabel_->setText(tr("1 : %1").arg(QLocale().toString(qRound64(map_->nativeView().scaleDenominator))));
