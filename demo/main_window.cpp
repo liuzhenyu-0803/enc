@@ -70,7 +70,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     connect(map_,&MapView::mapClicked,this,[this](QPointF screen) {
         if (!dayAction_->isChecked() || !catalog_ || catalog_->cells.empty()) return;
         if (simulationButton_->isChecked()) {
-            simulation_->pick(SimulationOverlay::coordinateAt(map_,screen));
+            simulation_->pick(SimulationOverlay::coordinateAt(map_,screen),screen);
             return;
         }
         pickedPosition_=screen;
@@ -142,6 +142,7 @@ void MainWindow::loadDirectory(const QString& path,const QString& scene,bool aut
     currentDirectory_ = requested.absolutePath();
     const auto expected=automatic ? std::move(pendingCatalogSources_) : std::nullopt;
     readingCatalog_=true;
+    simulation_->setCatalog({});
     pendingCatalogSources_.reset();
     if (!catalogMonitor_.isActive()) catalogMonitor_.start();
     if (cancellation_)
@@ -206,7 +207,10 @@ void MainWindow::loadDirectory(const QString& path,const QString& scene,bool aut
         if (!ready.catalog) return;
         catalogSources_=std::move(ready.sources);
         if (automatic) {
-            if (ready.unchanged) return;
+            if (ready.unchanged) {
+                simulation_->setCatalog(catalog_);
+                return;
+            }
             delete overlayScene_.data();
             showMapNotice({});
             clearDayChart();
@@ -250,6 +254,7 @@ void MainWindow::showCatalog(std::shared_ptr<enc::Catalog> catalog,
 {
     residentAfterScan_ = enc::residentDatasetCount();
     catalog_ = std::move(catalog);
+    simulation_->setCatalog(catalog_);
     quilt_ = std::move(quilt);
     nativeQuilt_=std::move(native);
     const QSignalBlocker blocker(list_);

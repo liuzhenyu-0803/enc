@@ -86,7 +86,10 @@ SimulationOverlay::SimulationOverlay(enc::qt::MapView* map, QWidget* parent)
 {
     setObjectName("simulationOverlay");
     setAttribute(Qt::WA_TransparentForMouseEvents);
-    connect(map_, &enc::qt::MapView::viewportChanged, this, [this] { update(); });
+    connect(map_, &enc::qt::MapView::viewportChanged, this, [this] {
+        riskShapes_.reset();
+        update();
+    });
 }
 
 enc::GeoPoint SimulationOverlay::coordinateAt(const enc::qt::MapView* map, QPointF screen)
@@ -100,6 +103,7 @@ enc::GeoPoint SimulationOverlay::coordinateAt(const enc::qt::MapView* map, QPoin
 
 void SimulationOverlay::setRoute(const std::vector<enc::GeoPoint>& points)
 {
+    setReport(nullptr);
     path_.clear();
     distances_.clear();
     waypoints_.clear();
@@ -108,12 +112,12 @@ void SimulationOverlay::setRoute(const std::vector<enc::GeoPoint>& points)
         distances_.push_back(0);
         waypoints_.push_back({0, {}});
     }
-    // 长航段沿核心的球面短弧每十公里以内加一点，近海短段只存端点。
+    // 沿模拟器球面短弧细分，缩小长航段风险区间与实际船位的投影误差。
     for (std::size_t i = 1; i < points.size(); ++i) {
         const std::vector<enc::GeoPoint> leg{points[i - 1], points[i]};
         const double length = enc::nav::simulate(leg, 1, 0).totalMeters;
         const double start = distances_.back();
-        const int parts = static_cast<int>(std::ceil(length / 10000.));
+        const int parts = static_cast<int>(std::ceil(length / 1000.));
         for (int part = 1; part <= parts; ++part) {
             const double meters = length * part / parts;
             const auto point = part == parts ? points[i] : enc::nav::simulate(leg, 1, meters * 3600 / 1852).position;
@@ -124,13 +128,73 @@ void SimulationOverlay::setRoute(const std::vector<enc::GeoPoint>& points)
     }
     for (auto& point : waypoints_)
         point.labelOffset = labelOffset(path_, point.pathIndex);
+    rebuildCorridor();
     setSample(std::nullopt);
+}
+
+// 输入的是单侧实距。亚像素宽度按实际比例绘制，不人为设定最小线宽。
+void SimulationOverlay::setCorridor(double meters)
+{
+    const double value = std::isfinite(meters) && meters > 0 ? meters : 0;
+    if (value == corridorMeters_) return;
+    corridorMeters_ = value;
+    rebuildCorridor();
+    riskShapes_.reset();
+    update();
+}
+
+// 墨卡托在当地的放大倍率为 1/cos(纬度)，即 cosh(投影纵坐标的弧度值)。
+// 同向闭合面按非零绕数填色，转角、折返和自交处不会叠加透明度。
+void SimulationOverlay::rebuildCorridor()
+{
+    corridor_ = QPainterPath();
+    if (corridorMeters_ <= 0 || waypoints_.size() < 2) return;
+    corridor_.setFillRule(Qt::WindingFill);
+    const auto radius = [&](int i) {
+        return corridorMeters_ * 180. / (6371008.8 * pi) * std::cosh(path_[i].y() * pi / 180.);
+    };
+    for (const auto& waypoint : waypoints_) {
+        const double r = radius(waypoint.pathIndex);
+        corridor_.addEllipse(path_[waypoint.pathIndex], r, r);
+    }
+    for (std::size_t leg = 1; leg < waypoints_.size(); ++leg) {
+        const int first = waypoints_[leg - 1].pathIndex, last = waypoints_[leg].pathIndex;
+        QPolygonF band(2 * (last - first + 1));
+        for (int i = first; i <= last; ++i) {
+            const QLineF tangent(path_[std::max(i - 1, first)], path_[std::min(i + 1, last)]);
+            const auto normal = tangent.isNull() ? QPointF() :
+                (tangent.normalVector().unitVector().p2() - tangent.p1()) * radius(i);
+            band[i - first] = path_[i] + normal;
+            band[band.size() - 1 - (i - first)] = path_[i] - normal;
+        }
+        corridor_.addPolygon(band);
+        corridor_.closeSubpath();
+    }
 }
 
 void SimulationOverlay::setSample(const std::optional<enc::nav::Sample>& sample)
 {
     sample_ = sample;
     update();
+}
+
+// 船位、航迹、标注与离线检查结果共用相同的投影和世界副本。
+std::vector<QTransform> SimulationOverlay::projections() const
+{
+    const auto view = map_->nativeView();
+    const double ratio = map_->devicePixelRatioF();
+    const double scale = view.worldPixels / (360 * ratio);
+    const QPointF center((view.centerX - .5) * 360, (view.centerY - .5) * 360);
+    const QPointF origin = QPointF(view.width, view.height) / (2 * ratio) - center * scale;
+    const auto bounds = corridor_.isEmpty() ? path_.boundingRect() : corridor_.controlPointRect();
+    const double span = (width() * .5 + 48) / scale;
+    // 航线先连续展开，再按视口决定世界副本，避免跨日期线的段从地图中央穿过。
+    const int first = qCeil((center.x() - span - bounds.right()) / 360);
+    const int last = qFloor((center.x() + span - bounds.left()) / 360);
+    std::vector<QTransform> copies;
+    for (int copy = first; copy <= last; ++copy)
+        copies.emplace_back(scale, 0, 0, scale, origin.x() + copy * 360. * scale, origin.y());
+    return copies;
 }
 
 void SimulationOverlay::paintEvent(QPaintEvent*)
@@ -142,38 +206,33 @@ void SimulationOverlay::paintEvent(QPaintEvent*)
     font.setPixelSize(13);
     font.setBold(true);
     painter.setFont(font);
-    const auto view = map_->nativeView();
-    const double ratio = map_->devicePixelRatioF();
-    const double scale = view.worldPixels / (360 * ratio);
-    const QPointF center((view.centerX - .5) * 360, (view.centerY - .5) * 360);
-    const QPointF origin = QPointF(view.width, view.height) / (2 * ratio) - center * scale;
-    const auto bounds = path_.boundingRect();
-    const double span = (width() * .5 + 48) / scale;
-    // 航线先连续展开，再按视口决定世界副本，避免跨日期线的段从地图中央穿过。
-    const int first = qCeil((center.x() - span - bounds.right()) / 360);
-    const int last = qFloor((center.x() + span - bounds.left()) / 360);
+    const auto copies = projections();
+    if (!corridor_.isEmpty()) {
+        for (const auto& screen : copies)
+            painter.fillPath(screen.map(corridor_), QColor(0, 75, 176, 35));
+    }
     const double sailed = sample_ ? std::max(0., sample_->totalMeters - sample_->remainingMeters) : 0;
     const auto cut = std::upper_bound(distances_.begin(), distances_.end(), sailed);
     const int split = static_cast<int>(cut - distances_.begin());
-    for (int copy = first; copy <= last; ++copy) {
-        const auto offset = origin + QPointF(copy * 360. * scale, 0);
-        const auto screen = [&](QPointF point) { return offset + point * scale; };
+    const auto boat = sample_ ? enc::qt::geo::projectAnchor(sample_->position, path_[split - 1].x(), mercator) : QPointF();
+    for (const auto& screen : copies) {
         QPolygonF route, trail;
-        QPointF boat;
         if (sample_) {
-            boat = screen(enc::qt::geo::projectAnchor(sample_->position, path_[split - 1].x(), mercator));
-            for (int i = 0; i < split; ++i) trail << screen(path_[i]);
-            trail << boat;
-            route << boat;
+            for (int i = 0; i < split; ++i) trail << screen.map(path_[i]);
+            trail << screen.map(boat);
+            route << screen.map(boat);
         }
-        for (int i = sample_ ? split : 0; i < path_.size(); ++i) route << screen(path_[i]);
+        for (int i = sample_ ? split : 0; i < path_.size(); ++i) route << screen.map(path_[i]);
         stroke(painter, route, false);
         stroke(painter, trail, true);
+    }
+    drawRisks(painter);
+    for (const auto& screen : copies) {
         const int count = static_cast<int>(waypoints_.size());
         for (int i = 0; i < count; ++i) {
             const auto& point = waypoints_[i];
-            mark(painter, screen(path_[point.pathIndex]), point.labelOffset, i, count);
+            mark(painter, screen.map(path_[point.pathIndex]), point.labelOffset, i, count);
         }
-        if (sample_) drawBoat(painter, boat, sample_->bearingDegrees);
+        if (sample_) drawBoat(painter, screen.map(boat), sample_->bearingDegrees);
     }
 }

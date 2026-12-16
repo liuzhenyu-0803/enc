@@ -1,0 +1,299 @@
+// PC 航线检查的参数与异步执行，工作线程只读取不可变快照。
+#include "route_check_panel.h"
+#include "simulation_overlay.h"
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QFutureWatcher>
+#include <QLabel>
+#include <QListWidget>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QTimer>
+#include <QVBoxLayout>
+#include <QtConcurrentRun>
+#include <algorithm>
+#include <exception>
+
+using namespace enc::nav;
+
+// 标题与执行按钮固定，窄窗可滚动查看表单和详情。
+RouteCheckPanel::RouteCheckPanel(SimulationOverlay* overlay,QWidget* parent)
+    : QFrame(parent),overlay_(overlay)
+{
+    setObjectName("routeCheckPanel");
+    setProperty("chartPanel",true);
+    setStyleSheet(QStringLiteral(
+        "QWidget {font-family:'Microsoft YaHei UI';font-size:13px;}"
+        "QLabel#checkTitle {font-size:18px;font-weight:600;color:#f2fcfc;}"
+        "QLabel#checkHint {color:#b5d2d9;font-size:12px;}"
+        "QLabel#routeCheckStatus {font-size:14px;font-weight:600;}"
+        "QWidget#checkBody {background:#102934;}"
+        "QPushButton {font-size:13px;min-height:34px;padding:0 8px;border-radius:8px;}"
+        "QPushButton#routeCheckParameters {text-align:left;background:#173844;color:#acecde;border:0;}"
+        "QDoubleSpinBox,QComboBox {min-height:33px;padding-left:4px;}"
+        "QListWidget::item {padding:5px 4px;border-bottom:1px solid #31535e;}"
+        "QListWidget::item:selected {background:#275863;border-left:3px solid #89e7d4;}"
+        "QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {background:#173743;}"
+        "QPushButton#routeCheckRun {min-height:39px;}"));
+    worker_.setMaxThreadCount(1);
+    auto* box=new QVBoxLayout(this);
+    box->setContentsMargins(14,12,14,13);
+    box->setSpacing(9);
+    auto* header=new QHBoxLayout;
+    auto* title=new QLabel(tr("航线检查"),this);
+    title->setObjectName("checkTitle");
+    auto* close=new QPushButton(tr("收起"),this);
+    close->setObjectName("routeCheckClose");
+    connect(close,&QPushButton::clicked,this,&RouteCheckPanel::dismiss);
+    header->addWidget(title,1);
+    header->addWidget(close);
+    box->addLayout(header);
+    scroll_=new QScrollArea(this);
+    scroll_->setWidgetResizable(true);
+    scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* page=new QWidget;
+    page->setObjectName("checkBody");
+    auto* body=new QVBoxLayout(page);
+    body->setContentsMargins(0,0,2,0);
+    body->setSpacing(8);
+    buildParameters(body);
+    status_=new QLabel(page);
+    status_->setObjectName("routeCheckStatus");
+    status_->setTextFormat(Qt::PlainText);
+    status_->setWordWrap(true);
+    body->addWidget(status_);
+    buildResults(body);
+    scroll_->setWidget(page);
+    box->addWidget(scroll_,1);
+    auto* scope=new QLabel(tr("仅供模拟，未计潮汐、动态吃水和通航限制。"),this);
+    scope->setObjectName("checkHint");
+    scope->setWordWrap(true);
+    box->addWidget(scope);
+    run_=new QPushButton(this);
+    run_->setObjectName("routeCheckRun");
+    run_->setProperty("primary",true);
+    connect(run_,&QPushButton::clicked,this,&RouteCheckPanel::run);
+    box->addWidget(run_);
+    hide();
+    updateControls();
+}
+
+// 退出时通知正在解码的任务释放资源，工作线程不访问窗口。
+RouteCheckPanel::~RouteCheckPanel()
+{
+    if (cancellation_) cancellation_->store(true);
+    worker_.waitForDone();
+}
+
+// 未填写的状态与明确输入零分开，不替用户指定船舶参数。
+void RouteCheckPanel::buildParameters(QVBoxLayout* body)
+{
+    parameters_=new QPushButton;
+    parameters_->setObjectName("routeCheckParameters");
+    parameters_->setCheckable(true);
+    parameters_->setChecked(true);
+    body->addWidget(parameters_);
+    fields_=new QWidget;
+    auto* fields=new QHBoxLayout(fields_);
+    fields->setContentsMargins(0,0,0,0);
+    fields->setSpacing(6);
+    const auto add=[this,fields](const char* id,const QString& title,double minimum,double maximum) {
+        auto* column=new QVBoxLayout;
+        column->setSpacing(4);
+        column->addWidget(new QLabel(title));
+        auto* input=new QDoubleSpinBox;
+        input->setObjectName(id);
+        input->setAccessibleName(title);
+        input->setDecimals(2);
+        input->setRange(minimum-.01,maximum);
+        input->setValue(input->minimum());
+        input->setSpecialValueText(tr("未填写"));
+        input->setSingleStep(.1);
+        input->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+        input->setMinimumWidth(70);
+        input->setButtonSymbols(QAbstractSpinBox::NoButtons);
+        input->setAlignment(Qt::AlignCenter);
+        input->setToolTip(tr("范围 %1 至 %2 米").arg(minimum).arg(maximum));
+        connect(input,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this] {
+            invalidate(tr("参数已改动，请重新检查。"));
+        });
+        column->addWidget(input);
+        fields->addLayout(column,1);
+        return input;
+    };
+    draft_=add("routeDraft",tr("吃水 (m)"),.01,100);
+    allowance_=add("routeAllowance",tr("预留 (m)"),0,100);
+    corridor_=add("routeCorridor",tr("单侧距离 (m)"),0,5000);
+    body->addWidget(fields_);
+    threshold_=new QLabel;
+    threshold_->setObjectName("checkHint");
+    threshold_->setWordWrap(true);
+    body->addWidget(threshold_);
+    connect(parameters_,&QPushButton::toggled,this,[this](bool expand) {
+        fields_->setVisible(expand);
+        threshold_->setVisible(expand);
+        updateControls();
+    });
+}
+
+// 比对设置与海图配色参数分开。
+RiskOptions RouteCheckPanel::options() const
+{
+    return {draft_->value(),allowance_->value(),corridor_->value()};
+}
+
+// 数值范围分别由控件和 SDK 验证。
+bool RouteCheckPanel::ready() const
+{
+    const auto p=options();
+    return p.draft>0 && p.allowance>=0 && p.corridor>=0;
+}
+
+// 收起参数后仍能看见本次阈值和检查距离。
+void RouteCheckPanel::updateControls()
+{
+    const auto p=options();
+    const auto depth=tr("水深阈值 %1 m").arg(p.draft+p.allowance,0,'f',2);
+    const auto width=p.corridor>0?tr("两侧各 %1 m").arg(p.corridor):tr("仅中心线");
+    overlay_->setCorridor((report_ || cancellation_ || !isHidden()) && p.corridor>0?p.corridor:0.);
+    parameters_->setText(parameters_->isChecked()?tr("检查参数    −"):
+        ready()?tr("%1  ·  %2    +").arg(depth,width):tr("填写检查参数    +"));
+    threshold_->setText(ready()?tr("吃水 + 预留 → %1  ·  %2").arg(depth,width):
+        tr("水深阈值为吃水加预留。两侧各检查指定距离，填 0 仅检查中心线。"));
+    run_->setEnabled(cancellation_ || (catalog_ && route_.size()>=2 && ready()));
+    run_->setText(cancellation_?tr("取消检查"):report_||stale_?tr("重新检查"):tr("开始检查"));
+    if (!report_ && !cancellation_ && !stale_)
+        status_->setText(!catalog_?tr("等待海图加载"):!ready()?tr("请填写上方三项参数"):
+                         tr("检查陆地、浅水、沉船、岩礁、碍航物和资料缺口"));
+}
+
+// 收起详情后仍在航行栏保留状态。
+void RouteCheckPanel::status(const QString& text,const QString& summary,bool warning)
+{
+    status_->setText(text);
+    status_->setStyleSheet(warning?"color:#ffcc9f;":"color:#b5eee2;");
+    if (onSummary) onSummary(summary,warning);
+    updateControls();
+}
+
+// 修改输入或取消后立刻撤下标记，旧任务此后即使成功返回也不再拥有发布权。
+void RouteCheckPanel::invalidate(const QString& reason)
+{
+    stale_=(stale_ || report_ || cancellation_) && route_.size()>=2;
+    if (cancellation_) cancellation_->store(true);
+    cancellation_.reset();
+    report_.reset();
+    overlay_->setReport({});
+    list_->clear();
+    results_->hide();
+    parameters_->setChecked(true);
+    status(stale_?reason:QString(),stale_?tr("待复查"):tr("未检查"),stale_);
+    if (!isHidden()) place(18);
+}
+
+// 目录更新后不可沿用旧图幅上的判定。
+void RouteCheckPanel::setCatalog(std::shared_ptr<const enc::Catalog> catalog)
+{
+    if (catalog_==catalog) return;
+    catalog_=std::move(catalog);
+    invalidate(catalog_?tr("海图已更新，请重新检查。"):tr("海图正在更新，检查已暂停。"));
+}
+
+// 保留用户参数，未形成航段时关闭检查页。
+void RouteCheckPanel::setRoute(const std::vector<enc::GeoPoint>& route)
+{
+    route_=route;
+    invalidate(tr("航线已改动，请重新检查。"));
+    if (route_.size()<2) dismiss();
+}
+
+// 每次执行绑定唯一令牌，后台失败与空报告分开处理。
+void RouteCheckPanel::run()
+{
+    if (cancellation_) {
+        invalidate(tr("检查已取消，结果未发布。"));
+        return;
+    }
+    if (!catalog_ || !ready() || route_.size()<2) return;
+    invalidate({});
+    cancellation_=std::make_shared<std::atomic_bool>(false);
+    parameters_->setChecked(false);
+    status(tr("正在分析 %1 个航段…").arg(route_.size()-1),tr("检查中"));
+    place(18);
+    const auto token=cancellation_;
+    using Result=std::shared_ptr<RiskReport>;
+    auto* watcher=new QFutureWatcher<Result>(this);
+    connect(watcher,&QFutureWatcher<Result>::finished,this,[this,watcher,token] {
+        watcher->deleteLater();
+        if (token!=cancellation_) return;
+        cancellation_.reset();
+        const auto result=watcher->result();
+        if (result->cancelled || !result->error.empty()) {
+            stale_=true;
+            parameters_->setChecked(true);
+            status(result->cancelled?tr("检查已取消。"):tr("检查未完成 · %1").arg(QString::fromStdString(result->error)),
+                   tr("未完成"),true);
+        } else publish(result);
+        if (!isHidden()) place(18);
+    });
+    watcher->setFuture(QtConcurrent::run(&worker_,[token,catalog=catalog_,route=route_,p=options()] {
+        auto result=std::make_shared<RiskReport>();
+        try {
+            *result=checkRoute(*catalog,route,p,[token] { return token->load(); });
+        } catch (const std::exception& error) {
+            result->error=error.what();
+        } catch (...) {
+            result->error="海图分析失败";
+        }
+        return result;
+    }));
+}
+
+// 桌面避开地图按钮和航行操作条；极窄窗口优先保证完整表单可滚动。
+void RouteCheckPanel::place(int margin)
+{
+    const int w=parentWidget()->width(),h=parentWidget()->height();
+    const bool narrow=w<640 && h<545;
+    if (narrow) margin=7;
+    const int right=narrow?margin:90;
+    const int width=narrow?w-2*margin:std::min(342,w-margin-right);
+    const auto* panel=parentWidget()->findChild<QWidget*>("simulationPanel");
+    const int free=panel ? panel->y()-2*margin : h-2*margin;
+    const bool overlap=panel && w-right-width<panel->geometry().right()+margin;
+    const int allowed=overlap && free>=365 ? free : h-2*margin;
+    const int rows=report_ ? int(std::min<std::size_t>(6,report_->items.size())) : 0;
+    const int desired=narrow?allowed:rows?414+32*rows:cancellation_?256:352;
+    const bool enteringCompact=allowed<400 && height()>=400;
+    setGeometry(w-right-width,margin,width,std::min(desired,allowed));
+    raise();
+    if (enteringCompact) revealActions();
+}
+
+// 等滚动区完成布局后带出选中记录与定位操作，用户随后可自由向上滚动。
+void RouteCheckPanel::revealActions()
+{
+    QTimer::singleShot(0,this,[this] {
+        if (report_ && !parameters_->isChecked() && locate_->isVisible())
+            scroll_->ensureWidgetVisible(locate_,0,2);
+    });
+}
+
+// 地图点选清除列表筛选，保证目标记录可见。
+void RouteCheckPanel::open(int index)
+{
+    place(18);
+    show();
+    updateControls();
+    if (index>=0 && report_ && index<int(report_->items.size())) {
+        filter_->setCurrentIndex(0);
+        list_->setCurrentRow(index);
+        revealActions();
+    }
+}
+
+// 收起只改变呈现，不放弃后台任务或已发布结果。
+void RouteCheckPanel::dismiss()
+{
+    hide();
+    updateControls();
+}

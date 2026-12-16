@@ -1,6 +1,7 @@
 // Qt 模拟航行的选点、仪表与播放时钟。航程、方向和船位统一由 enc_nav 计算。
 #include "simulation_panel.h"
 #include "simulation_overlay.h"
+#include "route_check_panel.h"
 
 #include <QBoxLayout>
 #include <QComboBox>
@@ -49,7 +50,7 @@ SimulationPanel::SimulationPanel(SimulationOverlay* overlay, QWidget* parent)
     status_ = new QLabel(this);
     status_->setObjectName("simulationStatus");
     status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    auto* note = new QLabel(tr("仅模拟 · 未检查通航条件"), this);
+    auto* note = new QLabel(tr("仅模拟 · 未检查"), this);
     note->setObjectName("simulationNote");
     top->addWidget(status_, 1);
     top->addWidget(note);
@@ -83,6 +84,10 @@ SimulationPanel::SimulationPanel(SimulationOverlay* overlay, QWidget* parent)
     options->addWidget(new QLabel(tr("播放"), this));
     options->addWidget(rate_);
     options->addStretch();
+    check_=new QPushButton(tr("检查航线"),this);
+    check_->setObjectName("simulationCheck");
+    check_->setCursor(Qt::PointingHandCursor);
+    options->addWidget(check_);
     auto* buttons = new QHBoxLayout;
     controls_->addLayout(buttons);
     const auto button = [this, buttons](const char* id, const QString& text) {
@@ -101,7 +106,27 @@ SimulationPanel::SimulationPanel(SimulationOverlay* overlay, QWidget* parent)
     play_->setProperty("primary", true);
     connect(clear_, &QPushButton::clicked, this, &SimulationPanel::clearRoute);
     connect(undo_, &QPushButton::clicked, this, &SimulationPanel::undoPoint);
-    connect(via_, &QPushButton::clicked, this, &SimulationPanel::preview);
+    review_=new RouteCheckPanel(overlay_,parent);
+    review_->onSummary=[note](const QString& summary,bool warning) {
+        note->setText(tr("仅模拟 · %1").arg(summary));
+        note->setStyleSheet(warning?"color:#ffbe93;":"color:#bad8de;");
+    };
+    review_->onInsert=[this](std::size_t leg) {
+        if (leg+1>=route_.size()) return;
+        insertAt_=leg+1;
+        via_->setChecked(true);
+        preview();
+    };
+    connect(check_,&QPushButton::clicked,this,[this] {
+        if (dismissCheck()) return;
+        if (mode_==Mode::Playing) togglePlayback();
+        review_->open();
+    });
+    connect(via_,&QPushButton::clicked,this,[this] {
+        insertAt_.reset();
+        dismissCheck();
+        preview();
+    });
     connect(play_, &QPushButton::clicked, this, &SimulationPanel::togglePlayback);
     connect(stop_, &QPushButton::clicked, this, &SimulationPanel::preview);
     connect(speed_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &SimulationPanel::preview);
@@ -120,24 +145,43 @@ SimulationPanel::SimulationPanel(SimulationOverlay* overlay, QWidget* parent)
 // 小窗下为参数与操作留出两行，右侧保留缩放控件和比例尺。
 void SimulationPanel::place(int margin)
 {
-    const int w = std::min(720, parentWidget()->width() - margin - 90);
-    controls_->setDirection(w < 640 ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    const int w = std::min(754, parentWidget()->width() - margin - 90);
+    controls_->setDirection(w < 719 ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
     const int h = std::max(layout()->minimumSize().height(), layout()->totalHeightForWidth(w));
     setGeometry(margin, parentWidget()->height() - margin - h, w, h);
+    if (!review_->isHidden()) review_->place(margin);
 }
 
 // 关闭面板时冻结回放，重新打开后由用户继续。
 void SimulationPanel::activate(bool active)
 {
     if (!active && mode_ == Mode::Playing) togglePlayback();
+    if (!active) dismissCheck();
     overlay_->setVisible(active);
     setVisible(active);
+}
+
+// 风险页独立于回放模式，Esc 先返回规划，再退出模拟。
+bool SimulationPanel::dismissCheck()
+{
+    if (review_->isHidden()) return false;
+    review_->dismiss();
+    return true;
+}
+
+// 将目录快照传给检查页，无需从当前显示帧反查数据。
+void SimulationPanel::setCatalog(std::shared_ptr<const enc::Catalog> catalog)
+{
+    review_->setCatalog(std::move(catalog));
 }
 
 // 清空后下一次点击重新选择起点。
 void SimulationPanel::clearRoute()
 {
     route_.clear();
+    insertionHistory_.clear();
+    insertAt_.reset();
+    review_->setRoute(route_);
     via_->setChecked(false);
     overlay_->setRoute(route_);
     preview();
@@ -147,23 +191,35 @@ void SimulationPanel::clearRoute()
 void SimulationPanel::undoPoint()
 {
     if (route_.empty()) return;
-    route_.erase(route_.end() - (route_.size() > 2 ? 2 : 1));
+    route_.erase(route_.begin()+insertionHistory_.back());
+    insertionHistory_.pop_back();
+    insertAt_.reset();
+    review_->setRoute(route_);
     via_->setChecked(false);
     overlay_->setRoute(route_);
     preview();
 }
 
 // 先校验候选航线，拒绝重复点时保留原来的线路和选点状态。
-void SimulationPanel::pick(enc::GeoPoint point)
+void SimulationPanel::pick(enc::GeoPoint point,QPointF screen)
 {
+    // 加点手势优先，避免风险图标挡住用户想选的地理位置。
+    if (!via_->isChecked() && route_.size()>=2) {
+        const int index=overlay_->riskAt(screen);
+        if (index>=0) {
+            if (mode_==Mode::Playing) togglePlayback();
+            review_->open(index);
+        }
+        return;
+    }
     if (mode_ != Mode::Edit || (route_.size() >= 2 && !via_->isChecked())) return;
     if (!std::isfinite(point.lat) || std::abs(point.lat) > 85.05112878 || !std::isfinite(point.lon)) {
         setStatus(tr("请在墨卡托图内选点"));
         return;
     }
     auto next = route_;
-    if (next.size() < 2) next.push_back(point);
-    else next.insert(next.end() - 1, point);
+    const auto index=insertAt_.value_or(next.size()<2?next.size():next.size()-1);
+    next.insert(next.begin()+index,point);
     try {
         if (next.size() >= 2) enc::nav::simulate(next, speed_->value(), 0);
     } catch (const std::invalid_argument& e) {
@@ -171,6 +227,9 @@ void SimulationPanel::pick(enc::GeoPoint point)
         return;
     }
     route_ = std::move(next);
+    insertionHistory_.push_back(index);
+    insertAt_.reset();
+    review_->setRoute(route_);
     via_->setChecked(false);
     overlay_->setRoute(route_);
     preview();
@@ -195,7 +254,8 @@ void SimulationPanel::preview()
         metrics_->setText(route_.empty() ? tr("依次点选起点、终点，再添加途经点。") : tr("已标记起点，可拖动和缩放海图。"));
     } else {
         const auto info = enc::nav::simulate(route_, speed_->value(), 0);
-        setStatus(via_->isChecked() ? tr("点选下一个途经点") : tr("航线预览 · %1 段").arg(route_.size() - 1));
+        setStatus(insertAt_ ? tr("在第 %1 段加点").arg(*insertAt_) :
+            via_->isChecked() ? tr("点选下一个途经点") : tr("航线预览 · %1 段").arg(route_.size() - 1));
         metrics_->setText(tr("全程 %1   预计 %2   方位 %3°")
             .arg(distanceText(info.totalMeters), durationText(info.totalMeters, speed_->value()))
             .arg(qRound(info.bearingDegrees) % 360));
@@ -218,6 +278,7 @@ void SimulationPanel::togglePlayback()
         timer_.stop();
         mode_ = Mode::Paused;
     } else {
+        dismissCheck();
         if (mode_ != Mode::Paused) offsetSeconds_ = 0;
         clock_.start();
         mode_ = Mode::Playing;
@@ -240,6 +301,7 @@ void SimulationPanel::updateControls()
     stop_->setVisible(!edit);
     stop_->setText(mode_ == Mode::Finished ? tr("编辑航线") : tr("结束模拟"));
     play_->setEnabled(route_.size() >= 2 && !via_->isChecked());
+    check_->setEnabled(route_.size()>=2 && !via_->isChecked());
     play_->setText(edit ? tr("开始模拟") : mode_ == Mode::Playing ? tr("暂停") :
                    mode_ == Mode::Paused ? tr("继续") : tr("重新模拟"));
     place(18);

@@ -2,8 +2,12 @@
 #pragma once
 
 #include <enc/navigation.h>
+#include <enc/route_check.h>
+#include <QPainterPath>
 #include <QPolygonF>
+#include <QTransform>
 #include <QWidget>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -20,6 +24,16 @@ public:
     void setRoute(const std::vector<enc::GeoPoint>& points);
     // 传空恢复预览，回放只改变着色分界与船位。
     void setSample(const std::optional<enc::nav::Sample>& sample);
+    // 航线或检查条件变动时清空报告，播放时保留同一份结果。
+    void setReport(std::shared_ptr<const enc::nav::RiskReport> report);
+    // 单侧距离单位为米，传零时只绘制航线中心线。
+    void setCorridor(double meters);
+    // 列表与图面共享报告下标，-1 清除高亮。单纯选中不改变相机。
+    void selectRisk(int index);
+    // 按图标和实际高亮区间拾取，不命中时返回 -1。
+    int riskAt(QPointF screen) const;
+    // 把问题定位到浮动工具栏以外的可见区域。
+    void focusRisk(int index);
 
 protected:
     // 绘制当前视口内的各世界副本。
@@ -32,9 +46,35 @@ private:
         QPointF labelOffset;
     };
 
+    // 风险图形的逻辑像素快照。密集处省略冲突图标，保留实际区间和标位。
+    struct RiskShape {
+        int index;
+        enc::nav::RiskLevel level;
+        QPolygonF line;
+        QPointF anchor;
+        std::optional<QPointF> feature;
+        std::optional<QPointF> icon;
+    };
+
+    // 按当前视口返回连续世界坐标到屏幕的所有可见副本。
+    std::vector<QTransform> projections() const;
+    // 仅在航线或单侧距离变动时重建墨卡托世界坐标中的检查带。
+    void rebuildCorridor();
+    // 复用图面排布，避免船位每帧刷新都做相同的标注避让。
+    const std::vector<RiskShape>& riskShapes() const;
+    // 从整段航程中截取折线，保留两端之间的球面采样点。
+    QPolygonF subPath(double from, double to) const;
+    // 区间先画，标记置于其上，原有航点和船位仍在最上层。
+    void drawRisks(QPainter& painter) const;
+
     enc::qt::MapView* map_;
     QPolygonF path_;                    // 世界宽 360，向东和向南为正。
     std::vector<double> distances_;     // 每个采样点距起点的累计米数。
     std::vector<Waypoint> waypoints_;
     std::optional<enc::nav::Sample> sample_;
+    double corridorMeters_ = 0;
+    QPainterPath corridor_;
+    std::shared_ptr<const enc::nav::RiskReport> report_;
+    int selectedRisk_ = -1;
+    mutable std::optional<std::vector<RiskShape>> riskShapes_;
 };

@@ -1,0 +1,389 @@
+// 从目录而非显示帧执行全航线检查，按覆盖区域选择最详细的可用图幅。
+#include "route_check_internal.h"
+#include "route_geometry.h"
+
+#include <charconv>
+#include <limits>
+#include <tuple>
+
+namespace enc::nav::detail {
+namespace {
+
+// 无论是中心线还是检查带都要排除布尔运算在共享边上产生的零面积余片。
+bool effective(const OGRGeometry& part, const Strip& strip)
+{
+    if (strip.radius==0)
+        return wkbFlatten(part.getGeometryType())==wkbLineString && part.toLineString()->get_Length()>1.e-6;
+    return wkbFlatten(part.getGeometryType())==wkbPolygon && part.toPolygon()->get_Area()>1.e-6;
+}
+
+// 判断剩余空间是否值得继续读取其他图幅。
+bool hasExtent(const OGRGeometry& shape, const Strip& strip)
+{
+    bool found=false;
+    parts(shape,[&](const OGRGeometry& part){ found|=effective(part,strip); });
+    return found;
+}
+
+// 对每个航段分别裁切有效覆盖。严格扣除排除面，即使排除面吞掉完整单元。
+Geometry cellMask(const Cell& cell, Strip& strip)
+{
+    if (strip.remaining && !hasExtent(*strip.remaining,strip)) return {};
+    Geometry mask;
+    for (const auto& polygon : cell.coverage) {
+        const Bounds bounds(polygon.outer);
+        if (!strip.near(bounds)) continue;
+        strip.prepare();
+        auto shape=strip.polygon(polygon,bounds);
+        auto hit=checked(strip.remaining->Intersection(shape.get()));
+        if (!hasExtent(*hit,strip)) continue;
+        mask=mask ? checked(mask->Union(hit.get())) : std::move(hit);
+    }
+    if (!mask) return {};
+    for (const auto& polygon : cell.exclusions) {
+        const Bounds bounds(polygon.outer);
+        if (!strip.near(bounds)) continue;
+        auto shape=strip.polygon(polygon,bounds);
+        mask=checked(mask->Difference(shape.get()));
+    }
+    if (!hasExtent(*mask,strip)) return {};
+    strip.remaining=checked(strip.remaining->Difference(mask.get()));
+    return mask;
+}
+
+// 当前图幅在一个子段上负责的部分。缺深余区独立于图幅覆盖，避免只凭有图就判断已检查水深。
+struct Region {
+    const Strip& strip;
+    Geometry mask;
+    Geometry missing;
+};
+
+// 将连通部分在航向上的投影换为累计里程，圆端外缘的目标定位到对应端点。
+void append(RiskReport& report, const Strip& strip, const OGRGeometry& part, RiskItem item)
+{
+    OGREnvelope box;
+    part.getEnvelope(&box);
+    item.leg=strip.leg;
+    item.fromMeters=strip.offset+std::clamp(box.MinX,0.,strip.length);
+    item.toMeters=strip.offset+std::clamp(box.MaxX,0.,strip.length);
+    report.items.push_back(std::move(item));
+}
+
+// 在结果中保留未知范围，用户可以同时看到其他图幅中已经发现的具体风险。
+void unknown(RiskReport& report, const Strip& strip, const OGRGeometry& shape,
+             RiskKind kind, const std::string& cell, const std::string& reason)
+{
+    RiskItem item;
+    item.kind=kind;
+    item.cellId=cell;
+    item.note=reason;
+    parts(shape,[&](const OGRGeometry& part) {
+        if (effective(part,strip)) append(report,strip,part,item);
+    });
+}
+
+// 解析疏浚区标注的下限。空值、非数和无法完整解析的值都视为缺深。
+std::optional<double> dredgedDepth(const FeatureInfo& info)
+{
+    const auto text=info.attribute("DRVAL1");
+    if (text.empty()) return {};
+    double value=0;
+    const auto end=text.data()+text.size();
+    const auto parsed=std::from_chars(text.data(),end,value);
+    if (parsed.ec!=std::errc{} || parsed.ptr!=end || !std::isfinite(value)) return {};
+    return value;
+}
+
+// 一幅图只读取和遍历一次，先用包围盒初筛，再对候选进行连续的几何相交。
+class ChartCheck {
+public:
+    const Cell& cell;
+    const DayChart& chart;
+    std::vector<Region>& regions;
+    const CancelCheck& cancelled;
+    RiskReport& report;
+    double limit;
+
+    // 保留图幅、图元记录号及识别用深度，多个部件可追溯至同一源记录。
+    RiskItem source(int object, RiskKind kind, std::optional<double> depth={}) const
+    {
+        RiskItem item;
+        item.kind=kind;
+        item.cellId=cell.id;
+        if (object>=0) item.recordId=chart.objects.at(object).recordId;
+        item.depth=depth;
+        item.level=RiskLevel::Caution;
+        return item;
+    }
+
+    // 穿陆只高亮中心线实际交叉区。检查带内独立的邻岸或近障区间使用不同的提示。
+    void evaluate(Region& region, const OGRGeometry& shape, const RiskItem& item, bool baseArea)
+    {
+        if (baseArea && !region.missing->IsEmpty())
+            region.missing=checked(region.missing->Difference(&shape));
+        if (item.kind==RiskKind::ShallowArea && item.depth && *item.depth>limit) return;
+        auto inside=checked(region.mask->Intersection(&shape));
+        parts(*inside,[&](const OGRGeometry& part) {
+            const auto& strip=region.strip;
+            if (baseArea && item.kind!=RiskKind::Land && !effective(part,strip)) return;
+            auto direct=checked(part.Intersection(&strip.axis));
+            auto found=item;
+            const bool land=found.kind==RiskKind::Land;
+            const bool hazard=found.kind==RiskKind::Rock || found.kind==RiskKind::Wreck ||
+                              found.kind==RiskKind::Obstruction;
+            if (land) {
+                found.note=direct->IsEmpty() ? "检查范围内邻近陆地" : "航线与陆地相交";
+            } else if (hazard) {
+                found.note=direct->IsEmpty() ? "检查范围内存在障碍" : "航线与障碍相交";
+                if (!found.depth) found.note+="，标深未知";
+            }
+            if (direct->IsEmpty()) {
+                append(report,strip,part,found);
+            } else {
+                if (land || (hazard && (!found.depth || *found.depth<=limit)) || found.kind==RiskKind::Sounding)
+                    found.level=RiskLevel::Danger;
+                parts(*direct,[&](const OGRGeometry& hit){ append(report,strip,hit,found); });
+            }
+        });
+    }
+
+    // 陆地、水深区、疏浚区和未测区共同决定哪些位置已有基础分类。
+    void areas(const std::vector<Polygon>& polygons, RiskItem item, bool baseArea)
+    {
+        if (item.kind==RiskKind::ShallowArea && !item.depth) {
+            item.kind=RiskKind::NoDepth;
+            item.level=RiskLevel::Unknown;
+            if (item.note.empty()) item.note="水域缺少水深下限";
+        }
+        for (const auto& polygon : polygons) {
+            const Bounds bounds(polygon.outer);
+            for (auto& region : regions) {
+                if (!region.strip.near(bounds)) continue;
+                auto shape=region.strip.polygon(polygon,bounds);
+                evaluate(region,*shape,item,baseArea);
+            }
+        }
+    }
+
+    // 逐测点判断，不能用同组 SOUNDG 的代表坐标代替所有测深。
+    void point(GeoPoint position, RiskItem item)
+    {
+        item.featurePosition=position;
+        const Bounds box(position);
+        for (auto& region : regions) {
+            const auto& s=region.strip;
+            if (!s.near(box)) continue;
+            const auto p=s.project(std::remainder(position.lon-s.origin.lon,360.),position.lat);
+            if (std::abs(p.getY())>s.radius+1.e-6 || p.getX()<-s.radius || p.getX()>s.length+s.radius)
+                continue;
+            evaluate(region,p,item,false);
+        }
+    }
+
+    // 线状陆地及水下障碍逐边相交，并在输出时恢复同一记录的连续区间。
+    void line(const Ring& path, const RiskItem& item)
+    {
+        const Bounds bounds(path);
+        for (auto& region : regions) {
+            if (!region.strip.near(bounds)) continue;
+            OGRLineString segment;
+            region.strip.projectPath(path,bounds,segment);
+            evaluate(region,segment,item,false);
+        }
+    }
+
+    // 沉船、礁石及碍航物保留真实点、线、面，不能以图标中心替代。
+    void hazard(const UnderwaterHazard& h)
+    {
+        const auto kind=h.kind==HazardKind::Wreck ? RiskKind::Wreck :
+                        h.kind==HazardKind::Rock ? RiskKind::Rock : RiskKind::Obstruction;
+        auto item=source(h.objectIndex,kind,h.depth);
+        if (h.geometry==HazardGeometry::Point) point(h.position,item);
+        else if (h.geometry==HazardGeometry::Area) areas(h.areas,item,false);
+        else {
+            if (h.edges.empty()) throw std::runtime_error("线状障碍缺少空间边");
+            for (const auto& edge : h.edges) line(edge.points,item);
+        }
+    }
+
+    // 无标深障碍仍保留；已知水深高于阈值的障碍仅作注意提示。
+    void run()
+    {
+        for (const auto& area : chart.features) {
+            if (cancelled && cancelled()) return;
+            if (area.object==DayObject::LandArea)
+                areas(area.areas,source(area.objectIndex,RiskKind::Land),true);
+            if (area.object==DayObject::DepthArea) {
+                auto item=source(area.objectIndex,RiskKind::ShallowArea,area.depthMin);
+                if (item.depth) item.note="水深区下限不高于检查阈值";
+                areas(area.areas,item,true);
+            }
+        }
+        for (const auto& other : chart.lookupFeatures) {
+            if (cancelled && cancelled()) return;
+            if (other.objectIndex<0) continue;
+            const auto& info=chart.objects.at(other.objectIndex);
+            if (info.objectClass=="LNDARE") {
+                const auto item=source(other.objectIndex,RiskKind::Land);
+                if (other.primitive==1) point(other.anchor,item);
+                for (const auto& path : other.lines) line(path,item);
+            }
+            if (info.objectClass=="DRGARE" || info.objectClass=="UNSARE") {
+                const bool dredged=info.objectClass=="DRGARE";
+                auto item=source(other.objectIndex,RiskKind::ShallowArea,dredged?dredgedDepth(info):std::nullopt);
+                item.note=dredged ? (item.depth?"疏浚区下限不高于检查阈值":"疏浚区缺少水深下限") : "未测水域";
+                areas(other.areas,item,true);
+            }
+        }
+        for (const auto& group : chart.soundings) {
+            for (const auto& p : group.points) {
+                if (cancelled && cancelled()) return;
+                if (p.depth>limit) continue;
+                auto item=source(group.objectIndex,RiskKind::Sounding,p.depth);
+                item.note="测深值不高于检查阈值";
+                point(p.position,item);
+            }
+        }
+        for (const auto& h : chart.wrecks) {
+            if (cancelled && cancelled()) return;
+            hazard(h);
+        }
+        for (const auto& h : chart.obstructions) {
+            if (cancelled && cancelled()) return;
+            hazard(h);
+        }
+        for (const auto& region : regions)
+            unknown(report,region.strip,*region.missing,RiskKind::NoDepth,cell.id,"检查范围缺少水深区资料");
+    }
+};
+
+// 合并子段切分出来的同源连续区间，保留孔洞、独立风险、转向点和图幅切换。
+void finish(RiskReport& report, const Ring& route, const std::vector<double>& bases)
+{
+    const auto key=[](const RiskItem& i) {
+        const auto point=i.featurePosition.value_or(GeoPoint{});
+        return std::tuple_cat(std::tie(i.leg,i.cellId,i.recordId,i.kind,i.level,i.depth,i.note),
+                              std::make_tuple(i.featurePosition.has_value(),point.lon,point.lat));
+    };
+    auto& items=report.items;
+    std::sort(items.begin(),items.end(),[&](const RiskItem& a,const RiskItem& b){
+        if (key(a)!=key(b)) return key(a)<key(b);
+        return a.fromMeters<b.fromMeters;
+    });
+    std::size_t count=0;
+    for (std::size_t i=0;i<items.size();++i) {
+        if (count && key(items[count-1])==key(items[i]) && items[i].fromMeters<=items[count-1].toMeters+.001) {
+            items[count-1].toMeters=std::max(items[count-1].toMeters,items[i].toMeters);
+        } else {
+            if (i!=count) items[count]=std::move(items[i]);
+            ++count;
+        }
+    }
+    items.resize(count);
+    for (auto& item : items) {
+        const double at=(item.fromMeters+item.toMeters)*.5-bases[item.leg];
+        item.position=simulate({route[item.leg],route[item.leg+1]},1.,std::max(0.,at)*3600./1852.).position;
+    }
+    std::stable_sort(items.begin(),items.end(),[](const RiskItem& a,const RiskItem& b) {
+        return std::tie(a.fromMeters,a.level,a.toMeters)<std::tie(b.fromMeters,b.level,b.toMeters);
+    });
+}
+
+// 先分配编图比例尺分母小的单元；比例尺相同时使用航海用途和单元号稳定排序。
+std::vector<const Cell*> ordered(const Catalog& catalog)
+{
+    std::vector<const Cell*> result;
+    for (const auto& cell : catalog.cells) result.push_back(&cell);
+    std::stable_sort(result.begin(),result.end(),[](const Cell* a,const Cell* b) {
+        const auto scale=[](const Cell* c){return c->scale>0 ? c->scale : std::numeric_limits<int>::max();};
+        if (scale(a)!=scale(b)) return scale(a)<scale(b);
+        if (a->usage!=b->usage) return a->usage>b->usage;
+        return a->id<b->id;
+    });
+    return result;
+}
+
+} // namespace
+
+// 每幅图的详细数据在处理完本图后即可释放。加载失败的负责范围保留为未知，不用粗图替代。
+RiskReport inspect(const Catalog& catalog, const Ring& route, RiskOptions options,
+                   const CancelCheck& requested, const LoadChart& load)
+{
+    RiskReport aborted;
+    aborted.cancelled=true;
+    bool stopped=false;
+    const CancelCheck cancelled=[&] { return stopped || (stopped=requested && requested()); };
+    try {
+        if (cancelled && cancelled()) return aborted;
+        if (!(options.draft>=.01 && options.draft<=100 && options.allowance>=0 && options.allowance<=100 &&
+              options.corridor>=0 && options.corridor<=5000))
+            throw std::invalid_argument("检查参数无效，请核对吃水、预留量与单侧距离");
+        if (!OGRGeometryFactory::haveGEOS()) throw std::runtime_error("当前环境缺少 GEOS，无法检查航线");
+        simulate(route,1.,0.);
+        std::vector<double> bases;
+        std::vector<Strip> strips;
+        double base=0;
+        for (std::size_t i=1;i<route.size();++i) {
+            const Ring leg{route[i-1],route[i]};
+            const double length=simulate(leg,1.,0.).totalMeters;
+            bases.push_back(base);
+            divide(strips,leg,i-1,base,0.,length,leg.front(),leg.back(),options.corridor,cancelled);
+            if (cancelled && cancelled()) return aborted;
+            base+=length;
+        }
+        RiskReport report;
+        if (!catalog.errors.empty()) {
+            RiskItem item;
+            item.note="目录有 "+std::to_string(catalog.errors.size())+" 项读取问题，覆盖完整性待核实。"+catalog.errors.front();
+            report.items.push_back(std::move(item));
+        }
+        for (const auto* cell : ordered(catalog)) {
+            if (cancelled && cancelled()) return aborted;
+            std::vector<Region> regions;
+            for (auto& strip : strips) {
+                if (cancelled && cancelled()) return aborted;
+                auto mask=cellMask(*cell,strip);
+                if (!mask) continue;
+                auto missing=checked(mask->clone());
+                regions.push_back({strip,std::move(mask),std::move(missing)});
+            }
+            if (regions.empty()) continue;
+            auto chart=load(*cell,cancelled);
+            if (cancelled && cancelled()) return aborted;
+            if (!chart.error.empty()) {
+                for (const auto& region : regions)
+                    unknown(report,region.strip,*region.mask,RiskKind::DataError,cell->id,chart.error);
+                continue;
+            }
+            ++report.cellsRead;
+            ChartCheck{*cell,chart,regions,cancelled,report,options.draft+options.allowance}.run();
+        }
+        for (auto& strip : strips) {
+            if (cancelled && cancelled()) return aborted;
+            if (!strip.remaining) {
+                RiskItem item;
+                item.kind=RiskKind::NoCoverage;
+                item.note="检查范围缺少有效海图覆盖";
+                append(report,strip,strip.axis,item);
+            } else unknown(report,strip,*strip.remaining,RiskKind::NoCoverage,{},"检查范围缺少有效海图覆盖");
+        }
+        finish(report,route,bases);
+        if (cancelled && cancelled()) return aborted;
+        return report;
+    } catch (const std::exception& ex) {
+        RiskReport failure;
+        failure.error=ex.what();
+        return failure;
+    }
+}
+
+} // namespace enc::nav::detail
+
+// 保留源几何和整条更新链的校验，不依赖渲染所用简化精度或驻留图幅。
+enc::nav::RiskReport enc::nav::checkRoute(const Catalog& catalog, const Ring& route, RiskOptions options,
+                                          const std::function<bool()>& cancelled)
+{
+    return detail::inspect(catalog,route,options,cancelled,[](const Cell& c,const detail::CancelCheck& stop) {
+        return readDayChart(c,stop);
+    });
+}
