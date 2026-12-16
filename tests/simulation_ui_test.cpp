@@ -1,6 +1,7 @@
 // 在普通 Qt 主窗口中用真实港图验证航线编辑、模拟播放和原有海图拾取。
 #include "main_window.h"
 #include "native_demo_window.h"
+#include "simulation_overlay.h"
 
 #include <QAbstractButton>
 #include <QComboBox>
@@ -23,6 +24,36 @@ QImage markings(QWidget& overlay)
 class SimulationUiTest final : public QObject {
     Q_OBJECT
 private slots:
+    // 固定相机时逐帧比对三个标签，覆盖船靠近、压过、离开标位和抵达的过程。
+    void stableWaypointLabels()
+    {
+        enc::qt::MapView map;
+        map.resize(800,600);
+        map.enableNativeRendering();
+        SimulationOverlay overlay(&map,nullptr);
+        overlay.resize(map.size());
+        const std::vector<enc::GeoPoint> route{{-.0012,0},{0,0},{0,-.0012}};
+        overlay.setRoute(route);
+        const auto duration=enc::nav::simulate(route,12,0).totalMeters*3600/(12*1852);
+        // 先向东再向南。前两个标签在上方，终点标签向右让开入港航段。
+        const QPoint offsets[]={{0,-34},{0,-34},{34,0}};
+        for (double zoom : {1.,1.5}) {
+            map.setNativeViewPixels({(zoom-1)*.001,0},36000000*zoom*map.devicePixelRatioF(),10000/zoom);
+            overlay.setSample(std::nullopt);
+            const auto preview=markings(overlay);
+            for (double fraction : {0.,.15,.4,.46,.5,.54,.6,.85,.96,1.01}) {
+                overlay.setSample(enc::nav::simulate(route,12,duration*fraction));
+                const auto frame=markings(overlay);
+                for (int i=0;i<3;++i) {
+                    const auto center=enc::reference::demoPoint(map,route[i])+offsets[i];
+                    const QRect badge(center-QPoint(13,13),QSize(26,26));
+                    QCOMPARE(frame.copy(badge),preview.copy(badge));
+                    QVERIFY(qAlpha(frame.pixel(center))>0);
+                }
+            }
+        }
+    }
+
     // 通过命令行场景对应的入口加载两幅相邻港图，模拟过程中仍可改变视口。
     void planAndReplay()
     {

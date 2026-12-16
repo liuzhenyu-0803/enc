@@ -25,17 +25,42 @@ void stroke(QPainter& painter, const QPolygonF& line, bool sailed)
     painter.drawPolyline(line);
 }
 
-// 船位靠近航点时让出中心，仍保留航点的编号。
-void mark(QPainter& painter, QPointF point, int index, int count, bool nearBoat)
+// 优先把标签放在标位上方。只用相邻航段选方向，给经过标位的船留出空间。
+QPointF labelOffset(const QPolygonF& path, int index)
+{
+    const auto direction = [&](int neighbor) {
+        if (neighbor < 0 || neighbor >= path.size()) return QPointF();
+        const QLineF leg(path[index], path[neighbor]);
+        return leg.isNull() ? QPointF() : leg.unitVector().p2() - leg.p1();
+    };
+    const auto before = direction(index - 1);
+    const auto after = direction(index + 1);
+    // 半径约 34，沿航段投影不超过 14 时，标签中心与该航段至少相隔 30 个逻辑像素。
+    static const QPointF offsets[] = {{0,-34}, {34,0}, {-34,0}, {0,34},
+                                      {24,-24}, {-24,-24}, {24,24}, {-24,24}};
+    for (auto offset : offsets) {
+        if (QPointF::dotProduct(offset, before) <= 14 && QPointF::dotProduct(offset, after) <= 14)
+            return offset;
+    }
+    return offsets[0];
+}
+
+// 小圆点始终位于实际航点，短引线连接固定标签，船从标位上方通过。
+void mark(QPainter& painter, QPointF point, QPointF offset, int index, int count)
 {
     const bool finish = index > 0 && index == count - 1;
     const auto label = !index ? QStringLiteral("起") : finish ? QStringLiteral("终") : QString::number(index);
     const QColor color(finish ? "#a63515" : index ? "#1554b2" : "#103b48");
-    if (nearBoat) point.ry() -= 32;
+    const auto center = point + offset;
+    painter.setPen(QPen(Qt::white, 4));
+    painter.drawLine(point, center);
+    painter.setPen(QPen(color, 2));
+    painter.drawLine(point, center);
     const double size = std::max(24, painter.fontMetrics().horizontalAdvance(label) + 8);
-    const QRectF badge(point.x() - size * .5, point.y() - 12, size, 24);
+    const QRectF badge(center.x() - size * .5, center.y() - 12, size, 24);
     painter.setPen(QPen(Qt::white, 2));
     painter.setBrush(color);
+    painter.drawEllipse(point, 4, 4);
     painter.drawRoundedRect(badge, 12, 12);
     painter.drawText(badge, Qt::AlignCenter, label);
 }
@@ -81,7 +106,7 @@ void SimulationOverlay::setRoute(const std::vector<enc::GeoPoint>& points)
     if (!points.empty()) {
         path_ << enc::qt::geo::projectAnchor(points.front(), points.front().lon, mercator);
         distances_.push_back(0);
-        waypoints_.push_back(0);
+        waypoints_.push_back({0, {}});
     }
     // 长航段沿核心的球面短弧每十公里以内加一点，近海短段只存端点。
     for (std::size_t i = 1; i < points.size(); ++i) {
@@ -95,8 +120,10 @@ void SimulationOverlay::setRoute(const std::vector<enc::GeoPoint>& points)
             path_ << enc::qt::geo::projectAnchor(point, path_.last().x(), mercator);
             distances_.push_back(start + meters);
         }
-        waypoints_.push_back(path_.size() - 1);
+        waypoints_.push_back({path_.size() - 1, {}});
     }
+    for (auto& point : waypoints_)
+        point.labelOffset = labelOffset(path_, point.pathIndex);
     setSample(std::nullopt);
 }
 
@@ -144,8 +171,8 @@ void SimulationOverlay::paintEvent(QPaintEvent*)
         stroke(painter, trail, true);
         const int count = static_cast<int>(waypoints_.size());
         for (int i = 0; i < count; ++i) {
-            const auto point = screen(path_[waypoints_[i]]);
-            mark(painter, point, i, count, sample_ && QLineF(point, boat).length() < 28);
+            const auto& point = waypoints_[i];
+            mark(painter, screen(path_[point.pathIndex]), point.labelOffset, i, count);
         }
         if (sample_) drawBoat(painter, boat, sample_->bearingDegrees);
     }

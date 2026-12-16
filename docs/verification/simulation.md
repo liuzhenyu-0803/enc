@@ -32,3 +32,9 @@ ctest --test-dir build/task15 -C Release -R '^(navigation|simulation_ui)$' --out
 Windows x64 Release、Qt 5.15.2。选取 18 项相关 CTest，其中 16 项在当前桌面设置下通过，包含模拟库、真实窗口交互、视口、拼图、显示设置及参考场景。`simulation_ui` 另以 `QT_SCALE_FACTOR=1.5` 通过，并覆盖 460 × 380 小窗下的比例尺与播放控件布局。
 
 另外两项为 `opencpn_main_window_native` 和 `opencpn_overzoom_hud`。ClearType 对比度为 1000 时，旧版 `42ce284` 和新版均与参考图相差 134 和 1136 个像素，新旧主窗口截图的 SHA-256 一致。按录制条件临时设为 1200 后两项均通过，随后恢复并独立读回 1000。
+
+## 航点标签复验
+
+原先船位靠近航点至 28 个逻辑像素内时，标签会突然上移 32 个逻辑像素，船离开后又复位。现在实心圆表示航点坐标，短引线连接标签。编辑航线时根据相邻航段选定标签方向，之后平移、缩放会带动航点和标签一起移动，播放进度只影响航船和航迹。
+
+`simulation_ui` 中的 `stableWaypointLabels` 在改动前复现了跳动。修复后，在初始视口和经过平移、放大的视口中，各采样从出发到抵达的 10 个时刻。起点、途经点、终点的标签均与同一视口的预览逐像素一致。Windows Release 上的 `navigation`、`simulation_ui`、`viewport_ui`、`native_main_window` 均通过，`simulation_ui` 另在 `QT_SCALE_FACTOR=1.5` 下通过。

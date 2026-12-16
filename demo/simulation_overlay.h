@@ -26,9 +26,15 @@ protected:
     void paintEvent(QPaintEvent*) override;
 
 private:
+    // 航点与标签的相对位置只在编辑航线时确定，屏幕偏移不随船位或缩放改变。
+    struct Waypoint {
+        int pathIndex;
+        QPointF labelOffset;
+    };
+
     enc::qt::MapView* map_;
     QPolygonF path_;                    // 世界宽 360，向东和向南为正。
     std::vector<double> distances_;     // 每个采样点距起点的累计米数。
-    std::vector<int> waypoints_;        // 原始航点在采样折线中的下标。
+    std::vector<Waypoint> waypoints_;
     std::optional<enc::nav::Sample> sample_;
 };
