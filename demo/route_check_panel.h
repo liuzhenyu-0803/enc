@@ -25,6 +25,9 @@ public:
     // 目录扫描期间传空，更新完成后重新绑定。
     void setCatalog(std::shared_ptr<const enc::Catalog> catalog);
     void setRoute(const enc::Ring& route,const enc::Ring& required);
+    // 切换航线时只还原输入参数，不沿用旧报告或候选。
+    void restoreOptions(enc::nav::RiskOptions options);
+    enc::nav::RiskOptions options() const;
     // 指定下标时选中来自地图的记录。
     void place(int margin);
     void open(int index=-1);
@@ -36,12 +39,12 @@ public:
     std::function<void(const QString&,bool)> onSummary;
     std::function<void(std::size_t)> onInsert;
     std::function<void()> onPreview;
+    std::function<void()> onPlanningChanged;
     std::function<void(const enc::nav::RoutePlan&)> onApply;
 
 private:
     // 参数表单与检查任务。
     void buildParameters(QVBoxLayout* body);
-    enc::nav::RiskOptions options() const;
     bool ready() const;
     void updateControls();
     void invalidate(const QString& reason);

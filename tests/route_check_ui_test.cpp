@@ -51,7 +51,7 @@ bool capture(MainWindow& window,const QString& name)
 }
 } // namespace
 
-// 从模拟航行入口出发，所有报告都由真实目录和用户点选触发。
+// 从航线规划入口出发，所有报告都由真实目录和用户点选触发。
 class RouteCheckUiTest final : public QObject {
     Q_OBJECT
 private slots:
@@ -71,6 +71,9 @@ private slots:
         QVERIFY(window.replayReferenceScene("simulation",true));
         QTRY_VERIFY_WITH_TIMEOUT(entry->isChecked() && !map->featuresAt(map->rect().center()).empty(),30000);
 
+        auto* create=window.findChild<QAbstractButton*>("routeNew");
+        QVERIFY(create && reachable(create));
+        QTest::mouseClick(create,Qt::LeftButton);
         // 用相同地理视野覆盖多种桌面像素比，给检查面板预留右侧空间。
         const auto overview=[&] {
             map->setNativeViewPixels({-76.5772,39.21585},360.*130000*map->devicePixelRatioF(),5000);
@@ -227,6 +230,9 @@ private slots:
         QVERIFY(map && entry && open && panel && run && results && dir);
         QVERIFY(window.replayReferenceScene("simulation",true));
         QTRY_VERIFY_WITH_TIMEOUT(entry->isChecked() && !map->featuresAt(map->rect().center()).empty(),30000);
+        auto* create=window.findChild<QAbstractButton*>("routeNew");
+        QVERIFY(create && reachable(create));
+        QTest::mouseClick(create,Qt::LeftButton);
         map->setNativeViewPixels({0,0},360.*100000*map->devicePixelRatioF(),8000);
         QTest::mouseClick(map,Qt::LeftButton,Qt::NoModifier,{205,215});
         QTest::mouseClick(map,Qt::LeftButton,Qt::NoModifier,{547,381});

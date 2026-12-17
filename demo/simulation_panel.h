@@ -1,11 +1,11 @@
-// PC 海图上的模拟航行控制面板，支持手工指定航点和采用离线候选航线。
+// PC 航线工作区。库、编辑、完成与模拟共用一份草稿，回放从完成态进入。
 #pragma once
-
+#include "route_store.h"
 #include <enc/navigation.h>
-#include <enc/route_check.h>
 #include <QElapsedTimer>
 #include <QFrame>
 #include <QTimer>
+#include <deque>
 #include <memory>
 #include <optional>
 
@@ -13,58 +13,75 @@ class QBoxLayout;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class SimulationOverlay;
 class RouteCheckPanel;
+class RouteLibraryPanel;
 
-// 航点按航行顺序保存。编辑时先定起终点，新增途经点插入终点之前。
+// 当前工作区和已保存版本相互独立，切换页面不丢失编辑内容。
 class SimulationPanel final : public QFrame {
 public:
-    SimulationPanel(SimulationOverlay* overlay, QWidget* parent);
-    // 根据工作区大小布局浮层，不改变地图的逻辑或物理视口。
+    SimulationPanel(SimulationOverlay* overlay,QWidget* parent);
     void place(int margin);
-    // 暂时退出保留草稿，换目录时丢弃旧航线。
     void activate(bool active);
-    void clearRoute();
-    // 仅显式打开的规划参考场景可在空草稿上预填一组演示输入。
+    bool confirmLeave();
+    void resetWorkspace();
     void loadExample(enc::GeoPoint start,enc::GeoPoint end,enc::nav::RiskOptions options);
-    // 仅在等待用户点选时接收地图坐标。
     void pick(enc::GeoPoint point,QPointF screen);
-    // 海图目录或版次变化时撤下过期报告。
     void setCatalog(std::shared_ptr<const enc::Catalog> catalog);
     bool dismissCheck();
 
 private:
-    enum class Mode { Edit, Playing, Paused, Finished };
-    void undoPoint();
-    void syncRoute();
-    void preview();
-    void togglePlayback();
-    void refresh();
+    enum class Mode { Edit, Ready, Playing, Paused, Finished };
+    // 一个历史项对应一次完整的用户操作，自动规划和清空也可以整体撤销。
+    struct Geometry {
+        enc::Ring points;
+        std::vector<bool> generated;
+    };
+    void buildControls();
+    void bindActions();
     void updateControls();
     void setStatus(const QString& text);
+    void preview();
+    void remember();
+    void undoPoint();
+    void syncRoute();
+    void editPoints();
+    void togglePlayback();
+    void refresh();
     double seconds() const;
+    // 航线库与编辑会话。
+    void bindLibrary();
+    void showLibrary();
+    void showRoute();
+    void loadRoute(const SavedRoute& record);
+    bool saveRoute(bool copy);
+    bool dirty() const;
+    void updateSavedState();
 
     SimulationOverlay* overlay_;
     RouteCheckPanel* review_;
-    QBoxLayout* controls_;
-    QLabel *status_, *metrics_;
-    QPushButton *undo_, *clear_, *via_, *play_, *stop_, *check_, *plan_;
+    RouteStore store_;
+    RouteLibraryPanel* library_;
+    SavedRoute saved_;
+    bool active_=false, inLibrary_=true;
+    Mode mode_=Mode::Edit;
+
+    QBoxLayout *actions_, *info_, *heading_;
+    QLabel *status_, *metrics_, *note_, *state_, *speedLabel_, *rateLabel_, *title_;
+    QLineEdit* name_;
+    QPushButton *back_, *undo_, *clear_, *via_, *points_, *check_, *plan_, *finish_, *fit_;
+    QPushButton *edit_, *save_, *copy_, *play_, *stop_;
     QDoubleSpinBox* speed_;
     QComboBox* rate_;
-    std::vector<enc::GeoPoint> route_;
-    // 普通加点仅保存插入位置，采用候选才需要保留整条旧航线。
-    struct Change {
-        std::size_t index;
-        enc::Ring previous;
-        std::vector<bool> generated;
-    };
-    std::vector<Change> history_;
+
+    enc::Ring route_;
     std::vector<bool> generated_;
-    std::optional<std::size_t> insertAt_;
-    Mode mode_ = Mode::Edit;
+    std::deque<Geometry> history_;
+    std::optional<std::size_t> insertAt_, replaceAt_;
     QTimer timer_;
     QElapsedTimer clock_;
-    double offsetSeconds_ = 0;
-    int multiplier_ = 10;
+    double offsetSeconds_=0;
+    int multiplier_=10;
 };

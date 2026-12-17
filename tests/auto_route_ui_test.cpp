@@ -1,4 +1,4 @@
-// 通过 PC 模拟航行入口，在真实 S-57 港图上验证自动规划的候选、采用和回退。
+// 通过 PC 航线规划入口，在真实 S-57 港图上验证自动规划的候选、采用和回退。
 #include "main_window.h"
 #include "native_demo_window.h"
 #include <QAbstractButton>
@@ -92,6 +92,9 @@ private slots:
                 draft && allowance && corridor && message && metrics && note);
         QVERIFY(window->replayReferenceScene("simulation",true));
         QTRY_VERIFY_WITH_TIMEOUT(entry->isChecked() && !map->featuresAt(map->rect().center()).empty(),30000);
+        auto* create=window->findChild<QAbstractButton*>("routeNew");
+        QVERIFY(create && reachable(create));
+        QTest::mouseClick(create,Qt::LeftButton);
         map->setNativeViewPixels({-76.5772,39.21585},360.*130000*map->devicePixelRatioF(),5000);
         QTRY_VERIFY_WITH_TIMEOUT(enc::reference::demoHitNear(*map,demoPoint(*map,crossing),"LNDARE",618,1),30000);
         QVERIFY(!open->isEnabled());
@@ -157,7 +160,7 @@ private slots:
         QTest::mouseClick(discard,Qt::LeftButton);
         QTRY_VERIFY(!panel->isVisible() && reachable(open));
         QCOMPARE(metrics->text(),original);
-        QVERIFY(marked(crossing) && play->isEnabled());
+        QVERIFY(marked(crossing) && !play->isVisible());
         QTest::mouseClick(open,Qt::LeftButton);
         QTRY_VERIFY(reachable(run));
         QCOMPARE(draft->value(),2.);
@@ -201,13 +204,19 @@ private slots:
         auto* rate=window->findChild<QComboBox*>("simulationRate");
         QVERIFY(stop && status && rate && undo);
         const auto planned=metrics->text();
-        rate->setCurrentIndex(rate->findData(120));
+        auto* finishPlan=window->findChild<QAbstractButton*>("routeFinish");
+        auto* edit=window->findChild<QAbstractButton*>("routeEdit");
+        QVERIFY(edit && finishPlan && reachable(finishPlan) && !play->isVisible());
+        QTest::mouseClick(finishPlan,Qt::LeftButton);
         QTRY_VERIFY(reachable(play));
         QTest::mouseClick(play,Qt::LeftButton);
+        rate->setCurrentIndex(rate->findData(120));
         QTRY_VERIFY_WITH_TIMEOUT(status->text().contains(tr("已到达")),15000);
         QTRY_VERIFY(reachable(stop));
         QTest::mouseClick(stop,Qt::LeftButton);
         QCOMPARE(metrics->text(),planned);
+        QTRY_VERIFY(reachable(edit));
+        QTest::mouseClick(edit,Qt::LeftButton);
         QTRY_VERIFY(reachable(undo));
         QTest::mouseClick(undo,Qt::LeftButton);
         QCOMPARE(metrics->text(),original);

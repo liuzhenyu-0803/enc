@@ -85,6 +85,9 @@ private slots:
             gl->property("nativeCells").toStringList().contains("US5BALBB"),30000);
         const auto anchor=map->rect().center();
         QTRY_VERIFY_WITH_TIMEOUT(!map->featuresAt(anchor).empty(),30000);
+        auto* create=window.findChild<QAbstractButton*>("routeNew");
+        QVERIFY(create && create->isVisible());
+        QTest::mouseClick(create,Qt::LeftButton);
         auto* panel=window.findChild<QWidget*>("simulationPanel");
         auto* overlay=window.findChild<QWidget*>("simulationOverlay");
         auto* via=window.findChild<QAbstractButton*>("simulationVia");
@@ -96,11 +99,14 @@ private slots:
         auto* rate=window.findChild<QComboBox*>("simulationRate");
         auto* metrics=window.findChild<QLabel*>("simulationMetrics");
         auto* status=window.findChild<QLabel*>("simulationStatus");
-        QVERIFY(panel && overlay && via && undo && clear && play && stop && speed && rate && metrics && status);
+        auto* finish=window.findChild<QAbstractButton*>("routeFinish");
+        auto* edit=window.findChild<QAbstractButton*>("routeEdit");
+        QVERIFY(panel && overlay && via && undo && clear && play && stop && speed && rate && metrics && status && finish && edit);
         QVERIFY(panel->isVisible() && overlay->isVisible());
         QVERIFY(orderedHeader());
         QCOMPARE(status->text(),tr("点选航线起点"));
         QCOMPARE(play->text(),tr("开始模拟"));
+        QVERIFY(play->isHidden() && rate->isHidden() && !finish->isEnabled());
         QCOMPARE(overlay->size(),map->size());
         QVERIFY(overlay->testAttribute(Qt::WA_TransparentForMouseEvents));
 
@@ -112,7 +118,7 @@ private slots:
         pick(start);
         QVERIFY(!play->isEnabled() && !inspection->isVisible());
         pick(anchor+QPoint(25,-125));
-        QVERIFY(play->isEnabled() && via->isEnabled());
+        QVERIFY(!play->isVisible() && finish->isEnabled() && via->isEnabled());
         speed->setValue(18.);
         const auto direct=metrics->text();
         QTest::mouseClick(via,Qt::LeftButton);
@@ -124,7 +130,7 @@ private slots:
         pick(turn);
         QVERIFY(via->isChecked() && !play->isEnabled());
         pick(anchor+QPoint(-40,-19));
-        QVERIFY(!via->isChecked() && play->isEnabled());
+        QVERIFY(!via->isChecked() && finish->isEnabled() && !play->isEnabled());
         QTest::mouseClick(undo,Qt::LeftButton);
         QCOMPARE(metrics->text(),detour);
         // 窗口缩小时保留航线和全部操作区，地图不因面板重新布局。
@@ -136,7 +142,7 @@ private slots:
         QTRY_VERIFY(panel->parentWidget()->rect().contains(panel->geometry()));
         const auto* scale=window.findChild<QLabel*>("chartScale");
         QVERIFY(scale && !scale->geometry().intersects(panel->geometry()));
-        for (auto* button : {play,via,undo,clear})
+        for (auto* button : {finish,via,undo,clear})
             QVERIFY(panel->rect().contains(button->geometry()));
         if (!shots.isEmpty()) {
             QTest::qWait(250);
@@ -160,10 +166,14 @@ private slots:
         QVERIFY(!inspection->isVisible());
 
         // 暂停时数据和船位必须同时冻结。恢复时等待真实抵达信号，不按帧数猜结束时间。
+        QVERIFY(finish->isEnabled() && !play->isVisible());
+        QTest::mouseClick(finish,Qt::LeftButton);
+        QVERIFY(play->isVisible() && !rate->isVisible() && !via->isVisible());
+        QTest::mouseClick(play,Qt::LeftButton);
+        QVERIFY(rate->isVisible());
         const int index=rate->findData(30);
         QVERIFY(index>=0);
         rate->setCurrentIndex(index);
-        QTest::mouseClick(play,Qt::LeftButton);
         const auto initial=metrics->text();
         QTRY_VERIFY(metrics->text()!=initial);
         if (!shots.isEmpty()) {
@@ -189,6 +199,8 @@ private slots:
         QVERIFY(!status->text().contains(tr("已到达")) && stop->isEnabled());
         QTest::mouseClick(stop,Qt::LeftButton);
         QCOMPARE(metrics->text(),detour);
+        QVERIFY(edit->isVisible() && !clear->isVisible() && !rate->isVisible());
+        QTest::mouseClick(edit,Qt::LeftButton);
         QTest::mouseClick(clear,Qt::LeftButton);
         QVERIFY(!play->isEnabled());
         QTest::mouseClick(entry,Qt::LeftButton);

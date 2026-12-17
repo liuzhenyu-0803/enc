@@ -8,6 +8,7 @@
 #include <QListWidget>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSignalBlocker>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
@@ -144,6 +145,18 @@ void RouteCheckPanel::buildParameters(QVBoxLayout* body)
 RiskOptions RouteCheckPanel::options() const
 {
     return {draft_->value(),allowance_->value(),corridor_->value()};
+}
+
+// 三个参数作为整体还原，避免旧图源的检查结果在新航线上短暂出现。
+void RouteCheckPanel::restoreOptions(RiskOptions p)
+{
+    const QSignalBlocker a(draft_),b(allowance_),c(corridor_);
+    draft_->setValue(p.draft);
+    allowance_->setValue(p.allowance);
+    corridor_->setValue(p.corridor);
+    invalidate({});
+    stale_=false;
+    status({},tr("未检查"));
 }
 
 // 数值范围分别由控件和 SDK 验证。
@@ -314,6 +327,7 @@ void RouteCheckPanel::dismiss()
         resetPlan();
         results_->setVisible(report_ && !report_->items.empty());
         parameters_->setChecked(!report_);
+        if (onPlanningChanged) onPlanningChanged();
     }
     updateControls();
 }

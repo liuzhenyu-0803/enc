@@ -96,6 +96,7 @@ void RouteCheckPanel::openPlan(std::optional<RiskOptions> example)
         corridor_->setValue(example->corridor);
     }
     planning_=true;
+    if (onPlanningChanged) onPlanningChanged();
     parameters_->setChecked(true);
     results_->hide();
     updateControls();

@@ -139,6 +139,7 @@ public:
         // 标绘在海图之上、操作控件之下，保持地图原有的拖动与缩放手势。
         overlay=new SimulationOverlay(map,this);
         simulation=new SimulationPanel(overlay,this);
+        simulation->installEventFilter(this);
         pin_=new ChartPin(this);
         pin_->hide();
         notice_=new QLabel(this);
@@ -148,20 +149,24 @@ public:
         notice_->hide();
     }
 
+    // 从航线库打开编辑器时窗口大小不变，比例尺也要避让底栏。
+    void placeScale() {
+        if (scale) {
+            scale->adjustSize();
+            scale->move(width()-edge-scale->width(),height()-edge-scale->height());
+            if (!simulation->isHidden() && scale->geometry().intersects(simulation->geometry()))
+                scale->move(edge,edge);
+        }
+    }
+
     // 面板尺寸变化不进入底图相机。
     void relayout() {
         const int w=width(),h=height();
         const int right=w-edge;
-        if (!simulation->isHidden()) simulation->place(edge);
+        simulation->place(edge); // 库和编辑栏共用同一工作区，分别布局。
         if (controls) controls->move(right-controls->width(),std::max(edge,(h-controls->height())/2));
         if (orientation) orientation->move(right-orientation->width(),edge);
-        if (scale) {
-            scale->adjustSize();
-            scale->move(right-scale->width(),h-edge-scale->height());
-            // 小窗下操作区占两行，比例尺移到左上，避免盖住播放键。
-            if (!simulation->isHidden() && scale->geometry().intersects(simulation->geometry()))
-                scale->move(edge,edge);
-        }
+        placeScale();
         if (empty && !empty->isHidden()) {
             const auto size=QSize(std::min(390,std::max(200,w-2*edge)),205);
             empty->setGeometry(QRect(QPoint((w-size.width())/2,(h-size.height())/2),size));
@@ -217,6 +222,13 @@ public:
     QWidget* empty=nullptr;
 
 protected:
+    // 切换航线阶段只更新受影响的比例尺，不触发地图重新取景。
+    bool eventFilter(QObject* source,QEvent* event) override {
+        if (source==simulation && (event->type()==QEvent::Show || event->type()==QEvent::Hide ||
+            event->type()==QEvent::Resize || event->type()==QEvent::Move)) placeScale();
+        return QWidget::eventFilter(source,event);
+    }
+
     void resizeEvent(QResizeEvent* event) override {
         QWidget::resizeEvent(event);
         map->setGeometry(rect());

@@ -10,6 +10,7 @@
 #include <enc/qt/map_view.h>
 
 #include <QAction>
+#include <QCloseEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -110,6 +111,13 @@ void MainWindow::clearFeaturePick()
     if (inspectionPanel_->isVisible()) showPanel(nullptr);
 }
 
+// 隐藏规划工作区也不会静默丢失当前草稿。
+void MainWindow::closeEvent(QCloseEvent* event)
+{
+    if (!simulation_->confirmLeave()) { event->ignore(); return; }
+    QMainWindow::closeEvent(event);
+}
+
 // 关闭时让扫描尽快退出，等待工作线程释放 GDAL 资源。
 MainWindow::~MainWindow()
 {
@@ -135,7 +143,8 @@ void MainWindow::loadDirectory(const QString& path,const QString& scene,bool aut
     const QDir requested(path);
     const bool sameDirectory = !currentDirectory_.isEmpty() && requested == QDir(currentDirectory_);
     if (!sameDirectory) {
-        simulation_->clearRoute();
+        if (!simulation_->confirmLeave()) return;
+        simulation_->resetWorkspace();
         selectedCellId_.clear();
         locatedCellId_.clear();
     }

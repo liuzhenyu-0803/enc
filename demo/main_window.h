@@ -42,6 +42,9 @@ public:
     static QStringList referenceSceneIds();
     // 从命令行或验收调用定位场景；未指定目录时可查找构建内的样本。
     bool replayReferenceScene(const QString& id, bool locateSample = false);
+protected:
+    // 退出前给当前航线保留保存或取消关闭的机会。
+    void closeEvent(QCloseEvent* event) override;
 
 private:
     // 按源文件路径、长度和文件时间记录目录状态。此阶段不打开海图内容。
