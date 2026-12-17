@@ -197,6 +197,30 @@ std::vector<QTransform> SimulationOverlay::projections() const
     return copies;
 }
 
+// 取景使用展开日期线后的世界坐标。屏幕空间不足时仍可手动平移和缩放。
+void SimulationOverlay::fitRoute()
+{
+    if (path_.size()<2) return;
+    auto view=map_->nativeView();
+    if (!(view.worldPixels>0)) return;
+    const auto bounds=corridor_.isEmpty()?path_.boundingRect():corridor_.controlPointRect();
+    QRectF area(rect());
+    const auto* sheet=parentWidget()->findChild<QWidget*>("routeCheckPanel");
+    const auto* panel=parentWidget()->findChild<QWidget*>("simulationPanel");
+    if (sheet && sheet->isVisible() && sheet->x()>220) area.setRight(sheet->x());
+    if (panel && panel->isVisible() && panel->y()>210) area.setBottom(panel->y());
+    if (area.width()<150 || area.height()<150) return;
+    const auto ratio=map_->devicePixelRatioF();
+    const auto pixels=360.*ratio*std::min((area.width()-122.)/std::max(.0001,bounds.width()),
+                                        (area.height()-122.)/std::max(.0001,bounds.height()));
+    const auto shift=QPointF(view.width*.5,view.height*.5)-area.center()*ratio;
+    const auto center=bounds.center()+shift*(360./pixels);
+    const auto lat=std::atan(std::sinh(-center.y()*pi/180.))*180./pi;
+    map_->setNativeViewPixels({std::remainder(center.x(),360.),lat},pixels,
+                              view.scaleDenominator*view.worldPixels/pixels);
+}
+
+// 按播放进度绘制计划航线、已走航迹和固定航点标记。
 void SimulationOverlay::paintEvent(QPaintEvent*)
 {
     if (path_.isEmpty()) return;

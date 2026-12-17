@@ -1,0 +1,186 @@
+// 离线规划只生成候选。搜索读栅格，最终发布依赖独立重读的原始矢量检查。
+#include "planning_grid.h"
+#include <enc/navigation.h>
+#include <algorithm>
+#include <stdexcept>
+
+namespace enc::nav::detail {
+namespace {
+constexpr double rad=3.14159265358979323846/180.;
+constexpr double metersPerDegree=6371008.8*rad;
+constexpr double maxLeg=100000.; // 米，超过局部投影预算时由用户指定分段。
+constexpr double maxTrip=500000.;
+constexpr std::size_t maxCandidate=512;
+
+// 任何非成功状态都不带半成品，避免调用者误把已完成的前几段当成完整航线。
+RoutePlan failed(PlanStatus status,std::string message)
+{
+    RoutePlan result;
+    result.status=status;
+    result.message=std::move(message);
+    return result;
+}
+
+// 缺图、读图出错与检查执行失败是不同问题，均不能当成空报告放行。
+std::optional<RoutePlan> checkFailure(const RiskReport& report)
+{
+    if (report.cancelled) return failed(PlanStatus::Cancelled,"已取消规划");
+    if (!report.error.empty()) return failed(PlanStatus::Error,"海图检查未完成 · "+report.error);
+    for (const auto& item:report.items)
+        if (item.kind==RiskKind::DataError)
+            return failed(PlanStatus::NoData,"图幅读取失败 · "+item.cellId+" "+item.note);
+    if (report.cellsRead==0) return failed(PlanStatus::NoData,"缺少有效海图覆盖，请检查所选海图目录和航点。");
+    return {};
+}
+
+// 局部展开经度，围绕短弧中点建图。先限定物理范围，再由总格数和最长边反推最小格距。
+PlanningGrid window(const Ring& leg,double length,double margin,double requestedStep)
+{
+    PlanningGrid grid;
+    grid.center=simulate(leg,1.,length*1800./1852.).position;
+    grid.metersPerLat=metersPerDegree;
+    grid.metersPerLon=metersPerDegree*std::cos(grid.center.lat*rad);
+    double x=0,y=0;
+    for (auto p:leg) {
+        x=std::max(x,std::abs(std::remainder(p.lon-grid.center.lon,360.))*grid.metersPerLon);
+        y=std::max(y,std::abs(p.lat-grid.center.lat)*grid.metersPerLat);
+    }
+    const double width=2*(x+margin),height=2*(y+margin);
+    grid.step=std::max({requestedStep,std::sqrt(width*height/1180000.),width/2000.,height/2000.});
+    grid.width=static_cast<int>(std::ceil(width/grid.step))+1;
+    grid.height=static_cast<int>(std::ceil(height/grid.step))+1;
+    return grid;
+}
+
+// 仅在原始直连有问题时搜索。近岸端点优先细化，通道中断再扩大绕行范围。
+RoutePlan detour(const Catalog& catalog,const Ring& leg,RiskOptions options,const CancelCheck& stop,
+                 const PlanProgress& notify,const LoadChart& load,std::size_t index,std::size_t count)
+{
+    const double length=simulate(leg,1.,0).totalMeters;
+    const double margin=std::max({200.,length*.45,options.corridor*5.});
+    const double step=std::max(1.,length/420.);
+    RoutePlan last;
+    bool refine=false;
+    for (int pass=0;pass<3;++pass) {
+        if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
+        // 第一次取常规窗口；后两次分别细查窄道、扩大绕行范围，绝不缩小用户的检查带。
+        const bool fine=pass==1?refine:pass==2 && !refine;
+        const double pad=pass==0?margin:fine?std::max(3*options.corridor,margin*.55):margin*3;
+        auto grid=window(leg,length,pad,fine?std::max(.5,step*.5):step);
+        if (notify) notify(PlanStage::Building,index,count);
+        try {
+            buildWaterGrid(grid,catalog,options,stop,load);
+        } catch (const std::runtime_error& error) {
+            if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
+            return failed(PlanStatus::NoData,std::string("水域建图未完成 · ")+error.what());
+        }
+        if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
+        if (notify) notify(PlanStage::Searching,index,count);
+        const auto path=searchGrid(grid,grid.project(leg.front()),grid.project(leg.back()),
+                                   options.corridor,stop);
+        if (pass==0) refine=path.status==PlanStatus::BlockedPoint || path.status==PlanStatus::NoData;
+        if (stop() || path.status==PlanStatus::Cancelled) return failed(PlanStatus::Cancelled,"已取消规划");
+        if (path.status!=PlanStatus::Ready) {
+            if (pass==0 || fine || path.status==PlanStatus::NoPath) last=failed(path.status,path.message);
+            if (pass==1 && refine && path.status!=PlanStatus::NoPath) break;
+            continue;
+        }
+        if (path.points.size()<2 || path.points.size()>maxCandidate)
+            return failed(PlanStatus::Limit,"拐点数量超出预算，请增设途经点分段规划。");
+        RoutePlan result;
+        result.points.push_back(leg.front());
+        for (std::size_t i=1;i+1<path.points.size();++i)
+            result.points.push_back(grid.unproject(path.points[i]));
+        result.points.push_back(leg.back());
+        try {
+            simulate(result.points,1.,0);
+        } catch (const std::invalid_argument&) {
+            last=failed(PlanStatus::VerificationFailed,"转向点过近，无法形成有效航段。");
+            continue;
+        }
+        result.status=PlanStatus::Ready;
+        return result;
+    }
+    return last;
+}
+} // namespace
+
+// 一次读取整条输入，按原始段号定位需要重算的航段；人工点逐个原样写回。
+RoutePlan plan(const Catalog& catalog,const Ring& required,RiskOptions options,
+               const CancelCheck& cancelled,const PlanProgress& progress,const LoadChart& load)
+{
+    bool aborted=false;
+    const CancelCheck stop=[&] { return aborted || (aborted=cancelled && cancelled()); };
+    try {
+        if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
+        if (!(options.draft>=.01 && options.draft<=100 && options.allowance>=0 && options.allowance<=100 &&
+              options.corridor>0 && options.corridor<=5000))
+            return failed(PlanStatus::InvalidInput,"请核对吃水和预留量。自动规划要求单侧距离大于 0 米。");
+        if (required.size()>128 || simulate(required,1.,0).totalMeters>maxTrip)
+            return failed(PlanStatus::Limit,"本次规划超过 128 个指定点或 500 公里，请拆分航程。");
+        if (catalog.cells.empty() || !catalog.errors.empty())
+            return failed(PlanStatus::NoData,catalog.errors.empty()?"海图目录为空，请先加载海图。":
+                          "海图目录不完整 · "+catalog.errors.front());
+        const auto count=required.size()-1;
+        for (std::size_t i=1;i<=count;++i) {
+            if (simulate({required[i-1],required[i]},1.,0).totalMeters>maxLeg)
+                return failed(PlanStatus::Limit,"第 "+std::to_string(i)+" 段超过 100 公里，请增加途经点。");
+        }
+        if (progress) progress(PlanStage::Checking,0,count);
+        const auto original=inspect(catalog,required,options,stop,load);
+        if (auto error=checkFailure(original)) return *error;
+        std::vector<bool> blocked(count);
+        for (const auto& item:original.items) blocked.at(item.leg)=true;
+        RoutePlan result;
+        result.points.push_back(required.front());
+        result.requiredIndices.push_back(0);
+        for (std::size_t i=1;i<=count;++i) {
+            if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
+            if (!blocked[i-1]) {
+                result.points.push_back(required[i]);
+                result.requiredIndices.push_back(result.points.size()-1);
+                continue;
+            }
+            auto path=detour(catalog,{required[i-1],required[i]},options,stop,progress,load,i,count);
+            if (path.status!=PlanStatus::Ready)
+                return failed(path.status,"第 "+std::to_string(i)+" 段 · "+path.message);
+            result.points.insert(result.points.end(),path.points.begin()+1,path.points.end());
+            result.requiredIndices.push_back(result.points.size()-1);
+            if (result.points.size()>maxCandidate)
+                return failed(PlanStatus::Limit,"转向点过多，请拆分航程。");
+        }
+        result.lengthMeters=simulate(result.points,1.,0).totalMeters;
+        if (result.lengthMeters>maxTrip) return failed(PlanStatus::Limit,"绕行后超过 500 公里，请拆分航程。");
+
+        // 无论是否直达，都复查实际要交给模拟器的整条球面折线，包含每个转角的检查带。
+        if (progress) progress(PlanStage::Verifying,count,count);
+        auto report=inspect(catalog,result.points,options,stop,load);
+        if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
+        if (auto failure=checkFailure(report)) return *failure;
+        if (!report.items.empty()) {
+            const auto& hit=report.items.front();
+            return failed(PlanStatus::VerificationFailed,"候选第 "+std::to_string(hit.leg+1)+
+                          " 段复查未通过 · "+hit.note+"。请调整航点后重试。");
+        }
+        result.verification=std::move(report);
+        result.addedPoints=result.points.size()-required.size();
+        result.avoidedItems=original.items.size();
+        result.status=PlanStatus::Ready;
+        result.message=result.addedPoints?"已生成绕行方案":"指定航点间可直连";
+        return result;
+    } catch (const std::invalid_argument& error) {
+        return failed(PlanStatus::InvalidInput,error.what());
+    } catch (const std::exception& error) {
+        return failed(PlanStatus::Error,error.what());
+    }
+}
+} // namespace enc::nav::detail
+
+// 每次检查均由 SDK 核对图幅版次和更新链指纹，不复用屏幕缓存或搜索阶段的几何。
+enc::nav::RoutePlan enc::nav::planRoute(const Catalog& catalog,const Ring& required,RiskOptions options,
+                                        const std::function<bool()>& cancelled,const PlanProgress& progress)
+{
+    return detail::plan(catalog,required,options,cancelled,progress,[](const Cell& cell,const detail::CancelCheck& stop) {
+        return readDayChart(cell,stop);
+    });
+}

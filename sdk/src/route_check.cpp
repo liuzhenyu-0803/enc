@@ -82,6 +82,25 @@ void unknown(RiskReport& report, const Strip& strip, const OGRGeometry& shape,
     });
 }
 
+} // namespace
+
+// 区分禁止/限制进入、应避让区和无关的作业限制。未输入净空条件时不穿越桥梁。
+bool isRouteBarrier(const FeatureInfo& info)
+{
+    const auto& type=info.objectClass;
+    if (type=="BRIDGE" || type=="PONTON" || type=="SLCONS" || type=="CAUSWY" ||
+        type=="DAMCON" || type=="GATCON" || type=="FLODOC") return true;
+    auto codes=info.attribute("RESTRN");
+    while (!codes.empty()) {
+        const auto comma=codes.find(',');
+        const auto code=codes.substr(0,comma);
+        if (code=="7" || code=="8" || code=="14") return true;
+        if (comma==std::string_view::npos) break;
+        codes.remove_prefix(comma+1);
+    }
+    return false;
+}
+
 // 解析疏浚区标注的下限。空值、非数和无法完整解析的值都视为缺深。
 std::optional<double> dredgedDepth(const FeatureInfo& info)
 {
@@ -94,6 +113,7 @@ std::optional<double> dredgedDepth(const FeatureInfo& info)
     return value;
 }
 
+namespace {
 // 一幅图只读取和遍历一次，先用包围盒初筛，再对候选进行连续的几何相交。
 class ChartCheck {
 public:
@@ -223,6 +243,13 @@ public:
             if (cancelled && cancelled()) return;
             if (other.objectIndex<0) continue;
             const auto& info=chart.objects.at(other.objectIndex);
+            if (isRouteBarrier(info)) {
+                auto item=source(other.objectIndex,RiskKind::Barrier);
+                item.note="构筑物或进入限制需核实 · "+info.objectClass;
+                if (other.primitive==1) point(other.anchor,item);
+                for (const auto& path : other.lines) line(path,item);
+                areas(other.areas,item,false);
+            }
             if (info.objectClass=="LNDARE") {
                 const auto item=source(other.objectIndex,RiskKind::Land);
                 if (other.primitive==1) point(other.anchor,item);
@@ -289,6 +316,8 @@ void finish(RiskReport& report, const Ring& route, const std::vector<double>& ba
     });
 }
 
+} // namespace
+
 // 先分配编图比例尺分母小的单元；比例尺相同时使用航海用途和单元号稳定排序。
 std::vector<const Cell*> ordered(const Catalog& catalog)
 {
@@ -302,8 +331,6 @@ std::vector<const Cell*> ordered(const Catalog& catalog)
     });
     return result;
 }
-
-} // namespace
 
 // 每幅图的详细数据在处理完本图后即可释放。加载失败的负责范围保留为未知，不用粗图替代。
 RiskReport inspect(const Catalog& catalog, const Ring& route, RiskOptions options,

@@ -1,6 +1,7 @@
 // 在 NOAA 交换集和 IHO S-64 测试单元中重放参考场景，菜单和命令行共用定位与绘制路径。
 #include "main_window.h"
 #include "overlay_scene.h"
+#include "simulation_panel.h"
 #include <enc/qt/map_view.h>
 
 #include <QAction>
@@ -45,6 +46,7 @@ struct ReferenceScene {
 
 constexpr ReferenceScene scenes[] = {
     {"simulation", "模拟航行 · 巴尔的摩港", harbor, {-76.5739, 39.2153}, 12000, false},
+    {"auto-route", "自动规划 · Ferry Point 绕行", harbor, {-76.5772,39.21585}, 5000, false},
     {"native-gl-chart", "原生 OpenGL · 巴尔的摩港完整海图", harbor, wreck352, 6093, false},
     {"native-gl-s64-hazards", "原生 OpenGL · 安全设置与水下危险物", base, {9.84318, 10.00525}, 12000, false},
     {"native-gl-harbor", "原生 OpenGL · 港图水深、陆地与岸线", harbor, wreck352, 6093, false},
@@ -140,7 +142,8 @@ bool MainWindow::replayReferenceScene(const QString& id, bool locateSample)
     }
     const auto& expected = scene->cell;
     const bool quilt = id == QLatin1String("mercator-quilt");
-    const bool simulation = id == QLatin1String("simulation");
+    const bool example = id == QLatin1String("auto-route");
+    const bool simulation = id == QLatin1String("simulation") || example;
     const bool multiple = quilt || simulation;
     const auto missing = multiple ? tr("请打开同时包含西港 US5BALBA、东港 US5BALBB 和沿岸 US3MD1AA 的目录（构建目录下 fixtures）。")
                          : tr("请打开 %1 第 %2 版、更新 %3 所在目录（构建目录下 %4）。")
@@ -213,6 +216,8 @@ bool MainWindow::replayReferenceScene(const QString& id, bool locateSample)
     map_->setDepthDisplaySettings(settings);
     map_->setView(scene->center, scene->scale);
     if (simulation) simulationButton_->setChecked(true);
+    // 坐标和船况仅供复现这幅历史样本。没有预设航迹，路线由实际图幅求得。
+    if (example) simulation_->loadExample({-76.58055,39.21520},{-76.57680,39.21730},{2,.5,15});
     statusBar()->showMessage(tr("已定位到%1。").arg(QString::fromUtf8(scene->title)), 8000);
     return true;
 }

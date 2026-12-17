@@ -1,0 +1,257 @@
+// 自动规划页与手工检查共用参数和目录。只有用户确认时才把候选交给编辑器。
+#include "route_check_panel.h"
+#include "simulation_overlay.h"
+#include <QDoubleSpinBox>
+#include <QFutureWatcher>
+#include <QLabel>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QTimer>
+#include <QVBoxLayout>
+#include <QtConcurrentRun>
+#include <cmath>
+
+using namespace enc::nav;
+
+// 令牌也保存进度，后台线程绝不持有 QWidget 或宿主指针。
+struct RouteCheckPanel::PlanningTask {
+    std::atomic_bool cancelled{false};
+    std::atomic<PlanStage> stage{PlanStage::Checking};
+    std::atomic<std::size_t> leg{0};
+};
+
+namespace {
+// 港内短航段直接比较米数，长距离按海里显示。
+QString lengthText(double meters)
+{
+    return meters<1852 ? QStringLiteral("%1 米").arg(qRound(meters)):
+                         QStringLiteral("%1 海里").arg(meters/1852.,0,'f',2);
+}
+}
+
+// 候选操作固定在滚动区外，缩小窗口后也能取消和放弃。
+void RouteCheckPanel::buildPlanning(QVBoxLayout* body,QVBoxLayout* frame)
+{
+    planStatus_=new QLabel;
+    planStatus_->setObjectName("routePlanStatus");
+    planDetail_=new QLabel;
+    planDetail_->setObjectName("routePlanDetail");
+    for (auto* label:{planStatus_,planDetail_}) {
+        label->setWordWrap(true);
+        label->setTextFormat(Qt::PlainText);
+        body->addWidget(label);
+    }
+    planDetail_->setStyleSheet("color:#c5dfe5;font-size:13px;");
+    auto* compareRow=new QHBoxLayout;
+    body->addLayout(compareRow);
+    compare_=new QPushButton(tr("按住看原航线"));
+    compare_->setObjectName("routePlanCompare");
+    fit_=new QPushButton(tr("查看全程"));
+    fit_->setObjectName("routePlanFit");
+    compareRow->addWidget(compare_,3);
+    compareRow->addWidget(fit_,2);
+    // 比较只替换标绘。松开时仍须核对候选是否有效，避免把过期方案画回地图。
+    connect(compare_,&QPushButton::pressed,this,[this] {
+        if (!candidate_) return;
+        overlay_->setRoute(route_);
+        overlay_->setReport(report_);
+        planStatus_->setText(tr("正在对比原航线，松开返回候选"));
+    });
+    connect(compare_,&QPushButton::released,this,[this] {
+        if (!candidate_) return;
+        overlay_->setRoute(candidate_->points);
+        describeCandidate();
+    });
+    connect(fit_,&QPushButton::clicked,overlay_,&SimulationOverlay::fitRoute);
+    auto* actions=new QHBoxLayout;
+    frame->addLayout(actions);
+    const auto make=[actions](const char* id,const QString& text,bool primary) {
+        auto* button=new QPushButton(text);
+        button->setCursor(Qt::PointingHandCursor);
+        button->setProperty("primary",primary);
+        button->setObjectName(id);
+        actions->addWidget(button,primary?2:1);
+        return button;
+    };
+    planRun_=make("routePlanRun",tr("生成候选航线"),true);
+    discard_=make("routePlanDiscard",tr("放弃"),false);
+    apply_=make("routePlanApply",tr("采用航线"),true);
+    connect(planRun_,&QPushButton::clicked,this,&RouteCheckPanel::runPlan);
+    connect(discard_,&QPushButton::clicked,this,&RouteCheckPanel::dismiss);
+    connect(apply_,&QPushButton::clicked,this,&RouteCheckPanel::applyPlan);
+    progress_=new QTimer(this);
+    progress_->setInterval(160);
+    connect(progress_,&QTimer::timeout,this,&RouteCheckPanel::showProgress);
+}
+
+// 保留手工报告，进入自动规划时只切换展示区域。
+void RouteCheckPanel::openPlan(std::optional<RiskOptions> example)
+{
+    if (required_.size()<2) return;
+    if (cancellation_) invalidate(tr("已取消检查。"));
+    if (example) {
+        draft_->setValue(example->draft);
+        allowance_->setValue(example->allowance);
+        corridor_->setValue(example->corridor);
+    }
+    planning_=true;
+    parameters_->setChecked(true);
+    results_->hide();
+    updateControls();
+    place(18);
+    show();
+    if (example) planStatus_->setText(tr("Ferry Point  ·  历史样例参数"));
+    scroll_->verticalScrollBar()->setValue(0);
+}
+
+// 参数不完整或仅检查中心线时不能规划；运行、确认和原始表单三种状态互斥。
+void RouteCheckPanel::updatePlanning()
+{
+    title_->setText(planning_?tr("自动规划"):tr("航线检查"));
+    run_->setVisible(!planning_);
+    status_->setVisible(!planning_);
+    planStatus_->setVisible(planning_);
+    planDetail_->setVisible(planning_);
+    planRun_->setVisible(planning_ && !candidate_);
+    apply_->setVisible(planning_ && candidate_);
+    discard_->setVisible(planning_ && candidate_);
+    compare_->setVisible(planning_ && candidate_);
+    fit_->setVisible(planning_ && candidate_);
+    if (!planning_) return;
+    const bool valid=ready() && options().corridor>0 && catalog_ && required_.size()>=2;
+    planRun_->setEnabled(task_ || valid);
+    planRun_->setText(task_?tr("取消规划"):tr("生成候选航线"));
+    if (!task_ && !candidate_ && planStatus_->text().isEmpty()) {
+        planStatus_->setStyleSheet("color:#95ead4;font-size:15px;font-weight:600;");
+        planStatus_->setText(!catalog_?tr("等待海图加载"):!ready()?tr("请填写本次模拟的三项参数"):
+            options().corridor<=0?tr("自动规划需要大于 0 米的单侧距离"):
+            required_.size()<=2?tr("保留起点和终点"):
+            tr("保留起终点和 %1 个指定途经点").arg(required_.size()-2));
+        planDetail_->setText(tr("检查直连航段，遇到陆地、浅水、障碍或资料缺口时搜索绕行。复查后可预览，原稿会保留。"));
+    }
+}
+
+// 令牌作废与恢复原图同一事件内完成。改参数、改图和切换航线都走此处。
+void RouteCheckPanel::resetPlan()
+{
+    progress_->stop();
+    if (task_) task_->cancelled.store(true);
+    task_.reset();
+    planStatus_->clear();
+    planDetail_->clear();
+    if (!candidate_) return;
+    candidate_.reset();
+    overlay_->setRoute(route_);
+    overlay_->setReport(report_);
+    overlay_->selectRisk(selected());
+    if (onPreview) onPreview();
+}
+
+// 分阶段反馈真实进度，不用假百分比代替图幅解码时间。
+void RouteCheckPanel::showProgress()
+{
+    if (!task_) return;
+    const auto leg=tr("第 %1 / %2 段").arg(task_->leg.load()).arg(required_.size()-1);
+    switch (task_->stage.load()) {
+    case PlanStage::Checking: planStatus_->setText(tr("正在检查指定航段…")); break;
+    case PlanStage::Building: planStatus_->setText(tr("正在分析海图水域 · %1").arg(leg)); break;
+    case PlanStage::Searching: planStatus_->setText(tr("正在搜索绕行路线 · %1").arg(leg)); break;
+    case PlanStage::Verifying: planStatus_->setText(tr("正在用原始海图复查全程…")); break;
+    }
+}
+
+// 航速只影响预计时间，改变倍速不改变航程。
+void RouteCheckPanel::setSpeed(double knots)
+{
+    knots_=knots;
+    if (candidate_) describeCandidate();
+}
+
+// 原航程和候选各自取整到米后再做差，保证短航线显示的三个数一致。
+void RouteCheckPanel::describeCandidate()
+{
+    const auto original=simulate(route_,1.,0).totalMeters;
+    const auto change=qRound(candidate_->lengthMeters)-qRound(original);
+    const auto delta=change==0?tr("航程不变"):
+        (change>0?tr("增加 %1"):tr("减少 %1")).arg(lengthText(std::abs(change)));
+    const auto seconds=static_cast<qint64>(std::ceil(candidate_->lengthMeters*3600/(1852.*knots_)));
+    const auto time=tr("%1:%2:%3").arg(seconds/3600,2,10,QLatin1Char('0'))
+        .arg(seconds/60%60,2,10,QLatin1Char('0')).arg(seconds%60,2,10,QLatin1Char('0'));
+    planStatus_->setText(tr("候选 %1  ·  %2").arg(lengthText(candidate_->lengthMeters),delta));
+    planDetail_->setText(tr("原航线 %1   ·   候选预计用时 %2\n"
+                            "自动转向点 %3 个   ·   指定途经点 %4 个\n"
+                            "直连命中 %5 项，候选复查 %6 幅图，未命中。\n"
+                            "蓝线为候选，采用前保留原航线。")
+        .arg(lengthText(original),time).arg(candidate_->addedPoints).arg(required_.size()-2)
+        .arg(candidate_->avoidedItems).arg(candidate_->verification.cellsRead));
+}
+
+// 工作线程基于启动时的输入快照。只允许当前页尚未失效的任务发布候选。
+void RouteCheckPanel::runPlan()
+{
+    if (task_) {
+        resetPlan();
+        planStatus_->setText(tr("已取消规划"));
+        planDetail_->setText(tr("原航线已保留，可调整参数后重试。"));
+        parameters_->setChecked(true);
+        updateControls();
+        place(18);
+        return;
+    }
+    if (!planning_ || !catalog_ || required_.size()<2 || !ready() || options().corridor<=0 || candidate_) return;
+    const auto task=task_=std::make_shared<PlanningTask>();
+    parameters_->setChecked(false);
+    planStatus_->setStyleSheet("color:#95ead4;font-size:15px;font-weight:600;");
+    planDetail_->setText(tr("可取消规划，原航线不受影响。"));
+    showProgress();
+    progress_->start();
+    updateControls();
+    place(18);
+    using Result=std::shared_ptr<RoutePlan>;
+    auto* watcher=new QFutureWatcher<Result>(this);
+    connect(watcher,&QFutureWatcher<Result>::finished,this,[this,watcher,task] {
+        watcher->deleteLater();
+        if (task_!=task) return;
+        progress_->stop();
+        task_.reset();
+        const auto plan=watcher->result();
+        if (plan->status==PlanStatus::Ready) {
+            candidate_=plan;
+            describeCandidate();
+            overlay_->setRoute(plan->points);
+            if (onPreview) onPreview();
+        } else {
+            planStatus_->setStyleSheet("color:#ffcc9f;font-size:14px;font-weight:600;");
+            planStatus_->setText(QString::fromStdString(plan->message));
+            planDetail_->setText(tr("未生成候选，原航线已保留。可用「检查航线」查看原航段的记录。"));
+            parameters_->setChecked(true);
+        }
+        updateControls();
+        place(18);
+        scroll_->verticalScrollBar()->setValue(0);
+    });
+    watcher->setFuture(QtConcurrent::run(&worker_,[task,catalog=catalog_,required=required_,p=options()] {
+        auto result=std::make_shared<RoutePlan>();
+        try {
+            *result=planRoute(*catalog,required,p,[task] { return task->cancelled.load(); },
+                [task](PlanStage stage,std::size_t index,std::size_t) {
+                    task->leg.store(index);
+                    task->stage.store(stage);
+                });
+        } catch (...) {
+            result->message="规划未完成，请检查海图资料。";
+        }
+        return result;
+    }));
+}
+
+// 单次采用作为一个撤销动作，报告指向刚刚独立复查过的同一条航线。
+void RouteCheckPanel::applyPlan()
+{
+    if (!planning_ || !candidate_ || !onApply) return;
+    const auto selectedPlan=std::move(candidate_);
+    dismiss();
+    onApply(*selectedPlan);
+    publish(std::make_shared<RiskReport>(selectedPlan->verification));
+}

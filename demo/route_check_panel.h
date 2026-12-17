@@ -1,7 +1,7 @@
 // 航线检查页持有检查输入、异步任务和结果，收起页面不丢弃检查记录。
 #pragma once
 
-#include <enc/route_check.h>
+#include <enc/auto_route.h>
 #include <QFrame>
 #include <QThreadPool>
 #include <atomic>
@@ -13,6 +13,7 @@ class QLabel;
 class QListWidget;
 class QPushButton;
 class QScrollArea;
+class QTimer;
 class QVBoxLayout;
 class SimulationOverlay;
 
@@ -23,13 +24,19 @@ public:
     ~RouteCheckPanel() override;
     // 目录扫描期间传空，更新完成后重新绑定。
     void setCatalog(std::shared_ptr<const enc::Catalog> catalog);
-    void setRoute(const std::vector<enc::GeoPoint>& route);
+    void setRoute(const enc::Ring& route,const enc::Ring& required);
     // 指定下标时选中来自地图的记录。
     void place(int margin);
     void open(int index=-1);
+    void openPlan(std::optional<enc::nav::RiskOptions> example={});
+    void setSpeed(double knots);
+    bool planning() const { return planning_; }
+    bool hasCandidate() const { return !!candidate_; }
     void dismiss();
     std::function<void(const QString&,bool)> onSummary;
     std::function<void(std::size_t)> onInsert;
+    std::function<void()> onPreview;
+    std::function<void(const enc::nav::RoutePlan&)> onApply;
 
 private:
     // 参数表单与检查任务。
@@ -49,9 +56,27 @@ private:
     int selected() const;
     void locate();
 
+    // 自动规划与人工检查共用船况。预览始终可撤回，与已采用航线分开。
+    void buildPlanning(QVBoxLayout* body,QVBoxLayout* frame);
+    void updatePlanning();
+    void resetPlan();
+    void runPlan();
+    void applyPlan();
+    void showProgress();
+    void describeCandidate();
+    struct PlanningTask;
+    std::shared_ptr<PlanningTask> task_;
+    std::shared_ptr<const enc::nav::RoutePlan> candidate_;
+    enc::Ring required_;
+    bool planning_=false;
+    QLabel *title_, *planStatus_, *planDetail_;
+    QPushButton *planRun_, *apply_, *discard_, *compare_, *fit_;
+    double knots_=0;
+    QTimer* progress_;
+
     SimulationOverlay* overlay_;
     std::shared_ptr<const enc::Catalog> catalog_;
-    std::vector<enc::GeoPoint> route_;
+    enc::Ring route_;
     std::shared_ptr<const enc::nav::RiskReport> report_;
     std::shared_ptr<std::atomic_bool> cancellation_;
     QThreadPool worker_;

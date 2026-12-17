@@ -42,6 +42,7 @@ SimulationPanel::SimulationPanel(SimulationOverlay* overlay, QWidget* parent)
         "QLabel#simulationStatus {font-size:16px; font-weight:600; color:#91efd5;}"
         "QLabel#simulationNote {font-size:12px; color:#ffcf9d;}"
         "QPushButton {padding:0 9px; min-height:39px; font-size:14px;}"
+        "QPushButton#simulationAuto {min-height:30px;font-weight:600;}"
         "QDoubleSpinBox,QComboBox {font-size:14px; min-height:39px; padding-left:6px;}"));
     auto* box = new QVBoxLayout(this);
     box->setContentsMargins(14, 10, 14, 12);
@@ -54,6 +55,12 @@ SimulationPanel::SimulationPanel(SimulationOverlay* overlay, QWidget* parent)
     note->setObjectName("simulationNote");
     top->addWidget(status_, 1);
     top->addWidget(note);
+    plan_=new QPushButton(tr("自动规划"),this);
+    plan_->setObjectName("simulationAuto");
+    plan_->setCursor(Qt::PointingHandCursor);
+    plan_->setToolTip(tr("按指定航点搜索并复查候选航线"));
+    top->addSpacing(6);
+    top->addWidget(plan_);
     box->addLayout(top);
     metrics_ = new QLabel(this);
     metrics_->setObjectName("simulationMetrics");
@@ -118,10 +125,23 @@ SimulationPanel::SimulationPanel(SimulationOverlay* overlay, QWidget* parent)
         preview();
     };
     connect(check_,&QPushButton::clicked,this,[this] {
-        if (dismissCheck()) return;
+        if (!review_->planning() && dismissCheck()) return;
         if (mode_==Mode::Playing) togglePlayback();
         review_->open();
     });
+    connect(plan_,&QPushButton::clicked,this,[this] {
+        if (review_->planning()) { review_->dismiss(); return; }
+        review_->openPlan();
+    });
+    review_->onPreview=[this] { preview(); };
+    review_->onApply=[this](const enc::nav::RoutePlan& candidate) {
+        // 重新规划只约束用户指定的点，不能把历史绕行点锁死。
+        history_.push_back({0,std::move(route_),std::move(generated_)});
+        route_=candidate.points;
+        generated_.assign(route_.size(),true);
+        for (auto i:candidate.requiredIndices) generated_[i]=false;
+        syncRoute();
+    };
     connect(via_,&QPushButton::clicked,this,[this] {
         insertAt_.reset();
         dismissCheck();
@@ -175,13 +195,33 @@ void SimulationPanel::setCatalog(std::shared_ptr<const enc::Catalog> catalog)
     review_->setCatalog(std::move(catalog));
 }
 
+// 参考场景复用正常编辑入口。保留非空草稿，候选仍须由用户运行和采用。
+void SimulationPanel::loadExample(enc::GeoPoint start,enc::GeoPoint end,enc::nav::RiskOptions options)
+{
+    if (!route_.empty()) return;
+    pick(start,{});
+    pick(end,{});
+    review_->openPlan(options);
+    overlay_->fitRoute();
+}
+
 // 清空后下一次点击重新选择起点。
 void SimulationPanel::clearRoute()
 {
     route_.clear();
-    insertionHistory_.clear();
+    generated_.clear();
+    history_.clear();
+    syncRoute();
+}
+
+// 统一刷新编辑器和图面，避免切换候选时保留旧检查结果。
+void SimulationPanel::syncRoute()
+{
     insertAt_.reset();
-    review_->setRoute(route_);
+    enc::Ring required;
+    for (std::size_t i=0;i<route_.size();++i)
+        if (!generated_[i]) required.push_back(route_[i]);
+    review_->setRoute(route_,required);
     via_->setChecked(false);
     overlay_->setRoute(route_);
     preview();
@@ -190,14 +230,17 @@ void SimulationPanel::clearRoute()
 // 撤销按点选顺序回退，已有途经点时保留终点。
 void SimulationPanel::undoPoint()
 {
-    if (route_.empty()) return;
-    route_.erase(route_.begin()+insertionHistory_.back());
-    insertionHistory_.pop_back();
-    insertAt_.reset();
-    review_->setRoute(route_);
-    via_->setChecked(false);
-    overlay_->setRoute(route_);
-    preview();
+    if (history_.empty()) return;
+    auto change=std::move(history_.back());
+    history_.pop_back();
+    if (!change.previous.empty()) {
+        route_=std::move(change.previous);
+        generated_=std::move(change.generated);
+    } else {
+        route_.erase(route_.begin()+change.index);
+        generated_.erase(generated_.begin()+change.index);
+    }
+    syncRoute();
 }
 
 // 先校验候选航线，拒绝重复点时保留原来的线路和选点状态。
@@ -227,12 +270,9 @@ void SimulationPanel::pick(enc::GeoPoint point,QPointF screen)
         return;
     }
     route_ = std::move(next);
-    insertionHistory_.push_back(index);
-    insertAt_.reset();
-    review_->setRoute(route_);
-    via_->setChecked(false);
-    overlay_->setRoute(route_);
-    preview();
+    generated_.insert(generated_.begin()+index,false);
+    history_.push_back({index,{},{}});
+    syncRoute();
 }
 
 // 状态文案同时提示下一次点选的含义。
@@ -248,13 +288,15 @@ void SimulationPanel::preview()
     timer_.stop();
     mode_ = Mode::Edit;
     offsetSeconds_ = 0;
+    review_->setSpeed(speed_->value());
     overlay_->setSample(std::nullopt);
     if (route_.size() < 2) {
         setStatus(route_.empty() ? tr("点选模拟起点") : tr("点选目的地"));
         metrics_->setText(route_.empty() ? tr("依次点选起点、终点，再添加途经点。") : tr("已标记起点，可拖动和缩放海图。"));
     } else {
         const auto info = enc::nav::simulate(route_, speed_->value(), 0);
-        setStatus(insertAt_ ? tr("在第 %1 段加点").arg(*insertAt_) :
+        setStatus(review_->hasCandidate() ? tr("原航线 · %1 段").arg(route_.size()-1) :
+            insertAt_ ? tr("在第 %1 段加点").arg(*insertAt_) :
             via_->isChecked() ? tr("点选下一个途经点") : tr("航线预览 · %1 段").arg(route_.size() - 1));
         metrics_->setText(tr("全程 %1   预计 %2   方位 %3°")
             .arg(distanceText(info.totalMeters), durationText(info.totalMeters, speed_->value()))
@@ -272,7 +314,7 @@ double SimulationPanel::seconds() const
 // 暂停保留已走航迹，抵达后可从起点重新播放。
 void SimulationPanel::togglePlayback()
 {
-    if (route_.size() < 2 || via_->isChecked()) return;
+    if (route_.size() < 2 || via_->isChecked() || review_->hasCandidate()) return;
     if (mode_ == Mode::Playing) {
         offsetSeconds_ = seconds();
         timer_.stop();
@@ -300,7 +342,9 @@ void SimulationPanel::updateControls()
     speed_->setEnabled(edit);
     stop_->setVisible(!edit);
     stop_->setText(mode_ == Mode::Finished ? tr("编辑航线") : tr("结束模拟"));
-    play_->setEnabled(route_.size() >= 2 && !via_->isChecked());
+    plan_->setVisible(edit);
+    plan_->setEnabled(route_.size()>=2 && !via_->isChecked());
+    play_->setEnabled(route_.size() >= 2 && !via_->isChecked() && !review_->hasCandidate());
     check_->setEnabled(route_.size()>=2 && !via_->isChecked());
     play_->setText(edit ? tr("开始模拟") : mode_ == Mode::Playing ? tr("暂停") :
                    mode_ == Mode::Paused ? tr("继续") : tr("重新模拟"));

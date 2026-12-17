@@ -27,6 +27,7 @@ QString kindName(const RiskItem& item)
     case RiskKind::NoCoverage: return QStringLiteral("缺少海图覆盖");
     case RiskKind::NoDepth: return QStringLiteral("水深资料不足");
     case RiskKind::DataError: return QStringLiteral("图幅读取异常");
+    case RiskKind::Barrier: return QStringLiteral("构筑物或进入限制");
     }
     return {};
 }

@@ -12,7 +12,7 @@ struct RiskOptions {
     double corridor = 0;
 };
 
-enum class RiskKind { Land, ShallowArea, Sounding, Rock, Wreck, Obstruction, NoCoverage, NoDepth, DataError };
+enum class RiskKind { Land, ShallowArea, Sounding, Rock, Wreck, Obstruction, NoCoverage, NoDepth, DataError, Barrier };
 enum class RiskLevel { Danger, Caution, Unknown };
 
 // 航段编号从零开始，区间为从整条航线起点累计的米数。点状问题可为零长区间。

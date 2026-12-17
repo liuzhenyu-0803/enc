@@ -34,6 +34,8 @@ public:
     int riskAt(QPointF screen) const;
     // 把问题定位到浮动工具栏以外的可见区域。
     void focusRisk(int index);
+    // 按当前航线和检查带取景，给右侧规划页与底部仪表留出空间。
+    void fitRoute();
 
 protected:
     // 绘制当前视口内的各世界副本。
