@@ -117,6 +117,10 @@ private slots:
         pick(start);
         pick(start);
         QVERIFY(!play->isEnabled() && !inspection->isVisible());
+        auto* menu=window.findChild<QWidget*>("routePointMenu");
+        QVERIFY(menu && menu->isVisible());
+        QTest::keyClick(&window,Qt::Key_Escape);
+        QVERIFY(menu->isHidden() && entry->isChecked());
         pick(anchor+QPoint(25,-125));
         QVERIFY(!play->isVisible() && finish->isEnabled() && via->isEnabled());
         speed->setValue(18.);

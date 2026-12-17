@@ -38,6 +38,7 @@ SimulationPanel::SimulationPanel(enc::qt::MapView* map,SimulationOverlay* overla
       library_(new RouteLibraryPanel(store_,parent))
 {
     buildControls();
+    buildPointMenu();
     bindActions();
     bindLibrary();
     preview();
@@ -85,10 +86,12 @@ void SimulationPanel::bindActions()
         preview();
     };
     connect(check_,&QPushButton::clicked,this,[this] {
+        dismissPointMenu();
         if (!review_->planning() && dismissCheck()) return;
         review_->open();
     });
     connect(plan_,&QPushButton::clicked,this,[this] {
+        dismissPointMenu();
         if (review_->planning()) { review_->dismiss(); return; }
         review_->openPlan();
     });
@@ -135,7 +138,10 @@ bool SimulationPanel::dismissCheck()
 void SimulationPanel::setCatalog(std::shared_ptr<const enc::Catalog> catalog)
 {
     // 目录监视器每秒也会回传未变化的快照，只有目录失效或重新扫描才中断手势。
-    if (!catalog) cancelDrag();
+    if (!catalog) {
+        cancelDrag();
+        dismissPointMenu();
+    }
     review_->setCatalog(std::move(catalog));
 }
 
@@ -186,6 +192,8 @@ void SimulationPanel::undoPoint()
 void SimulationPanel::pick(enc::GeoPoint point,QPointF screen)
 {
     if (inLibrary_ || !active_ || review_->hasCandidate()) return;
+    // 收起菜单的这一次点按不能同时生成目的地。
+    if (dismissPointMenu()) return;
     if (!via_->isChecked() && route_.size()>=2) {
         const int index=overlay_->riskAt(screen);
         if (index>=0 && (mode_==Mode::Edit || mode_==Mode::Ready)) review_->open(index);
@@ -210,7 +218,7 @@ void SimulationPanel::pick(enc::GeoPoint point,QPointF screen)
     route_=std::move(next);
     if (replaceAt_) generated_[index]=false;
     else generated_.insert(generated_.begin()+index,false);
-    syncRoute();
+    syncRoute(replaceAt_.has_value());
 }
 
 // 状态文案同时提示下一次点选的含义。
@@ -231,6 +239,7 @@ void SimulationPanel::showMetrics(const enc::nav::Sample& info)
 // 预览使用与回放相同的首帧，初始方向与预计时间不受播放倍速影响。
 void SimulationPanel::preview()
 {
+    dismissPointMenu();
     timer_.stop();
 
     offsetSeconds_ = 0;
@@ -241,7 +250,7 @@ void SimulationPanel::preview()
         metrics_->setText(tr("点选新位置，或取消选点以保留原起点。"));
     } else if (route_.size() < 2) {
         setStatus(route_.empty() ? tr("点选航线起点") : tr("点选目的地"));
-        metrics_->setText(route_.empty() ? tr("依次点选起点、终点，再添加途经点。") : tr("拖动起点可调整位置，点击海图设置终点。"));
+        metrics_->setText(route_.empty() ? tr("依次点选起点、终点，再添加途经点。") : tr("点击起点可重选或删除，拖动可调整位置。"));
     } else {
         const auto info = enc::nav::simulate(route_, speed_->value(), 0);
         setStatus(review_->hasCandidate() ? tr("原航线 · %1 段").arg(route_.size()-1) :

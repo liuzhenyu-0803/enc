@@ -12,6 +12,13 @@
 | 模拟回放 | 调整回放倍速、暂停、继续、重新模拟或结束 | 只显示模拟所需的状态和操作。「结束模拟」回到完成页 |
 | 航线管理 | 返回「我的航线」重命名、复制或删除 | 按最近修改排序，显示形状缩略图、航程和航点数量。复制生成独立记录，删除需确认 |
 
+## 点击航点
+
+- 在编辑状态轻点航点的小圆点、引线或标签。菜单显示该航点的纬度和经度，十进制度数保留六位小数。点击空白处、关闭按钮或按 Esc 收起菜单。点击空白处收起菜单时不会新增终点。
+- 点「重选位置」后在图上选择新的标位。点「取消选点」或按 Esc 保留原位置。也可从底部「航点」列表执行相同操作。
+- 点「删除航点」只影响当前草稿。删除唯一的起点回到选择起点。删除首尾点时由相邻点递补为指定端点，仅剩一个点时将其作为起点。删除中间点时直连相邻两点，若无法形成有效航段则保留原稿。
+- 删除或重选后可点「撤销」恢复点列与来源。若仍有航段，修改后须重新检查。已保存的文件在点「保存修改」前保持不变。
+
 ## 在海图上拖动
 
 - 只点了起点也可以按住小圆点、引线或「起」标签调整位置。标签保留按下时的相对偏移，小圆点始终代表实际坐标。拖动空白处仍然平移海图。
@@ -31,11 +38,12 @@
 航线库位于 Qt 的 `AppLocalDataLocation/routes`，本机 Windows 默认路径为 `%LOCALAPPDATA%\EncDemo\routes`。每条航线使用独立的 UUID 文件名，版本 1 的 JSON 按 UTF-8 无 BOM 保存。名称在去除两端空格和 Unicode 规范化后不区分大小写查重。写入使用目录锁、内容版本检查和原子提交。损坏文件保留在原处，列表提示异常。若另一窗口已经更新同一条航线，旧稿可另存为新记录。
 
 ```powershell
-cmake --build build/task15 --config Release --target route_store_test route_library_ui_test route_drag_ui_test simulation_ui_test route_check_ui_test auto_route_ui_test
-ctest --test-dir build/task15 -C Release -R '^(route_store|route_library_ui|route_drag_ui|simulation_ui|route_check_ui|auto_route_ui)$' --output-on-failure
+cmake --build build/task15 --config Release --target route_store_test route_library_ui_test route_drag_ui_test route_point_menu_ui_test simulation_ui_test route_check_ui_test auto_route_ui_test
+ctest --test-dir build/task15 -C Release -R '^(route_store|route_library_ui|route_drag_ui|route_point_menu_ui|simulation_ui|route_check_ui|auto_route_ui)$' --output-on-failure
 ```
 
 - `route_store` 使用独立临时目录和第二个读取进程，验证跨日期线坐标、未填参数、同名、版本冲突、损坏文件和写入失败。
 - `route_library_ui` 使用真实港图和临时航线库。验证选点、候选采用、草稿保护、完成后模拟、窗口重开、修改与另存、库内管理、跨窗口修改和小窗口点击。
 - `route_drag_ui` 核对日期线两侧的拾取和真实港图拖动，验证预览、取消、复查、撤销和锁定。用 Qt 触控事件验证单指拖动和双指接续缩放。重开已保存航线后，验证只有被移动的自动点转成指定点，保存前不改动磁盘记录。
+- `route_point_menu_ui` 验证图面菜单的坐标、关闭、重选和删点，覆盖鼠标与触摸、边缘标位、最小窗口、撤销及完成阶段锁定。
 - 其余三项分别覆盖[模拟回放](simulation.md)、[风险检查](route-check.md)和[自动规划](auto-route.md)。CTest 设置独立的 `ENC_ROUTE_STORE_DIRECTORY`，不使用用户航线。

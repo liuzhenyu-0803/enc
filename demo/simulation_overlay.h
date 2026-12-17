@@ -27,6 +27,8 @@ public:
         QPointF offset;
     };
     std::optional<DragTarget> dragTargetAt(QPointF screen) const;
+    // 图面菜单所选航点只加选中环，不影响风险报告和正在显示的路径。
+    void selectPoint(std::optional<std::size_t> index);
     // 拖动期间只替换显示路径，取消时用原点列和空下标恢复，检查报告仍属于原稿。
     void previewDrag(const enc::Ring& points,std::optional<std::size_t> active);
     // 输入已通过模拟器校验的航线，零或一个点表示仍在选点。
@@ -83,6 +85,7 @@ private:
     std::vector<double> distances_;     // 每个采样点距起点的累计米数。
     std::vector<Waypoint> waypoints_;
     std::optional<std::size_t> dragged_;
+    std::optional<std::size_t> selectedPoint_;
     std::optional<enc::nav::Sample> sample_;
     double corridorMeters_ = 0;
     QPainterPath corridor_;

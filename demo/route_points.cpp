@@ -9,10 +9,60 @@
 #include <cmath>
 #include <stdexcept>
 
+// 菜单与列表中的序号、点位来源和坐标始终一致。
+QString SimulationPanel::pointName(std::size_t index) const
+{
+    if (!index) return tr("起点");
+    if (index+1==route_.size()) return tr("终点");
+    return (generated_[index]?tr("自动转向点 %1"):tr("指定途经点 %1")).arg(index);
+}
+
+// 先纬度、后经度，保留小数点后六位，方位字母表示半球。
+QString SimulationPanel::coordinates(std::size_t index) const
+{
+    const auto p=route_[index];
+    return tr("%1°%2     %3°%4").arg(std::abs(p.lat),0,'f',6).arg(p.lat<0?"S":"N")
+        .arg(std::abs(p.lon),0,'f',6).arg(p.lon<0?"W":"E");
+}
+
+// 保留旧位置直到再次点图成功。取消重选不写入历史。
+void SimulationPanel::movePoint(std::size_t index)
+{
+    dismissPointMenu();
+    if (!canDrag() || index>=route_.size()) return;
+    replaceAt_=index;
+    via_->setChecked(true);
+    preview();
+}
+
+// 删除前先验证重连的航段。首尾递补时把新端点锁为指定点，撤销可恢复原始来源。
+void SimulationPanel::removePoint(std::size_t index)
+{
+    dismissPointMenu();
+    if (!canDrag() || index>=route_.size()) return;
+    if (index>0 && index+1<route_.size()) {
+        try {
+            enc::nav::simulate({route_[index-1],route_[index+1]},1.,0);
+        } catch (const std::invalid_argument& error) {
+            setStatus(tr("未删除 · %1").arg(QString::fromUtf8(error.what())));
+            return;
+        }
+    }
+    remember();
+    route_.erase(route_.begin()+index);
+    generated_.erase(generated_.begin()+index);
+    if (!generated_.empty()) {
+        generated_.front()=false;
+        generated_.back()=false;
+    }
+    syncRoute(true);
+}
+
 // 列表同时显示手工和自动点。选择操作后关闭对话框，再由海图接收下一次点击。
 void SimulationPanel::editPoints()
 {
     if (route_.empty() || mode_!=Mode::Edit) return;
+    dismissPointMenu();
     dismissCheck();
     QDialog dialog(window());
     dialog.setObjectName("routePointDialog");
@@ -35,11 +85,8 @@ void SimulationPanel::editPoints()
     for (std::size_t i=0;i<route_.size();++i) {
         const auto p=route_[i];
         if (i) length+=enc::nav::simulate({route_[i-1],p},1.,0).totalMeters;
-        const QString label=!i?tr("起点"):i+1==route_.size()?tr("终点"):
-            (generated_[i]?tr("自动转向点 %1"):tr("指定途经点 %1")).arg(i);
-        list->addItem(tr("%1    ·    累计 %2 米\n%3°%4     %5°%6").arg(label).arg(length,0,'f',0)
-            .arg(std::abs(p.lat),0,'f',5).arg(p.lat<0?"S":"N")
-            .arg(std::abs(p.lon),0,'f',5).arg(p.lon<0?"W":"E"));
+        list->addItem(tr("%1    ·    累计 %2 米\n%3").arg(pointName(i)).arg(length,0,'f',0)
+            .arg(coordinates(i)));
     }
     body->addWidget(new QLabel(tr("重选位置后，该点将作为规划时的指定点。")));
     auto* actions=new QHBoxLayout;
@@ -54,30 +101,21 @@ void SimulationPanel::editPoints()
     enum {Move=2,Insert,Remove};
     add("routePointMove",tr("重选位置"),Move);
     auto* insert=add("routePointInsert",tr("在后插入"),Insert);
-    auto* remove=add("routePointRemove",tr("移除"),Remove);
+    auto* remove=add("routePointRemove",tr("删除航点"),Remove);
+    remove->setStyleSheet("color:#ffb5a2;");
     add("routePointClose",tr("返回"),QDialog::Rejected);
     connect(list,&QListWidget::currentRowChanged,&dialog,[=](int row) {
         insert->setEnabled(row>=0 && row+1<list->count());
-        remove->setEnabled(row>0 && row+1<list->count());
+        remove->setEnabled(row>=0);
     });
     list->setCurrentRow(0);
     const int action=dialog.exec();
     const auto index=std::size_t(list->currentRow());
     if (index>=route_.size()) return;
-    if (action==Remove && index>0 && index+1<route_.size()) {
-        try {
-            enc::nav::simulate({route_[index-1],route_[index+1]},1.,0);
-        } catch (const std::invalid_argument& error) {
-            setStatus(QString::fromUtf8(error.what()));
-            return;
-        }
-        remember();
-        route_.erase(route_.begin()+index);
-        generated_.erase(generated_.begin()+index);
-        syncRoute();
-    } else if (action==Move || (action==Insert && index+1<route_.size())) {
-        if (action==Move) replaceAt_=index;
-        else insertAt_=index+1;
+    if (action==Remove) removePoint(index);
+    else if (action==Move) movePoint(index);
+    else if (action==Insert && index+1<route_.size()) {
+        insertAt_=index+1;
         via_->setChecked(true);
         preview();
     }

@@ -24,6 +24,7 @@ bool SimulationPanel::beginDrag(QPointF pos,int touchId)
     if (!canDrag() || drag_) return false;
     const auto hit=overlay_->dragTargetAt(pos);
     if (!hit) return false;
+    dismissPointMenu();
     drag_=Drag{*hit,pos,touchId};
     if (touchId<0) map_->setCursor(Qt::ClosedHandCursor);
     return true;
@@ -66,8 +67,12 @@ void SimulationPanel::moveDrag(QPointF pos,bool release)
     if (!drag_->moved) {
         if (distance<QApplication::startDragDistance()) {
             if (release) {
+                // 菜单锚在航点坐标上。点标签时保留引线偏移，点航段仍按原逻辑查风险。
+                const auto target=drag_->target;
+                const auto anchor=drag_->press+target.offset;
                 endDrag();
-                if (route_.size()>=2) pick(SimulationOverlay::coordinateAt(map_,pos),pos);
+                if (!target.insert) openPointMenu(target.index,anchor);
+                else pick(SimulationOverlay::coordinateAt(map_,pos),pos);
             }
             return;
         }
@@ -140,6 +145,7 @@ bool SimulationPanel::eventFilter(QObject* object,QEvent* event)
     const auto type=event->type();
     if (type==QEvent::WindowDeactivate || type==QEvent::Hide || type==QEvent::UngrabMouse) {
         cancelDrag();
+        if (type!=QEvent::UngrabMouse) dismissPointMenu();
         return false;
     }
     if (type==QEvent::Wheel && drag_) return true;

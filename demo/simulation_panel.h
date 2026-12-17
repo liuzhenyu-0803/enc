@@ -32,6 +32,7 @@ public:
     void setCatalog(std::shared_ptr<const enc::Catalog> catalog);
     bool dismissCheck();
     bool cancelDrag();
+    bool cancelPointEdit();
 
 private:
     enum class Mode { Edit, Ready, Playing, Paused, Finished };
@@ -64,6 +65,17 @@ private:
     void endDrag();
     std::optional<Drag> drag_;
     bool dropMouseRelease_=false;
+    // 图面菜单与航点列表共用同一套航点操作。
+    void buildPointMenu();
+    void openPointMenu(std::size_t index,QPointF anchor);
+    bool dismissPointMenu();
+    QString pointName(std::size_t index) const;
+    QString coordinates(std::size_t index) const;
+    void movePoint(std::size_t index);
+    void removePoint(std::size_t index);
+    std::optional<std::size_t> menuIndex_;
+    QFrame* pointMenu_;
+    QLabel *pointTitle_, *pointCoordinates_;
     void editPoints();
     void togglePlayback();
     void refresh();

@@ -82,6 +82,7 @@ void SimulationPanel::bindLibrary()
 void SimulationPanel::showLibrary()
 {
     cancelDrag();
+    dismissPointMenu();
     dismissCheck();
     inLibrary_=true;
     hide();
@@ -106,6 +107,7 @@ void SimulationPanel::showRoute()
 void SimulationPanel::activate(bool active)
 {
     cancelDrag();
+    dismissPointMenu();
     if (!active) map_->setCursor(Qt::OpenHandCursor);
     active_=active;
     if (!active) {

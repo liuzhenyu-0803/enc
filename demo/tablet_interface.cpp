@@ -438,7 +438,7 @@ void MainWindow::buildInterface()
     connect(settingsButton_,&QPushButton::clicked,this,[this](bool openPanel){showPanel(openPanel?settingsPanel_:nullptr);});
     auto* escape=new QShortcut(QKeySequence(Qt::Key_Escape),root);
     connect(escape,&QShortcut::activated,this,[this]{
-        if (simulation_->cancelDrag()) return;
+        if (simulation_->cancelDrag() || simulation_->cancelPointEdit()) return;
         if (simulation_->dismissCheck()) return;
         simulationButton_->setChecked(false);
         showPanel(nullptr);

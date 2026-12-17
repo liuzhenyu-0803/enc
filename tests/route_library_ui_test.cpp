@@ -119,7 +119,7 @@ class RouteLibraryUiTest final : public QObject {
         return !unexpected && answered==(answer!=QMessageBox::NoButton || !newName.isEmpty());
     }
 
-    // 航点弹窗中验证首尾点的操作限制，再选择指定动作。
+    // 所有点可删除，只有非终点可以在后面插点。
     bool changePoint(int row,const char* action)
     {
         bool clicked=false;
@@ -134,7 +134,7 @@ class RouteLibraryUiTest final : public QObject {
             if (points && control && remove && insert && row<points->count()) {
                 points->setCurrentRow(row);
                 const bool last=row+1==points->count();
-                if (remove->isEnabled()==(row>0 && !last) && insert->isEnabled()==!last && reachable(control)) {
+                if (remove->isEnabled() && insert->isEnabled()==!last && reachable(control)) {
                     clicked=true;
                     QTest::mouseClick(control,Qt::LeftButton);
                     return;
@@ -307,6 +307,9 @@ private slots:
             QTest::mouseClick(map,Qt::LeftButton,Qt::NoModifier,point);
         };
         pick(-165,-75);
+        QVERIFY(changePoint(0,"routePointRemove"));
+        QVERIFY(!reachable(button("routePoints")));
+        QVERIFY(click("simulationUndo"));
         QVERIFY(changePoint(0,"routePointMove"));
         QVERIFY(click("simulationVia"));
         pick(170,8);

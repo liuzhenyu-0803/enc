@@ -235,6 +235,13 @@ void SimulationOverlay::fitRoute()
                               view.scaleDenominator*view.worldPixels/pixels);
 }
 
+// 选中环和菜单同步出现，帮助区分紧邻的多个航点。
+void SimulationOverlay::selectPoint(std::optional<std::size_t> index)
+{
+    selectedPoint_=index;
+    update();
+}
+
 // 按播放进度绘制计划航线、已走航迹和固定航点标记。
 void SimulationOverlay::paintEvent(QPaintEvent*)
 {
@@ -271,7 +278,7 @@ void SimulationOverlay::paintEvent(QPaintEvent*)
         for (int i = 0; i < count; ++i) {
             const auto& point = waypoints_[i];
             const auto anchor=screen.map(path_[point.pathIndex]);
-            if (dragged_ && *dragged_==std::size_t(i)) {
+            if (dragged_==std::size_t(i) || selectedPoint_==std::size_t(i)) {
                 painter.setPen(QPen(QColor("#07495c"),2));
                 painter.setBrush(QColor(136,232,202,165));
                 painter.drawEllipse(anchor,12,12);
