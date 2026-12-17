@@ -90,6 +90,9 @@ void SimulationPanel::buildControls()
     metrics_->setStyleSheet("color:#cfdee4;");
     info_->addWidget(status_);
     info_->addWidget(metrics_,1);
+    hint_=label("routeDragHint");
+    hint_->setStyleSheet("color:#afd2d9;font-size:13px;");
+    info_->addWidget(hint_);
     actions_=group();
     auto* tools=new QHBoxLayout;
     auto* steps=new QHBoxLayout;
@@ -128,6 +131,9 @@ void SimulationPanel::place(int margin)
         return;
     }
     const int w=std::min(802,parentWidget()->width()-margin-90);
+    // 提示集中在宽窗口的空位，窄窗口优先显示实时航程。
+    hint_->setText(drag_ && drag_->moved?tr("松开确认，按 Esc 取消"):tr("拖动航点调整位置，拖动航段加点"));
+    hint_->setVisible(w>=735 && canDrag() && route_.size()>=2);
     const auto direction=[w](int threshold) {
         return w<threshold?QBoxLayout::TopToBottom:QBoxLayout::LeftToRight;
     };

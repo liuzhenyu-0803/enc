@@ -24,7 +24,7 @@ public:
     ~RouteCheckPanel() override;
     // 目录扫描期间传空，更新完成后重新绑定。
     void setCatalog(std::shared_ptr<const enc::Catalog> catalog);
-    void setRoute(const enc::Ring& route,const enc::Ring& required);
+    void setRoute(const enc::Ring& route,const enc::Ring& required,bool needsReview=false);
     // 切换航线时只还原输入参数，不沿用旧报告或候选。
     void restoreOptions(enc::nav::RiskOptions options);
     enc::nav::RiskOptions options() const;

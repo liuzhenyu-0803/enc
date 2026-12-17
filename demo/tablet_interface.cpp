@@ -138,7 +138,7 @@ public:
         map->enableTabletInteraction();
         // 标绘在海图之上、操作控件之下，保持地图原有的拖动与缩放手势。
         overlay=new SimulationOverlay(map,this);
-        simulation=new SimulationPanel(overlay,this);
+        simulation=new SimulationPanel(map,overlay,this);
         simulation->installEventFilter(this);
         pin_=new ChartPin(this);
         pin_->hide();
@@ -438,6 +438,7 @@ void MainWindow::buildInterface()
     connect(settingsButton_,&QPushButton::clicked,this,[this](bool openPanel){showPanel(openPanel?settingsPanel_:nullptr);});
     auto* escape=new QShortcut(QKeySequence(Qt::Key_Escape),root);
     connect(escape,&QShortcut::activated,this,[this]{
+        if (simulation_->cancelDrag()) return;
         if (simulation_->dismissCheck()) return;
         simulationButton_->setChecked(false);
         showPanel(nullptr);

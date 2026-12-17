@@ -3,6 +3,7 @@
 #include "simulation_overlay.h"
 #include "route_library_panel.h"
 #include "route_check_panel.h"
+#include <enc/qt/map_view.h>
 #include <QDoubleSpinBox>
 #include <QInputDialog>
 #include <QLabel>
@@ -80,6 +81,7 @@ void SimulationPanel::bindLibrary()
 // 返回库只切换页面，不清空未保存内容，也不让原航线的图标继续接受点击。
 void SimulationPanel::showLibrary()
 {
+    cancelDrag();
     dismissCheck();
     inLibrary_=true;
     hide();
@@ -103,6 +105,8 @@ void SimulationPanel::showRoute()
 // 离开顶栏入口只暂停，切回来仍能继续上一次模拟。
 void SimulationPanel::activate(bool active)
 {
+    cancelDrag();
+    if (!active) map_->setCursor(Qt::OpenHandCursor);
     active_=active;
     if (!active) {
         if (mode_==Mode::Playing) togglePlayback();
@@ -189,6 +193,7 @@ bool SimulationPanel::saveRoute(bool copy)
 // 新建、打开其他航线、切换目录和退出程序共用一条保护路径。
 bool SimulationPanel::confirmLeave()
 {
+    cancelDrag();
     if (!dirty()) return true;
     const bool canSave=route_.size()>=2;
     const auto buttons=QMessageBox::Cancel|QMessageBox::Discard;

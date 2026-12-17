@@ -220,10 +220,11 @@ void RouteCheckPanel::setCatalog(std::shared_ptr<const enc::Catalog> catalog)
 }
 
 // 保留用户参数，未形成航段时关闭检查页。
-void RouteCheckPanel::setRoute(const enc::Ring& route,const enc::Ring& required)
+void RouteCheckPanel::setRoute(const enc::Ring& route,const enc::Ring& required,bool needsReview)
 {
     route_=route;
     required_=required;
+    if (needsReview) stale_=true;
     invalidate(tr("航线已改动，请重新检查。"));
     if (route_.size()<2) dismiss();
 }

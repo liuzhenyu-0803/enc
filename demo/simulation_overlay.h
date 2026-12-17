@@ -20,6 +20,15 @@ public:
     SimulationOverlay(enc::qt::MapView* map, QWidget* parent);
     // 反投影点击的逻辑像素，使用原生帧缓冲的中心和缩放。
     static enc::GeoPoint coordinateAt(const enc::qt::MapView* map, QPointF screen);
+    // 起终点、途经点和航段共用拾取结果。拖标签时保留按下位置到实际标位的偏移。
+    struct DragTarget {
+        std::size_t index;
+        bool insert;
+        QPointF offset;
+    };
+    std::optional<DragTarget> dragTargetAt(QPointF screen) const;
+    // 拖动期间只替换显示路径，取消时用原点列和空下标恢复，检查报告仍属于原稿。
+    void previewDrag(const enc::Ring& points,std::optional<std::size_t> active);
     // 输入已通过模拟器校验的航线，零或一个点表示仍在选点。
     void setRoute(const std::vector<enc::GeoPoint>& points);
     // 传空恢复预览，回放只改变着色分界与船位。
@@ -73,6 +82,7 @@ private:
     QPolygonF path_;                    // 世界宽 360，向东和向南为正。
     std::vector<double> distances_;     // 每个采样点距起点的累计米数。
     std::vector<Waypoint> waypoints_;
+    std::optional<std::size_t> dragged_;
     std::optional<enc::nav::Sample> sample_;
     double corridorMeters_ = 0;
     QPainterPath corridor_;

@@ -1,6 +1,7 @@
 // PC 航线工作区。库、编辑、完成与模拟共用一份草稿，回放从完成态进入。
 #pragma once
 #include "route_store.h"
+#include "simulation_overlay.h"
 #include <enc/navigation.h>
 #include <QElapsedTimer>
 #include <QFrame>
@@ -15,14 +16,13 @@ class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
-class SimulationOverlay;
 class RouteCheckPanel;
 class RouteLibraryPanel;
 
 // 当前工作区和已保存版本相互独立，切换页面不丢失编辑内容。
 class SimulationPanel final : public QFrame {
 public:
-    SimulationPanel(SimulationOverlay* overlay,QWidget* parent);
+    SimulationPanel(enc::qt::MapView* map,SimulationOverlay* overlay,QWidget* parent);
     void place(int margin);
     void activate(bool active);
     bool confirmLeave();
@@ -31,6 +31,7 @@ public:
     void pick(enc::GeoPoint point,QPointF screen);
     void setCatalog(std::shared_ptr<const enc::Catalog> catalog);
     bool dismissCheck();
+    bool cancelDrag();
 
 private:
     enum class Mode { Edit, Ready, Playing, Paused, Finished };
@@ -46,7 +47,23 @@ private:
     void preview();
     void remember();
     void undoPoint();
-    void syncRoute();
+    void syncRoute(bool needsReview=false);
+    void showMetrics(const enc::nav::Sample& info);
+    // 仅在图面命中时接管手势，拖动中不写入历史、原航线或航线库。
+    struct Drag {
+        SimulationOverlay::DragTarget target;
+        QPointF press;
+        int touchId;
+        bool moved=false;
+        bool reviewVisible=false;
+    };
+    bool eventFilter(QObject* object,QEvent* event) override;
+    bool canDrag() const;
+    bool beginDrag(QPointF pos,int touchId);
+    void moveDrag(QPointF pos,bool release);
+    void endDrag();
+    std::optional<Drag> drag_;
+    bool dropMouseRelease_=false;
     void editPoints();
     void togglePlayback();
     void refresh();
@@ -60,6 +77,7 @@ private:
     bool dirty() const;
     void updateSavedState();
 
+    enc::qt::MapView* map_;
     SimulationOverlay* overlay_;
     RouteCheckPanel* review_;
     RouteStore store_;
@@ -69,7 +87,7 @@ private:
     Mode mode_=Mode::Edit;
 
     QBoxLayout *actions_, *info_, *heading_;
-    QLabel *status_, *metrics_, *note_, *state_, *speedLabel_, *rateLabel_, *title_;
+    QLabel *status_, *metrics_, *note_, *state_, *speedLabel_, *rateLabel_, *title_, *hint_;
     QLineEdit* name_;
     QPushButton *back_, *undo_, *clear_, *via_, *points_, *check_, *plan_, *finish_, *fit_;
     QPushButton *edit_, *save_, *copy_, *play_, *stop_;

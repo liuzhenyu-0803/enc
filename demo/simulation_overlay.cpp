@@ -101,9 +101,19 @@ enc::GeoPoint SimulationOverlay::coordinateAt(const enc::qt::MapView* map, QPoin
     return {std::remainder(360 * (x - .5), 360.), std::atan(std::sinh((.5 - y) * 2 * pi)) * 180 / pi};
 }
 
+// 只有正式换线才撤下原检查报告。
 void SimulationOverlay::setRoute(const std::vector<enc::GeoPoint>& points)
 {
     setReport(nullptr);
+    previewDrag(points,std::nullopt);
+}
+
+// 拖动过程中冻结已有标签方向，让抓住的标签始终跟随指针。松开后再按新航段避让。
+void SimulationOverlay::previewDrag(const enc::Ring& points,std::optional<std::size_t> active)
+{
+    const auto previous=std::move(waypoints_);
+    dragged_=active;
+    riskShapes_.reset();
     path_.clear();
     distances_.clear();
     waypoints_.clear();
@@ -126,8 +136,13 @@ void SimulationOverlay::setRoute(const std::vector<enc::GeoPoint>& points)
         }
         waypoints_.push_back({path_.size() - 1, {}});
     }
-    for (auto& point : waypoints_)
-        point.labelOffset = labelOffset(path_, point.pathIndex);
+    const bool inserted=active && previous.size()+1==waypoints_.size();
+    for (std::size_t i=0;i<waypoints_.size();++i) {
+        auto& point=waypoints_[i];
+        if (active && previous.size()==waypoints_.size()) point.labelOffset=previous[i].labelOffset;
+        else if (inserted && i!=*active) point.labelOffset=previous[i>*active?i-1:i].labelOffset;
+        else point.labelOffset=labelOffset(path_,point.pathIndex);
+    }
     rebuildCorridor();
     setSample(std::nullopt);
 }
@@ -250,12 +265,18 @@ void SimulationOverlay::paintEvent(QPaintEvent*)
         stroke(painter, route, false);
         stroke(painter, trail, true);
     }
-    drawRisks(painter);
+    if (!dragged_) drawRisks(painter);
     for (const auto& screen : copies) {
         const int count = static_cast<int>(waypoints_.size());
         for (int i = 0; i < count; ++i) {
             const auto& point = waypoints_[i];
-            mark(painter, screen.map(path_[point.pathIndex]), point.labelOffset, i, count);
+            const auto anchor=screen.map(path_[point.pathIndex]);
+            if (dragged_ && *dragged_==std::size_t(i)) {
+                painter.setPen(QPen(QColor("#07495c"),2));
+                painter.setBrush(QColor(136,232,202,165));
+                painter.drawEllipse(anchor,12,12);
+            }
+            mark(painter,anchor,point.labelOffset,i,count);
         }
         if (sample_) drawBoat(painter, screen.map(boat), sample_->bearingDegrees);
     }

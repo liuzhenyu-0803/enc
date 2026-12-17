@@ -3,6 +3,7 @@
 #include "simulation_overlay.h"
 #include "route_check_panel.h"
 #include "route_library_panel.h"
+#include <enc/qt/map_view.h>
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -32,8 +33,8 @@ QString durationText(double meters, double knots)
 } // namespace
 
 // 外层面板只管理规划状态。库与检查页是同级浮层，共用原生地图视口。
-SimulationPanel::SimulationPanel(SimulationOverlay* overlay,QWidget* parent)
-    : QFrame(parent),overlay_(overlay),review_(new RouteCheckPanel(overlay,parent)),
+SimulationPanel::SimulationPanel(enc::qt::MapView* map,SimulationOverlay* overlay,QWidget* parent)
+    : QFrame(parent),map_(map),overlay_(overlay),review_(new RouteCheckPanel(overlay,parent)),
       library_(new RouteLibraryPanel(store_,parent))
 {
     buildControls();
@@ -41,6 +42,9 @@ SimulationPanel::SimulationPanel(SimulationOverlay* overlay,QWidget* parent)
     bindLibrary();
     preview();
     activate(false);
+    map_->setMouseTracking(true);
+    map_->installEventFilter(this);
+    connect(map_,&enc::qt::MapView::viewportChanged,this,&SimulationPanel::cancelDrag);
 }
 
 // 用户完成或编辑航线时显式切换阶段，航速和倍速的修改互不影响。
@@ -130,6 +134,8 @@ bool SimulationPanel::dismissCheck()
 // 将目录快照传给检查页，无需从当前显示帧反查数据。
 void SimulationPanel::setCatalog(std::shared_ptr<const enc::Catalog> catalog)
 {
+    // 目录监视器每秒也会回传未变化的快照，只有目录失效或重新扫描才中断手势。
+    if (!catalog) cancelDrag();
     review_->setCatalog(std::move(catalog));
 }
 
@@ -153,7 +159,7 @@ void SimulationPanel::remember()
 }
 
 // 对手工点和自动点分别保留来源，任何几何修改都使旧检查报告失效。
-void SimulationPanel::syncRoute()
+void SimulationPanel::syncRoute(bool needsReview)
 {
     insertAt_.reset();
     replaceAt_.reset();
@@ -161,7 +167,7 @@ void SimulationPanel::syncRoute()
     enc::Ring required;
     for (std::size_t i=0;i<route_.size();++i)
         if (!generated_[i]) required.push_back(route_[i]);
-    review_->setRoute(route_,required);
+    review_->setRoute(route_,required,needsReview);
     overlay_->setRoute(route_);
     preview();
 }
@@ -214,6 +220,14 @@ void SimulationPanel::setStatus(const QString& text)
     status_->setToolTip(text);
 }
 
+// 拖动预览和正式航线使用同一首段方位、距离和预计时间。
+void SimulationPanel::showMetrics(const enc::nav::Sample& info)
+{
+    metrics_->setText(tr("全程 %1   预计 %2   方位 %3°")
+        .arg(distanceText(info.totalMeters), durationText(info.totalMeters,speed_->value()))
+        .arg(qRound(info.bearingDegrees)%360));
+}
+
 // 预览使用与回放相同的首帧，初始方向与预计时间不受播放倍速影响。
 void SimulationPanel::preview()
 {
@@ -227,7 +241,7 @@ void SimulationPanel::preview()
         metrics_->setText(tr("点选新位置，或取消选点以保留原起点。"));
     } else if (route_.size() < 2) {
         setStatus(route_.empty() ? tr("点选航线起点") : tr("点选目的地"));
-        metrics_->setText(route_.empty() ? tr("依次点选起点、终点，再添加途经点。") : tr("已标记起点，可拖动和缩放海图。"));
+        metrics_->setText(route_.empty() ? tr("依次点选起点、终点，再添加途经点。") : tr("拖动起点可调整位置，点击海图设置终点。"));
     } else {
         const auto info = enc::nav::simulate(route_, speed_->value(), 0);
         setStatus(review_->hasCandidate() ? tr("原航线 · %1 段").arg(route_.size()-1) :
@@ -236,9 +250,7 @@ void SimulationPanel::preview()
                            tr("重选终点") : tr("重选途经点 %1").arg(*replaceAt_)) :
             insertAt_ ? tr("在第 %1 段加点").arg(*insertAt_) :
             via_->isChecked() ? tr("点选下一个途经点") : tr("航线预览 · %1 段").arg(route_.size() - 1));
-        metrics_->setText(tr("全程 %1   预计 %2   方位 %3°")
-            .arg(distanceText(info.totalMeters), durationText(info.totalMeters, speed_->value()))
-            .arg(qRound(info.bearingDegrees) % 360));
+        showMetrics(info);
     }
     updateControls();
 }

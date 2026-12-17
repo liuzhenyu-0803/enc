@@ -239,6 +239,7 @@ void SimulationOverlay::drawRisks(QPainter& painter) const
 // 标记优先于航段，点选容差采用逻辑像素。
 int SimulationOverlay::riskAt(QPointF screen) const
 {
+    if (dragged_) return -1;
     const auto& shapes = riskShapes();
     for (const auto& shape : shapes)
         if (shape.icon && QLineF(*shape.icon, screen).length() <= 16) return shape.index;
