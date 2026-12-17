@@ -45,7 +45,7 @@ struct ReferenceScene {
 };
 
 constexpr ReferenceScene scenes[] = {
-    {"simulation", "模拟航行 · 巴尔的摩港", harbor, {-76.5739, 39.2153}, 12000, false},
+    {"simulation", "航线规划 · 巴尔的摩港", harbor, {-76.5739, 39.2153}, 12000, false},
     {"auto-route", "自动规划 · Ferry Point 绕行", harbor, {-76.5772,39.21585}, 5000, false},
     {"native-gl-chart", "原生 OpenGL · 巴尔的摩港完整海图", harbor, wreck352, 6093, false},
     {"native-gl-s64-hazards", "原生 OpenGL · 安全设置与水下危险物", base, {9.84318, 10.00525}, 12000, false},

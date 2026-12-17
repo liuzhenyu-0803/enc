@@ -76,6 +76,7 @@ QString tabletStyle()
     return QStringLiteral(R"CSS(
 QWidget#tabletRoot { background: #102934; color: #eef8f8; font-family: "Microsoft YaHei UI"; font-size: 16px; }
 QFrame#chartHeader { background: #102934; border-bottom: 1px solid #385563; }
+QFrame#chartHeader QPushButton { padding: 0 11px; }
 QLabel#chartBrand { color: #f3fafa; font-size: 23px; font-weight: 700; }
 QLabel#catalogTitle { color: #a7c6cc; font-size: 14px; }
 QPushButton { min-height: 46px; border: 1px solid #3c606d; border-radius: 10px; padding: 0 15px;
@@ -253,15 +254,15 @@ void MainWindow::buildInterface()
     const auto catalogLabel=tr("图幅目录");
     catalogButton_=tabletButton(header,catalogLabel,"catalogButton");
     settingsButton_=tabletButton(header,tr("显示设置"),"settingsButton");
-    simulationButton_=tabletButton(header,tr("模拟航行"),"simulationButton");
-    simulationButton_->setStyleSheet(QStringLiteral("QPushButton { padding: 0 10px; }"));
+    simulationButton_=tabletButton(header,tr("航线规划"),"simulationButton");
     simulationButton_->setEnabled(false);
-    for (auto* button:{catalogButton_,settingsButton_,simulationButton_}) button->setCheckable(true);
     headerLayout->addWidget(title);
     headerLayout->addWidget(catalogTitle_,1);
-    headerLayout->addWidget(simulationButton_);
-    headerLayout->addWidget(catalogButton_);
-    headerLayout->addWidget(settingsButton_);
+    // 顶栏按创建顺序排布，键盘焦点与视觉顺序一致。
+    for (auto* button:{catalogButton_,settingsButton_,simulationButton_}) {
+        button->setCheckable(true);
+        headerLayout->addWidget(button);
+    }
     shell->addWidget(header);
     workspace_=new ChartWorkspace(root);
     shell->addWidget(workspace_,1);

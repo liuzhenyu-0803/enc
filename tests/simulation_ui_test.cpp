@@ -62,6 +62,17 @@ private slots:
         window.show();
         auto* map=window.findChild<enc::qt::MapView*>();
         auto* entry=window.findChild<QAbstractButton*>("simulationButton");
+        auto* catalog=window.findChild<QAbstractButton*>("catalogButton");
+        auto* settings=window.findChild<QAbstractButton*>("settingsButton");
+        QVERIFY(entry && catalog && settings);
+        QCOMPARE(entry->text(),tr("航线规划"));
+        QCOMPARE(entry->accessibleName(),entry->text());
+        // 直接检查可见位置，避免创建顺序正确但实际布局颠倒或越界。
+        const auto orderedHeader=[&] {
+            return catalog->geometry().right()<settings->x() && settings->geometry().right()<entry->x() &&
+                   entry->parentWidget()->rect().contains(entry->geometry()) &&
+                   window.childAt(entry->mapTo(&window,entry->rect().center()))==entry;
+        };
         auto* inspection=window.findChild<QWidget*>("inspectionPanel");
         auto* zoom=window.findChild<QAbstractButton*>("zoomInButton");
         QVERIFY(map && entry && inspection && zoom);
@@ -87,6 +98,9 @@ private slots:
         auto* status=window.findChild<QLabel*>("simulationStatus");
         QVERIFY(panel && overlay && via && undo && clear && play && stop && speed && rate && metrics && status);
         QVERIFY(panel->isVisible() && overlay->isVisible());
+        QVERIFY(orderedHeader());
+        QCOMPARE(status->text(),tr("点选航线起点"));
+        QCOMPARE(play->text(),tr("开始模拟"));
         QCOMPARE(overlay->size(),map->size());
         QVERIFY(overlay->testAttribute(Qt::WA_TransparentForMouseEvents));
 
@@ -116,6 +130,9 @@ private slots:
         // 窗口缩小时保留航线和全部操作区，地图不因面板重新布局。
         const auto shots=qEnvironmentVariable("ENC_SIMULATION_SCREENSHOTS");
         window.resize(460,380);
+        QTRY_VERIFY(orderedHeader());
+        const auto* count=window.findChild<QLabel*>("catalogTitle");
+        QVERIFY(count && count->width()>=count->fontMetrics().horizontalAdvance(count->text()));
         QTRY_VERIFY(panel->parentWidget()->rect().contains(panel->geometry()));
         const auto* scale=window.findChild<QLabel*>("chartScale");
         QVERIFY(scale && !scale->geometry().intersects(panel->geometry()));

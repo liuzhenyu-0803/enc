@@ -291,7 +291,7 @@ void SimulationPanel::preview()
     review_->setSpeed(speed_->value());
     overlay_->setSample(std::nullopt);
     if (route_.size() < 2) {
-        setStatus(route_.empty() ? tr("点选模拟起点") : tr("点选目的地"));
+        setStatus(route_.empty() ? tr("点选航线起点") : tr("点选目的地"));
         metrics_->setText(route_.empty() ? tr("依次点选起点、终点，再添加途经点。") : tr("已标记起点，可拖动和缩放海图。"));
     } else {
         const auto info = enc::nav::simulate(route_, speed_->value(), 0);

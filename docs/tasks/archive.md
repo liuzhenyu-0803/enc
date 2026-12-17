@@ -315,3 +315,10 @@
 - 状态：已完成
 - 交付：离线直连检查、局部栅格搜索、独立原图复查和 Qt 候选预览。可对比、采用、整次撤销并按用户指定点重算。通过 `--scene auto-route` 打开历史港图示例。Mapbox 待 PC 体验确认。[技术方案](../design/auto-route.md)
 - 验收：2026-12-17，Windows Release 相关 29 项 CTest 同轮通过，150% 缩放下三项交互复测通过。Ferry Point 固定样例由 399 米直线改为 507 米、含 3 个自动转向点的绕行候选。[验收记录](../verification/auto-route.md)
+
+## 调整 PC 顶栏航线规划入口
+
+- 类型：任务
+- 状态：已完成
+- 交付：顶栏依次为「图幅目录」「显示设置」「航线规划」。入口、可访问名称和选点提示同步更新，面板保留「开始模拟」。
+- 验收：2026-12-17，Windows Release 的 simulation_ui、route_check_ui、auto_route_ui、reference_scene、native_main_window 通过。200% 缩放下复测 simulation_ui、auto_route_ui 通过，覆盖 460 × 380 窗口的入口顺序、点击与图幅计数宽度。
