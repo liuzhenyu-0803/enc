@@ -5,6 +5,7 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QLabel>
+#include <QListWidget>
 #include <QtTest>
 #include <memory>
 
@@ -247,6 +248,96 @@ private slots:
         QVERIFY(capture("auto-example"));
         QTest::keyClick(window.get(),Qt::Key_Escape);
         QTRY_VERIFY(!panel->isVisible() && marked(crossing));
+    }
+
+    // 用沿岸图的真实限制区检验失败定位、完整面高亮、重选和删除可撤销。
+    void restrictedVia()
+    {
+        map->setNativeViewPixels({-76.43,38.82},360.*1350*map->devicePixelRatioF(),240000);
+        const enc::GeoPoint middle{-76.45299,38.74257},inside{-76.46,38.72};
+        auto* via=window->findChild<QAbstractButton*>("simulationVia");
+        auto* undo=window->findChild<QAbstractButton*>("simulationUndo");
+        auto* locate=window->findChild<QAbstractButton*>("routePlanLocate");
+        auto* move=window->findChild<QAbstractButton*>("routePlanMove");
+        auto* remove=window->findChild<QAbstractButton*>("routePlanRemove");
+        auto* detail=window->findChild<QLabel*>("routePlanDetail");
+        auto* status=window->findChild<QLabel*>("simulationStatus");
+        QVERIFY(via && undo && locate && move && remove && detail && status);
+        pick({-76.44728,38.78325});
+        pick({-76.35540,39.01814});
+        QTRY_VERIFY(reachable(via));
+        QTest::mouseClick(via,Qt::LeftButton);
+        pick(middle);
+        QVERIFY(status->text().contains(tr("2 段")));
+        const auto saved=metrics->text();
+        QVERIFY(!marked(inside));
+        QTest::mouseClick(open,Qt::LeftButton);
+        draft->setValue(.2);
+        allowance->setValue(.2);
+        corridor->setValue(1);
+        QTRY_VERIFY(reachable(run));
+        QTest::mouseClick(run,Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(finished(),30000);
+        QVERIFY2(message->text().contains(tr("途经点 1")) && message->text().contains(tr("限制进入区")),
+                 qPrintable(message->text()));
+        QVERIFY(detail->text().contains("US3MD1AA") && detail->text().contains("#2208"));
+        QTRY_VERIFY(reachable(locate) && reachable(move) && reachable(remove));
+        QVERIFY(marked(inside));
+        QCOMPARE(metrics->text(),saved);
+        QVERIFY(capture("restricted-via"));
+        QTest::mouseClick(locate,Qt::LeftButton);
+        QTRY_VERIFY(map->rect().contains(demoPoint(*map,middle)));
+        QTest::mouseClick(remove,Qt::LeftButton);
+        QTRY_VERIFY(!panel->isVisible() && reachable(undo) && metrics->text()!=saved);
+        QTest::mouseClick(undo,Qt::LeftButton);
+        QCOMPARE(metrics->text(),saved);
+        QTest::mouseClick(open,Qt::LeftButton);
+        QTRY_VERIFY(reachable(run));
+        QTest::mouseClick(run,Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(finished(),30000);
+        QTRY_VERIFY(reachable(move));
+        QTest::mouseClick(move,Qt::LeftButton);
+        QTRY_VERIFY(!panel->isVisible() && status->text().contains(tr("重选途经点 1")));
+        QCOMPARE(metrics->text(),saved);
+    }
+
+    // 两条跨湾桥记录须分别显示图载净空和检查带所需净空，不能只因尺度足够就标绿。
+    void bridgeDetails()
+    {
+        map->setNativeViewPixels({-76.43,38.82},360.*1350*map->devicePixelRatioF(),240000);
+        auto* check=window->findChild<QAbstractButton*>("simulationCheck");
+        auto* inspect=window->findChild<QAbstractButton*>("routeCheckRun");
+        auto* results=window->findChild<QListWidget*>("routeCheckResults");
+        auto* detail=window->findChild<QLabel*>("routeCheckDetail");
+        auto* beam=window->findChild<QDoubleSpinBox*>("routeBeam");
+        auto* air=window->findChild<QDoubleSpinBox*>("routeAirDraft");
+        auto* reserve=window->findChild<QDoubleSpinBox*>("routeOverheadMargin");
+        QVERIFY(check && inspect && results && detail && beam && air && reserve);
+        pick({-76.45299,38.74257});
+        pick({-76.35540,39.01814});
+        QTRY_VERIFY(reachable(check));
+        QTest::mouseClick(check,Qt::LeftButton);
+        draft->setValue(.2);
+        allowance->setValue(.2);
+        corridor->setValue(1);
+        beam->setValue(3);
+        air->setValue(4);
+        reserve->setValue(1);
+        QTRY_VERIFY(reachable(inspect));
+        QTest::mouseClick(inspect,Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(results->isVisible() && results->count()>=2,30000);
+        bool first=false,second=false;
+        for (int i=0;i<results->count();++i) {
+            results->setCurrentRow(i);
+            const auto text=detail->text();
+            if (!text.contains("BRIDGE")) continue;
+            QVERIFY2(text.contains(tr("桥孔位置待核实")) && text.contains(tr("所需净高 5.00 m，净宽 5.00 m")),
+                     qPrintable(text));
+            first|=text.contains("#790") && text.contains("17.60 m");
+            second|=text.contains("#787") && text.contains("55.40 m");
+        }
+        QVERIFY(first && second);
+        QVERIFY(capture("bridge-details"));
     }
 
     // 目录重新扫描使候选失效，不能接纳后台旧任务。

@@ -85,6 +85,12 @@ void SimulationPanel::bindActions()
         via_->setChecked(true);
         preview();
     };
+    // 规划面板先收起再进入编辑。重选可取消，删除与图面操作共用撤销记录。
+    review_->onEditBlocked=[this](std::size_t index,RouteCheckPanel::PointAction action) {
+        if (!canDrag() || index>=generated_.size() || generated_[index]) return;
+        if (action==RouteCheckPanel::PointAction::Move) movePoint(index);
+        else removePoint(index);
+    };
     connect(check_,&QPushButton::clicked,this,[this] {
         dismissPointMenu();
         if (!review_->planning() && dismissCheck()) return;
@@ -92,6 +98,12 @@ void SimulationPanel::bindActions()
     });
     connect(plan_,&QPushButton::clicked,this,[this] {
         dismissPointMenu();
+        // 小窗口定位时暂时让出地图，点同一入口回到原有失败详情。
+        if (review_->planning() && review_->isHidden()) {
+            review_->place(18);
+            review_->show();
+            return;
+        }
         if (review_->planning()) { review_->dismiss(); return; }
         review_->openPlan();
     });
@@ -129,7 +141,7 @@ void SimulationPanel::bindActions()
 // 风险页独立于回放模式，Esc 先返回规划，再退出模拟。
 bool SimulationPanel::dismissCheck()
 {
-    if (review_->isHidden()) return false;
+    if (review_->isHidden() && !review_->planning()) return false;
     review_->dismiss();
     return true;
 }
@@ -170,10 +182,7 @@ void SimulationPanel::syncRoute(bool needsReview)
     insertAt_.reset();
     replaceAt_.reset();
     via_->setChecked(false);
-    enc::Ring required;
-    for (std::size_t i=0;i<route_.size();++i)
-        if (!generated_[i]) required.push_back(route_[i]);
-    review_->setRoute(route_,required,needsReview);
+    review_->setRoute(route_,generated_,needsReview);
     overlay_->setRoute(route_);
     preview();
 }

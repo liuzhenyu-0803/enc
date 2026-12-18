@@ -15,11 +15,19 @@
 3. 点「采用航线」更新草稿，再点「完成规划」可保存或回放。点「结束模拟」回到完成页，点「编辑航线」后再「撤销」可恢复原稿。通过「检查航线」可单独查看原稿的记录。
 4. 在原稿上把样例吃水改到 6 米，其余不变。新的 6.5 米阈值超过起点处水深区下限，界面应说明受阻并保留原稿。使用空白场景在无图水域点选两端，应提示覆盖不足。
 
+## 限制区和跨湾桥
+
+在历史图幅 US3MD1AA 上，按截图参照物近似还原三个指定点，依次为 (-76.44728, 38.78325)、(-76.45299, 38.74257)、(-76.35540, 39.01814)。经度在前，单位为度。测试输入为吃水 0.2 米、水深预留 0.2 米、单侧距离 1 米。
+
+1. 自动规划定位到第 1 段的指定途经点 1，显示 RESARE #2208、RESTRN=8 和图载说明。检查范围碰到限制区，生成失败时没有改动原稿。可定位、重选或删除，删除后可撤销。
+2. 再填船宽 3 米、水上高度 4 米、净空预留 1 米。直接检查原稿，要求净宽和净高均为 5 米。#790 和 #787 分别显示图载净高 17.60 米、55.40 米。两条记录都缺少本算法可确认的唯一桥孔，显示「桥孔位置待核实」。
+3. 独立的合成图例核验能确定支撑位置的固定桥。居中穿孔可直连，偏离桥孔时搜索改道，缺少位置、净空不够或压到桥墩时不放行。正式样本不写入特殊通行规则。
+
 ## 自动验证
 
 ```powershell
-cmake --build build/task15 --config Release --parallel 6 --target EncDemo auto_route_test water_grid_test route_search_test auto_route_ui_test route_check_test route_check_ui_test simulation_ui_test navigation_test
-ctest --test-dir build/task15 -C Release --output-on-failure -R '^(auto_route|water_grid|route_search|auto_route_ui|route_check|route_check_ui|simulation_ui|navigation)$'
+cmake --build build/task15 --config Release --parallel 6 --target EncDemo passage_test auto_route_test water_grid_test route_search_test auto_route_ui_test route_check_test route_check_ui_test simulation_ui_test navigation_test
+ctest --test-dir build/task15 -C Release --output-on-failure -R '^(passage|auto_route|water_grid|route_search|auto_route_ui|route_check|route_check_ui|simulation_ui|navigation)$'
 ```
 
 | 用例 | 主要覆盖 |
@@ -27,12 +35,20 @@ ctest --test-dir build/task15 -C Release --output-on-failure -R '^(auto_route|wa
 | `water_grid` | 详图优先、内环、排除面、缺深与未测、点线面阻塞、亚格小岛、限制、日期线、变更与取消。另将 651 个格子和独立的 GEOS 几何相交结果逐格核对 |
 | `route_search` | 精确端点、窗口边界、距离变换、窄道、斜穿格角、折返、抽稀、搜索取消和上限 |
 | `auto_route` | 直连、保留途经点、跨日期线扩窗、绕过覆盖缺口、桥梁和进入限制、无解、发布前图幅失效及复查命中新风险 |
-| `auto_route_ui` | 真实窗口点选、历史样例、无图、起点受阻、取消、回退、采用、对比、航线取景、复算、目录重载、回放、撤销和窄窗 |
+| `passage` | 限制组合与冲突、待核实和作业提示、静态桥孔与桥墩、精度和局部基准、候选复核、真实记录 |
+| `auto_route_ui` | 真实窗口点选、历史样例、限制面高亮、受阻点定位与编辑、两条桥梁详情、无图、取消、回退、采用、对比、航线取景、复算、目录重载、回放、撤销和窄窗 |
 | `navigation`、`simulation_ui`、`route_check`、`route_check_ui` | 原手动流程、球面回放和矢量检查回归 |
 
 如需留存真实画面，可在执行 `auto_route_ui` 前将 `ENC_AUTO_ROUTE_SCREENSHOTS` 设为已有截图目录。常规测试不生成这些文件。设计与适用范围见[技术方案](../design/auto-route.md)。
 
 ## 实测记录
+
+2026 年 12 月 18 日，Windows x64 Release、Qt 5.15.2，启用本机 34 单元目录的集成用例。以下 19 项测试全部通过，含两处桥梁的真实窗口详情、限制区定位及源图形、重选、删除和撤销。限制区和两座桥的判断来自历史数据，仅作软件复现。
+
+```powershell
+$env:ENC_TEST_CELL_DIRECTORY = 'C:\ProgramData\opencpn\SENC'
+ctest --test-dir build/pc-passage -C Release --output-on-failure -R '^(passage|auto_route(_ui)?|water_grid|route_.*|simulation_ui|navigation|day_chart|catalog_index|update_chain|depth_reader|nav_reader|coverage)$'
+```
 
 2026 年 12 月 17 日，Windows x64 Release、Qt 5.15.2。Ferry Point 样例直连出现 6 项记录，候选全程复查读取 1 幅有效图，命中 0 项。结果仅涵盖这份历史样本和已实现的检查规则。
 

@@ -17,6 +17,9 @@ struct RoutePlan {
     std::size_t addedPoints = 0;
     std::size_t avoidedItems = 0;
     std::string message;
+    // 失败时定位原始指定点序列，序号从零起算。仅有网格推断时不虚构海图记录。
+    std::optional<std::size_t> blockedWaypoint;
+    std::optional<RiskItem> conflict;
 };
 using PlanProgress = std::function<void(PlanStage,std::size_t,std::size_t)>;
 

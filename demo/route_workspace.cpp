@@ -20,7 +20,9 @@ bool SimulationPanel::dirty() const
     if (saved_.id.isEmpty()) return !route_.empty() || !name_->text().trimmed().isEmpty();
     return name_->text().trimmed()!=saved_.name || speed_->value()!=saved_.knots ||
            p.draft!=saved_.options.draft || p.allowance!=saved_.options.allowance ||
-           p.corridor!=saved_.options.corridor || generated_!=saved_.generated ||
+           p.corridor!=saved_.options.corridor || p.beam!=saved_.options.beam ||
+           p.airDraft!=saved_.options.airDraft || p.overheadMargin!=saved_.options.overheadMargin ||
+           generated_!=saved_.generated ||
            !std::equal(route_.begin(),route_.end(),saved_.points.begin(),saved_.points.end(),
                        [](const auto& a,const auto& b){return a.lon==b.lon && a.lat==b.lat;});
 }

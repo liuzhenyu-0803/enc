@@ -131,7 +131,8 @@ void detours()
     checkReady(limits,restricted);
     require(restricted.addedPoints>0,"进入限制被直连跳过");
     info.attributes.front().second="17";
-    require(limits.run().addedPoints==0 && !detail::isRouteBarrier(info),"枚举列表被错误地按子串匹配");
+    const auto transit=limits.run();
+    require(transit.status==PlanStatus::Ready && !transit.addedPoints,"枚举列表被错误地按子串匹配");
     info.objectClass="BRIDGE";
     require(limits.run().addedPoints>0,"没有桥下净空条件仍然穿桥");
 }

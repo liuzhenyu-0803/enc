@@ -424,6 +424,11 @@ DayChart readChart(const std::filesystem::path& file, const Cell* indexed, const
             throw std::runtime_error("缺少海图覆盖图层，请检查单元和 S-57 对象字典");
         DayChart result;
         result.compilationScale=cell.scale;
+        visitLayer(*dataset,"DSID",cancelled,[&](const OGRFeature& feature) {
+            const auto index=feature.GetFieldIndex("DSPM_VDAT");
+            if (index>=0 && feature.IsFieldSetAndNotNull(index))
+                result.verticalDatum=feature.GetFieldAsInteger(index);
+        });
         s57::HazardReader hazards(result,build);
         for (const auto& [layer, kind] : {std::pair{"WRECKS", HazardKind::Wreck},
                                          std::pair{"OBSTRN", HazardKind::Obstruction},

@@ -101,9 +101,10 @@ enc::GeoPoint SimulationOverlay::coordinateAt(const enc::qt::MapView* map, QPoin
     return {std::remainder(360 * (x - .5), 360.), std::atan(std::sinh((.5 - y) * 2 * pi)) * 180 / pi};
 }
 
-// 只有正式换线才撤下原检查报告。
+// 只有正式换线才撤下原检查报告和规划失败标记。
 void SimulationOverlay::setRoute(const std::vector<enc::GeoPoint>& points)
 {
+    conflict_.reset();
     setReport(nullptr);
     previewDrag(points,std::nullopt);
 }
@@ -196,12 +197,18 @@ void SimulationOverlay::setSample(const std::optional<enc::nav::Sample>& sample)
 // 船位、航迹、标注与离线检查结果共用相同的投影和世界副本。
 std::vector<QTransform> SimulationOverlay::projections() const
 {
+    return projections(corridor_.isEmpty() ? path_.boundingRect() : corridor_.controlPointRect());
+}
+
+// 选中的限制面可能比航线大。独立取各自的可见副本，平移到航线以外仍能看到边界。
+std::vector<QTransform> SimulationOverlay::projections(const QRectF& bounds) const
+{
     const auto view = map_->nativeView();
+    if (!(view.worldPixels > 0)) return {};
     const double ratio = map_->devicePixelRatioF();
     const double scale = view.worldPixels / (360 * ratio);
     const QPointF center((view.centerX - .5) * 360, (view.centerY - .5) * 360);
     const QPointF origin = QPointF(view.width, view.height) / (2 * ratio) - center * scale;
-    const auto bounds = corridor_.isEmpty() ? path_.boundingRect() : corridor_.controlPointRect();
     const double span = (width() * .5 + 48) / scale;
     // 航线先连续展开，再按视口决定世界副本，避免跨日期线的段从地图中央穿过。
     const int first = qCeil((center.x() - span - bounds.right()) / 360);
@@ -253,6 +260,7 @@ void SimulationOverlay::paintEvent(QPaintEvent*)
     font.setBold(true);
     painter.setFont(font);
     const auto copies = projections();
+    if (!dragged_) drawRiskAreas(painter);
     if (!corridor_.isEmpty()) {
         for (const auto& screen : copies)
             painter.fillPath(screen.map(corridor_), QColor(0, 75, 176, 35));
@@ -272,7 +280,10 @@ void SimulationOverlay::paintEvent(QPaintEvent*)
         stroke(painter, route, false);
         stroke(painter, trail, true);
     }
-    if (!dragged_) drawRisks(painter);
+    if (!dragged_) {
+        if (conflict_) drawConflict(painter);
+        else drawRisks(painter);
+    }
     for (const auto& screen : copies) {
         const int count = static_cast<int>(waypoints_.size());
         for (int i = 0; i < count; ++i) {

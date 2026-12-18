@@ -37,6 +37,7 @@ struct GridPath {
     PlanStatus status=PlanStatus::NoPath;
     std::vector<GridPoint> points;
     std::string message;
+    std::optional<std::size_t> endpoint; // 0 是本段起点，1 是本段终点。
 };
 GridPath searchGrid(const PlanningGrid& grid, GridPoint start, GridPoint end,
                     double clearanceMeters, const CancelCheck& cancelled);

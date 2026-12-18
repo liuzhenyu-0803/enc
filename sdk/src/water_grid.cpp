@@ -155,9 +155,18 @@ struct WaterChart {
     Geometry missing;
     double limit;
     const CancelCheck& stop;
+    RiskOptions options;
+
+    // 仅从当前桥梁的阻塞几何中扣除桥孔，不擦掉支柱、限区、缺深或其他桥梁。
+    void block(const OGRGeometry& shape,WaterCell kind,const OGRGeometry* opening)
+    {
+        auto hit=checked(mask.Intersection(&shape));
+        if (opening && !hit->IsEmpty()) hit=checked(hit->Difference(opening));
+        blocked.paint(*hit,kind);
+    }
 
     // 面只对当前图幅有效覆盖内的水域负责。
-    void areas(const std::vector<Polygon>& polygons,WaterCell kind)
+    void areas(const std::vector<Polygon>& polygons,WaterCell kind,const OGRGeometry* opening=nullptr)
     {
         for (const auto& polygon : polygons) {
             if (stop()) return;
@@ -165,7 +174,7 @@ struct WaterChart {
             if (!shape) continue;
             if (kind==WaterCell::Water) {
                 if (!missing->IsEmpty()) missing=checked(missing->Difference(shape.get()));
-            } else blocked.paint(*checked(mask.Intersection(shape.get())),kind);
+            } else block(*shape,kind,opening);
         }
     }
 
@@ -186,14 +195,14 @@ struct WaterChart {
     }
 
     // 按原始边逐段保留线状障碍。
-    void line(const Ring& points,WaterCell kind)
+    void line(const Ring& points,WaterCell kind,const OGRGeometry* opening=nullptr)
     {
         const Bounds bounds(points);
         if (!window.near(bounds)) return;
         if (points.size()<2) throw std::runtime_error("海图线缺少有效顶点");
         OGRLineString shape;
         window.path(shape,points,bounds);
-        blocked.paint(*checked(mask.Intersection(&shape)),kind);
+        block(shape,kind,opening);
     }
 
     // 复查中的障碍即使有足够标深也会给出注意项，搜索阶段同样绕开。
@@ -219,12 +228,14 @@ struct WaterChart {
             if (stop()) return;
             if (f.objectIndex<0) continue;
             const auto& info=chart.objects.at(f.objectIndex);
-            const bool restricted=isRouteBarrier(info);
+            const auto rule=passageFor(chart,f,options);
+            const bool restricted=rule && rule->item.blocksPlanning;
             if (info.objectClass=="LNDARE" || restricted) {
                 const auto kind=restricted?WaterCell::Restricted:WaterCell::Land;
+                const auto opening=restricted && rule->opening ? window.polygon(*rule->opening) : Geometry{};
                 if (f.primitive==1) point(f.anchor,kind);
-                for (const auto& path : f.lines) line(path,kind);
-                if (restricted) areas(f.areas,kind);
+                for (const auto& path : f.lines) line(path,kind,opening.get());
+                if (restricted) areas(f.areas,kind,opening.get());
             }
             if (info.objectClass=="DRGARE") areas(f.areas,depth(dredgedDepth(info)));
             if (info.objectClass=="UNSARE") areas(f.areas,WaterCell::Unknown);
@@ -269,7 +280,7 @@ void buildWaterGrid(PlanningGrid& grid,const Catalog& catalog,RiskOptions option
         auto chart=load(*cell,stop);
         if (stop()) return;
         if (!chart.error.empty()) throw std::runtime_error(cell->id+" 读取失败："+chart.error);
-        WaterChart{window,blocked,*mask,checked(mask->clone()),options.draft+options.allowance,stop}.run(chart);
+        WaterChart{window,blocked,*mask,checked(mask->clone()),options.draft+options.allowance,stop,options}.run(chart);
     }
     if (stop()) return;
     blocked.paint(*remaining,WaterCell::Unknown);

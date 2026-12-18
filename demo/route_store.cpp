@@ -17,7 +17,7 @@
 #include <stdexcept>
 
 namespace {
-constexpr int formatVersion=1;
+constexpr int formatVersion=2;
 constexpr qint64 maxBytes=4*1024*1024; // 对称限制读取与写入，避免损坏的大文件占满内存。
 
 // 用户可见名称永远不进入路径。UUID 仅接受小写标准形式，不允许目录分隔符。
@@ -50,7 +50,10 @@ QString validate(const SavedRoute& route)
     if (!(route.knots>=.1 && route.knots<=100 &&
           (p.draft==0 || (p.draft>=.01 && p.draft<=100)) &&
           (p.allowance==-.01 || (p.allowance>=0 && p.allowance<=100)) &&
-          (p.corridor==-.01 || (p.corridor>=0 && p.corridor<=5000))))
+          (p.corridor==-.01 || (p.corridor>=0 && p.corridor<=5000)) &&
+          (p.beam==0 || (p.beam>=.01 && p.beam<=200)) &&
+          (p.airDraft==0 || (p.airDraft>=.01 && p.airDraft<=300)) &&
+          (p.overheadMargin==-.01 || (p.overheadMargin>=0 && p.overheadMargin<=100))))
         return QStringLiteral("航速或航线检查参数无效。");
     try {
         enc::nav::simulate(route.points,route.knots,0);
@@ -72,6 +75,7 @@ QByteArray encode(const SavedRoute& route)
     const QJsonObject object{{"version",formatVersion},{"id",route.id},{"name",route.name},
         {"modified",route.modified.toUTC().toString(Qt::ISODateWithMs)},{"knots",route.knots},
         {"draft",options.draft},{"allowance",options.allowance},{"corridor",options.corridor},
+        {"beam",options.beam},{"airDraft",options.airDraft},{"overheadMargin",options.overheadMargin},
         {"points",points}};
     return QJsonDocument(object).toJson(QJsonDocument::Compact);
 }
@@ -88,7 +92,8 @@ QString readRoute(const QFileInfo& file,SavedRoute& route)
     if (bytes.size()>maxBytes) return QStringLiteral("文件过大");
     const auto object=QJsonDocument::fromJson(bytes).object();
     if (!object.value("version").isDouble()) return QStringLiteral("不是有效的航线文件");
-    if (object.value("version").toInt()!=formatVersion) return QStringLiteral("不支持此版本");
+    const int version=object.value("version").toInt();
+    if (version!=1 && version!=formatVersion) return QStringLiteral("不支持此版本");
     route.id=object.value("id").toString();
     route.name=object.value("name").toString().trimmed().normalized(QString::NormalizationForm_C);
     route.modified=QDateTime::fromString(object.value("modified").toString(),Qt::ISODateWithMs);
@@ -98,6 +103,12 @@ QString readRoute(const QFileInfo& file,SavedRoute& route)
     route.knots=object.value("knots").toDouble(invalid);
     route.options={object.value("draft").toDouble(invalid),object.value("allowance").toDouble(invalid),
                    object.value("corridor").toDouble(invalid)};
+    // 第 1 版不含船宽及净空参数，按未填恢复。再次保存时才升级，不能自行填零预留。
+    if (version==2) {
+        route.options.beam=object.value("beam").toDouble(invalid);
+        route.options.airDraft=object.value("airDraft").toDouble(invalid);
+        route.options.overheadMargin=object.value("overheadMargin").toDouble(invalid);
+    }
     const auto points=object.value("points").toArray();
     for (const auto& value : points) {
         const auto point=value.toObject();

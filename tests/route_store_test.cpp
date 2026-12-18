@@ -28,7 +28,7 @@ SavedRoute sample()
     route.points={{179.99998765,21.50231},{-179.97,21.5003},{-179.9,21.47},{-179.84,21.633}};
     route.generated={false,true,false,false};
     route.knots=6.7;
-    route.options={2.35,.5,16.75};
+    route.options={2.35,.5,16.75,3.65,6.72,.45};
     return route;
 }
 
@@ -74,7 +74,9 @@ void reopen(const QString& directory)
             saved.modified==first.modified && !saved.revision.isEmpty() && saved.revision==first.revision,
             "航线名称、身份或版本丢失");
     require(saved.knots==first.knots && saved.options.draft==first.options.draft &&
-            saved.options.allowance==first.options.allowance && saved.options.corridor==first.options.corridor,
+            saved.options.allowance==first.options.allowance && saved.options.corridor==first.options.corridor &&
+            saved.options.beam==first.options.beam && saved.options.airDraft==first.options.airDraft &&
+            saved.options.overheadMargin==first.options.overheadMargin,
             "船况或速度被改变");
     require(saved.generated==first.generated && saved.points.size()==first.points.size(),"途经点来源丢失");
     for (std::size_t i=0;i<saved.points.size();++i)
@@ -92,9 +94,40 @@ void reopen(const QString& directory)
     require(result.size()==2 && result.front().id==copy.id && result.back().id==first.id,"航线顺序不符");
     const auto& b=result.front();
     require(b.options.draft==0 && b.options.allowance==-.01 && b.options.corridor==0 &&
+            b.options.beam==0 && b.options.airDraft==0 && b.options.overheadMargin==-.01 &&
             b.generated==std::vector<bool>(b.points.size(),false),"未填写状态、明确零或手工点未恢复");
     copy.name=first.name;
     require(!second.save(copy,error) && second.list(error).front().name=="北港 B","重命名覆盖其他航线");
+}
+
+// 老记录只读时保持字节不变。显式保存后才补上新参数，用户输入的零预留须保留。
+void migrateV1(const QString& directory)
+{
+    RouteStore store(directory);
+    QString error;
+    auto route=sample();
+    require(store.save(route,error),"迁移用例初始化失败");
+    const auto path=QDir(directory).filePath(route.id+".json");
+    auto legacy=QJsonDocument::fromJson(bytesOf(path)).object();
+    legacy["version"]=1;
+    legacy.remove("beam");
+    legacy.remove("airDraft");
+    legacy.remove("overheadMargin");
+    const auto bytes=QJsonDocument(legacy).toJson();
+    overwrite(path,bytes);
+    auto records=store.list(error);
+    require(records.size()==1 && error.isEmpty() && bytesOf(path)==bytes,"旧版航线未读取或被改写");
+    auto& old=records.front();
+    require(old.options.beam==0 && old.options.airDraft==0 && old.options.overheadMargin==-.01 &&
+            old.options.halfWidth()==route.options.corridor,"旧版航线没有保留原检查范围和未填写状态");
+    old.options.beam=4.;
+    old.options.airDraft=7.;
+    old.options.overheadMargin=0.;
+    require(store.save(old,error),"升级保存失败");
+    require(QJsonDocument::fromJson(bytesOf(path)).object().value("version").toInt()==2,"升级未写入新版格式");
+    const auto next=store.list(error);
+    require(next.size()==1 && next.front().id==route.id && next.front().options.overheadMargin==0. &&
+            next.front().options.halfWidth()==route.options.corridor+2.,"升级后身份、净空或检查范围错误");
 }
 
 // 同一条记录在多个窗口先后修改，旧窗口不能覆盖、删除或恢复最新版本。
@@ -143,8 +176,13 @@ void corruptFiles(const QString& directory)
     };
     verify("{broken");
     auto edited=original;
-    edited["version"]=2;
+    edited["version"]=3;
     verify(QJsonDocument(edited).toJson());
+    for (const auto* key:{"beam","airDraft","overheadMargin"}) {
+        edited=original;
+        edited.remove(key);
+        verify(QJsonDocument(edited).toJson());
+    }
     edited=original;
     edited.remove("corridor");
     verify(QJsonDocument(edited).toJson());
@@ -179,6 +217,12 @@ void invalidInputs(const QString& directory)
     route=sample(); route.options.draft=-.01; reject(route);
     route=sample(); route.options.allowance=-2; reject(route);
     route=sample(); route.options.corridor=5001; reject(route);
+    route=sample(); route.options.beam=200.01; reject(route);
+    route=sample(); route.options.airDraft=300.01; reject(route);
+    route=sample(); route.options.overheadMargin=100.01; reject(route);
+    route=sample(); route.options.beam=-1; reject(route);
+    route=sample(); route.options.airDraft=.001; reject(route);
+    route=sample(); route.options.overheadMargin=-.02; reject(route);
     route=sample(); route.points[0].lat=89.; reject(route);
     route=sample(); route.points[0].lon=std::numeric_limits<double>::quiet_NaN(); reject(route);
     route=sample(); route.points[1]=route.points[0]; reject(route);
@@ -208,6 +252,7 @@ int main(int argc,char** argv)
         QTemporaryDir root;
         require(root.isValid(),"无法创建临时目录");
         reopen(root.filePath("library"));
+        migrateV1(root.filePath("legacy"));
         competingWindows(root.filePath("windows"));
         corruptFiles(root.filePath("corrupt"));
         invalidInputs(root.filePath("invalid"));

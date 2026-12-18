@@ -44,6 +44,7 @@ class RouteLibraryUiTest final : public QObject {
     QListWidget* list=nullptr;
     QLineEdit *name=nullptr,*search=nullptr;
     QDoubleSpinBox *speed=nullptr,*draft=nullptr,*allowance=nullptr,*corridor=nullptr;
+    QDoubleSpinBox *beam=nullptr,*airDraft=nullptr,*overheadMargin=nullptr;
     QComboBox* rate=nullptr;
     QLabel *metrics=nullptr,*note=nullptr;
 
@@ -69,12 +70,16 @@ class RouteLibraryUiTest final : public QObject {
         draft=window->findChild<QDoubleSpinBox*>("routeDraft");
         allowance=window->findChild<QDoubleSpinBox*>("routeAllowance");
         corridor=window->findChild<QDoubleSpinBox*>("routeCorridor");
+        beam=window->findChild<QDoubleSpinBox*>("routeBeam");
+        airDraft=window->findChild<QDoubleSpinBox*>("routeAirDraft");
+        overheadMargin=window->findChild<QDoubleSpinBox*>("routeOverheadMargin");
         metrics=window->findChild<QLabel*>("simulationMetrics");
         note=window->findChild<QLabel*>("simulationNote");
         auto* library=window->findChild<QWidget*>("routeLibrary");
         auto* entry=button("simulationButton");
         if (!map || !list || !search || !name || !rate || !speed || !draft || !allowance ||
-            !corridor || !metrics || !note || !entry || !library || !button("simulationPlay")) return false;
+            !corridor || !beam || !airDraft || !overheadMargin || !metrics || !note ||
+            !entry || !library || !button("simulationPlay")) return false;
         if (!window->replayReferenceScene("simulation",true)) return false;
         return QTest::qWaitFor([&] {
             return entry->isChecked() && library->isVisible() && reachable(button("routeNew")) &&
@@ -190,7 +195,15 @@ private slots:
         QVERIFY(click("simulationAuto"));
         draft->setValue(2.);
         allowance->setValue(.5);
-        corridor->setValue(15.);
+        // 加上半船宽仍按原样例的 15 米单侧检查带规划。
+        corridor->setValue(13.75);
+        QTRY_VERIFY(reachable(beam) && reachable(airDraft) && reachable(overheadMargin));
+        QCOMPARE(beam->value(),0.);
+        QCOMPARE(airDraft->value(),0.);
+        QCOMPARE(overheadMargin->value(),-.01);
+        beam->setValue(2.50);
+        airDraft->setValue(4.25);
+        overheadMargin->setValue(.4);
         QVERIFY(click("routePlanRun"));
         QTRY_VERIFY_WITH_TIMEOUT(reachable(button("routePlanApply")),30000);
         QVERIFY(!reachable(button("routeFinish")));
@@ -241,9 +254,22 @@ private slots:
         QVERIFY(click("simulationAuto"));
         QCOMPARE(draft->value(),2.);
         QCOMPARE(allowance->value(),.5);
-        QCOMPARE(corridor->value(),15.);
+        QCOMPARE(corridor->value(),13.75);
+        QCOMPARE(beam->value(),2.50);
+        QCOMPARE(airDraft->value(),4.25);
+        QCOMPARE(overheadMargin->value(),.4);
         auto* planning=window->findChild<QLabel*>("routePlanStatus");
         QVERIFY(planning && planning->text().contains(tr("保留起点和终点")));
+        // 净空和船宽参数各自影响脏状态，恢复原值后无需重复保存。
+        auto* state=window->findChild<QLabel*>("routeSaveState");
+        QVERIFY(state && state->text()==tr("已保存"));
+        for (auto* input:{beam,airDraft,overheadMargin}) {
+            const auto saved=input->value();
+            input->setValue(saved+.5);
+            QCOMPARE(state->text(),tr("已修改"));
+            input->setValue(saved);
+            QCOMPARE(state->text(),tr("已保存"));
+        }
         QVERIFY(click("routeCheckClose"));
         speed->setValue(11.5);
         QVERIFY(click("routeFinish"));

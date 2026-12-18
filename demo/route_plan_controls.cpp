@@ -1,7 +1,6 @@
 // 自动规划页与手工检查共用参数和目录。只有用户确认时才把候选交给编辑器。
 #include "route_check_panel.h"
 #include "simulation_overlay.h"
-#include <QDoubleSpinBox>
 #include <QFutureWatcher>
 #include <QLabel>
 #include <QPushButton>
@@ -40,8 +39,30 @@ void RouteCheckPanel::buildPlanning(QVBoxLayout* body,QVBoxLayout* frame)
     for (auto* label:{planStatus_,planDetail_}) {
         label->setWordWrap(true);
         label->setTextFormat(Qt::PlainText);
-        body->addWidget(label);
     }
+    body->addWidget(planStatus_);
+    // 错误操作紧随标题。海图说明可能很长，不要把三项操作挤到说明之后。
+    auto* blockedRow=new QHBoxLayout;
+    body->addLayout(blockedRow);
+    planLocate_=new QPushButton(tr("地图定位"));
+    planMove_=new QPushButton(tr("重选位置"));
+    planRemove_=new QPushButton(tr("删除航点"));
+    planLocate_->setObjectName("routePlanLocate");
+    planMove_->setObjectName("routePlanMove");
+    planRemove_->setObjectName("routePlanRemove");
+    planRemove_->setStyleSheet("color:#ffaca2;");
+    for (auto* b:{planLocate_,planMove_,planRemove_}) {
+        b->setCursor(Qt::PointingHandCursor);
+        blockedRow->addWidget(b);
+        b->hide();
+    }
+    connect(planLocate_,&QPushButton::clicked,this,[this] {
+        if (parentWidget()->width()<640 || parentWidget()->height()<530) hide();
+        overlay_->focusConflict();
+    });
+    connect(planMove_,&QPushButton::clicked,this,[this]{editBlockedPoint(PointAction::Move);});
+    connect(planRemove_,&QPushButton::clicked,this,[this]{editBlockedPoint(PointAction::Remove);});
+    body->addWidget(planDetail_);
     planDetail_->setStyleSheet("color:#c5dfe5;font-size:13px;");
     auto* compareRow=new QHBoxLayout;
     body->addLayout(compareRow);
@@ -60,10 +81,10 @@ void RouteCheckPanel::buildPlanning(QVBoxLayout* body,QVBoxLayout* frame)
     });
     connect(compare_,&QPushButton::released,this,[this] {
         if (!candidate_) return;
-        overlay_->setRoute(candidate_->points);
+        previewCandidate();
         describeCandidate();
     });
-    connect(fit_,&QPushButton::clicked,overlay_,&SimulationOverlay::fitRoute);
+    connect(fit_,&QPushButton::clicked,overlay_.data(),&SimulationOverlay::fitRoute);
     auto* actions=new QHBoxLayout;
     frame->addLayout(actions);
     const auto make=[actions](const char* id,const QString& text,bool primary) {
@@ -90,11 +111,7 @@ void RouteCheckPanel::openPlan(std::optional<RiskOptions> example)
 {
     if (required_.size()<2) return;
     if (cancellation_) invalidate(tr("已取消检查。"));
-    if (example) {
-        draft_->setValue(example->draft);
-        allowance_->setValue(example->allowance);
-        corridor_->setValue(example->corridor);
-    }
+    if (example) restoreOptions(*example);
     planning_=true;
     if (onPlanningChanged) onPlanningChanged();
     parameters_->setChecked(true);
@@ -125,7 +142,7 @@ void RouteCheckPanel::updatePlanning()
     planRun_->setText(task_?tr("取消规划"):tr("生成候选航线"));
     if (!task_ && !candidate_ && planStatus_->text().isEmpty()) {
         planStatus_->setStyleSheet("color:#95ead4;font-size:15px;font-weight:600;");
-        planStatus_->setText(!catalog_?tr("等待海图加载"):!ready()?tr("请填写本次模拟的三项参数"):
+        planStatus_->setText(!catalog_?tr("等待海图加载"):!ready()?tr("请填写首行三项参数"):
             options().corridor<=0?tr("自动规划需要大于 0 米的单侧距离"):
             required_.size()<=2?tr("保留起点和终点"):
             tr("保留起终点和 %1 个指定途经点").arg(required_.size()-2));
@@ -139,6 +156,9 @@ void RouteCheckPanel::resetPlan()
     progress_->stop();
     if (task_) task_->cancelled.store(true);
     task_.reset();
+    blockedPoint_.reset();
+    if (overlay_) overlay_->setConflict(nullptr);
+    for (auto* b:{planLocate_,planMove_,planRemove_}) b->hide();
     planStatus_->clear();
     planDetail_->clear();
     if (!candidate_) return;
@@ -169,6 +189,13 @@ void RouteCheckPanel::setSpeed(double knots)
     if (candidate_) describeCandidate();
 }
 
+// 预览和结束对比时同时换入候选的复查标记。采用前不替换原航线的报告。
+void RouteCheckPanel::previewCandidate()
+{
+    overlay_->setRoute(candidate_->points);
+    overlay_->setReport(std::shared_ptr<const RiskReport>(candidate_,&candidate_->verification));
+}
+
 // 原航程和候选各自取整到米后再做差，保证短航线显示的三个数一致。
 void RouteCheckPanel::describeCandidate()
 {
@@ -182,10 +209,10 @@ void RouteCheckPanel::describeCandidate()
     planStatus_->setText(tr("候选 %1  ·  %2").arg(lengthText(candidate_->lengthMeters),delta));
     planDetail_->setText(tr("原航线 %1   ·   候选预计用时 %2\n"
                             "自动转向点 %3 个   ·   指定途经点 %4 个\n"
-                            "直连命中 %5 项，候选复查 %6 幅图，未命中。\n"
+                            "避开 %5 项，复查 %6 幅图，%7。\n"
                             "蓝线为候选，采用前保留原航线。")
         .arg(lengthText(original),time).arg(candidate_->addedPoints).arg(required_.size()-2)
-        .arg(candidate_->avoidedItems).arg(candidate_->verification.cellsRead));
+        .arg(candidate_->avoidedItems).arg(candidate_->verification.cellsRead).arg(reviewSummary(candidate_->verification)));
 }
 
 // 工作线程基于启动时的输入快照。只允许当前页尚未失效的任务发布候选。
@@ -201,6 +228,7 @@ void RouteCheckPanel::runPlan()
         return;
     }
     if (!planning_ || !catalog_ || required_.size()<2 || !ready() || options().corridor<=0 || candidate_) return;
+    resetPlan();
     const auto task=task_=std::make_shared<PlanningTask>();
     parameters_->setChecked(false);
     planStatus_->setStyleSheet("color:#95ead4;font-size:15px;font-weight:600;");
@@ -220,14 +248,9 @@ void RouteCheckPanel::runPlan()
         if (plan->status==PlanStatus::Ready) {
             candidate_=plan;
             describeCandidate();
-            overlay_->setRoute(plan->points);
+            previewCandidate();
             if (onPreview) onPreview();
-        } else {
-            planStatus_->setStyleSheet("color:#ffcc9f;font-size:14px;font-weight:600;");
-            planStatus_->setText(QString::fromStdString(plan->message));
-            planDetail_->setText(tr("未生成候选，原航线已保留。可用「检查航线」查看原航段的记录。"));
-            parameters_->setChecked(true);
-        }
+        } else showFailure(*plan);
         updateControls();
         place(18);
         scroll_->verticalScrollBar()->setValue(0);
@@ -254,5 +277,5 @@ void RouteCheckPanel::applyPlan()
     const auto selectedPlan=std::move(candidate_);
     dismiss();
     onApply(*selectedPlan);
-    publish(std::make_shared<RiskReport>(selectedPlan->verification));
+    publish(std::shared_ptr<const RiskReport>(selectedPlan,&selectedPlan->verification),true);
 }

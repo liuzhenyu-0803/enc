@@ -23,14 +23,17 @@ bool hasPosition(const enc::nav::RiskItem& item)
 QColor riskColor(RiskLevel level)
 {
     if (level == RiskLevel::Danger) return QColor("#be2c1e");
-    if (level == RiskLevel::Caution) return QColor("#b75400");
-    return QColor("#596674");
+    if (level == RiskLevel::Clear) return QColor("#00865d");
+    if (level == RiskLevel::Caution) return QColor("#f6cb30");
+    return QColor("#ed7b18");
 }
 
 // 同位问题先呈现最高级别。
 int priority(RiskLevel level)
 {
-    return level == RiskLevel::Danger ? 0 : level == RiskLevel::Caution ? 1 : 2;
+    if (level == RiskLevel::Danger) return 0;
+    if (level == RiskLevel::Unknown) return 1;
+    return level == RiskLevel::Caution ? 2 : 3;
 }
 
 // 取点在线段上的最近投影，退化为一点的航段也可命中。
@@ -48,6 +51,7 @@ void drawIcon(QPainter& painter, QPointF center, RiskLevel level, bool selected)
 {
     painter.save();
     painter.translate(center);
+    painter.setBrush(Qt::NoBrush);
     if (selected) {
         painter.setPen(QPen(Qt::white, 4));
         painter.drawEllipse(QPointF(), 15, 15);
@@ -65,8 +69,16 @@ void drawIcon(QPainter& painter, QPointF center, RiskLevel level, bool selected)
     } else {
         painter.drawEllipse(QPointF(), 12, 12);
     }
-    painter.drawText(QRectF(-10, -10, 20, 20), Qt::AlignCenter,
-                     level == RiskLevel::Unknown ? QStringLiteral("?") : QStringLiteral("!"));
+    if (level == RiskLevel::Clear) {
+        // 直接绘制对勾，不依赖系统字体是否包含此字符。
+        static const QPointF check[] = {{-6, 0}, {-2, 4}, {6, -4}};
+        painter.setPen(QPen(Qt::white, 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.drawPolyline(check, 3);
+    } else {
+        if (level != RiskLevel::Danger) painter.setPen(QColor("#102b36"));
+        painter.drawText(QRectF(-10, -10, 20, 20), Qt::AlignCenter,
+                         level == RiskLevel::Unknown ? QStringLiteral("?") : QStringLiteral("!"));
+    }
     painter.restore();
 }
 } // namespace
@@ -76,6 +88,7 @@ void SimulationOverlay::setReport(std::shared_ptr<const enc::nav::RiskReport> re
 {
     report_ = report && !report->cancelled && report->error.empty() ? std::move(report) : nullptr;
     selectedRisk_ = -1;
+    if (!conflict_) rebuildRiskAreas();
     riskShapes_.reset();
     update();
 }
@@ -86,8 +99,60 @@ void SimulationOverlay::selectRisk(int index)
     if (!report_ || index < 0 || index >= static_cast<int>(report_->items.size())) index = -1;
     if (selectedRisk_ == index) return;
     selectedRisk_ = index;
+    if (!conflict_) rebuildRiskAreas();
     riskShapes_.reset();
     update();
+}
+
+// 复算只途经指定点，原稿可能含旧自动转向点。两份结果分开保存，失败标记不进入报告拾取。
+void SimulationOverlay::setConflict(const enc::nav::RiskItem* item)
+{
+    if (!item && !conflict_) return;
+    if (item) conflict_ = *item;
+    else conflict_.reset();
+    rebuildRiskAreas();
+    update();
+}
+
+// 当前只展示一条记录的原始海图面，未选择时保留沿线标记。
+const enc::nav::RiskItem* SimulationOverlay::activeRisk() const
+{
+    if (conflict_) return &*conflict_;
+    return selectedRisk_ >= 0 ? &report_->items[selectedRisk_] : nullptr;
+}
+
+// 海图工具会将内外环展开到同一日期线副本，逐面保存奇偶填充，避免不同面相交时抵消。
+void SimulationOverlay::rebuildRiskAreas()
+{
+    riskAreas_.clear();
+    const auto* item = activeRisk();
+    if (!item || !item->areas) return;
+    for (const auto& area : *item->areas) {
+        auto path = enc::qt::geo::projectPolygon(area, enc::qt::OverlayProjection::WebMercator);
+        if (!path.isEmpty()) riskAreas_.push_back(std::move(path));
+    }
+}
+
+// 原始边界压在航线下方，半透明填充保留底图、内洞和浅水区的可读性。
+void SimulationOverlay::drawRiskAreas(QPainter& painter) const
+{
+    if (riskAreas_.empty()) return;
+    const auto color = riskColor(activeRisk()->level);
+    auto fill = color;
+    fill.setAlpha(57);
+    const auto viewport = QRectF(rect()).adjusted(-3, -3, 3, 3);
+    painter.save();
+    for (const auto& area : riskAreas_) {
+        const auto bounds = area.controlPointRect();
+        for (const auto& screen : projections(bounds)) {
+            if (!viewport.intersects(screen.mapRect(bounds))) continue;
+            const auto outline = screen.map(area);
+            painter.fillPath(outline, fill);
+            painter.strokePath(outline, QPen(QColor(255, 255, 255, 211), 4.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.strokePath(outline, QPen(color, 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        }
+    }
+    painter.restore();
 }
 
 // 仅在两端做里程插值，内部保留全部转折和跨日期线展开后的经度。
@@ -180,7 +245,7 @@ const std::vector<SimulationOverlay::RiskShape>& SimulationOverlay::riskShapes()
     return shapes;
 }
 
-// 区间覆盖计划航线和航迹，危险实线优先于注意虚线和缺数据点线。
+// 区间覆盖计划航线和航迹，危险实线优先于待核实点线、注意虚线和已核对段。
 void SimulationOverlay::drawRisks(QPainter& painter) const
 {
     const auto& shapes = riskShapes();
@@ -236,10 +301,50 @@ void SimulationOverlay::drawRisks(QPainter& painter) const
     painter.restore();
 }
 
+// 失败位置保留醒目空心环。图标优先避开航点与标签，拥挤时仍能看清实际受阻点。
+void SimulationOverlay::drawConflict(QPainter& painter) const
+{
+    const auto anchor = enc::qt::geo::projectAnchor(conflict_->position, 0, enc::qt::OverlayProjection::WebMercator);
+    const auto color = riskColor(conflict_->level);
+    const auto free = visibleMap().adjusted(20, 20, -20, -20);
+    QRegion occupied;
+    for (const auto& screen : projections()) {
+        for (const auto& waypoint : waypoints_) {
+            const auto point = screen.map(path_[waypoint.pathIndex]);
+            if (!QRectF(rect()).adjusted(-60, -60, 60, 60).contains(point)) continue;
+            occupied += QRect(point.toPoint() - QPoint(23,23), QSize(47,47));
+            occupied += QRect((point + waypoint.labelOffset).toPoint() - QPoint(34,30), QSize(69,61));
+        }
+    }
+    painter.save();
+    for (const auto& screen : projections(QRectF(anchor, anchor))) {
+        const auto point = screen.map(anchor);
+        if (!QRectF(rect()).adjusted(-16,-16,16,16).contains(point)) continue;
+        static const QPointF offsets[] = {{-43,0},{43,0},{0,-43},{0,43},{-34,-34},{34,-34},{-34,34},{34,34}};
+        for (const auto& offset : offsets) {
+            const auto icon = point + offset;
+            if (!free.contains(icon) || occupied.contains(icon.toPoint())) continue;
+            const auto start = point + offset * (13. / QLineF(point, icon).length());
+            painter.setPen(QPen(Qt::white, 4));
+            painter.drawLine(start, icon);
+            painter.setPen(QPen(color, 2));
+            painter.drawLine(start, icon);
+            drawIcon(painter, icon, conflict_->level, true);
+            break;
+        }
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(Qt::white, 6));
+        painter.drawEllipse(point, 13, 13);
+        painter.setPen(QPen(color, 3.5));
+        painter.drawEllipse(point, 13, 13);
+    }
+    painter.restore();
+}
+
 // 标记优先于航段，点选容差采用逻辑像素。
 int SimulationOverlay::riskAt(QPointF screen) const
 {
-    if (dragged_) return -1;
+    if (dragged_ || conflict_) return -1;
     const auto& shapes = riskShapes();
     for (const auto& shape : shapes)
         if (shape.icon && QLineF(*shape.icon, screen).length() <= 16) return shape.index;
@@ -255,11 +360,9 @@ int SimulationOverlay::riskAt(QPointF screen) const
     return -1;
 }
 
-// 显式定位才移动相机。仅在实位和投影点放不进剩余可用区域时缩小图面。
-void SimulationOverlay::focusRisk(int index)
+// 浮层共用地图原点。定位和失败标记均给右侧面板、底部工具栏留白。
+QRectF SimulationOverlay::visibleMap() const
 {
-    selectRisk(index);
-    if (selectedRisk_ < 0 || !hasPosition(report_->items[selectedRisk_])) return;
     QRectF visible(rect());
     if (const auto* workspace = parentWidget()) {
         const auto* results = workspace->findChild<QWidget*>("routeCheckPanel");
@@ -267,13 +370,35 @@ void SimulationOverlay::focusRisk(int index)
         if (results && results->isVisible() && results->x() > 90) visible.setRight(results->x());
         if (controls && controls->isVisible() && controls->y() > 90) visible.setBottom(controls->y());
     }
-    const auto& item = report_->items[selectedRisk_];
+    return visible;
+}
+
+// 显式定位才移动相机。冲突高亮期间不响应旧报告的定位。
+void SimulationOverlay::focusRisk(int index)
+{
+    if (conflict_) return;
+    selectRisk(index);
+    const auto* item = activeRisk();
+    if (item && hasPosition(*item)) focusPosition(item->position, item->featurePosition);
+}
+
+// 以受阻点本身为中心，不因限制区范围很大而把用户缩回全图。
+void SimulationOverlay::focusConflict()
+{
+    if (conflict_) focusPosition(conflict_->position, std::nullopt);
+}
+
+// 仅在实位和投影点放不进剩余可用区域时缩小图面。
+void SimulationOverlay::focusPosition(enc::GeoPoint position, std::optional<enc::GeoPoint> feature)
+{
+    const auto visible = visibleMap();
     const auto view = map_->nativeView();
-    auto center = enc::qt::geo::projectAnchor(item.position, 0, enc::qt::OverlayProjection::WebMercator);
+    if (!(view.worldPixels > 0)) return;
+    auto center = enc::qt::geo::projectAnchor(position, 0, enc::qt::OverlayProjection::WebMercator);
     const auto ratio = map_->devicePixelRatioF();
     double zoomOut = 1.;
-    if (item.featurePosition) {
-        const auto object = enc::qt::geo::projectAnchor(*item.featurePosition, center.x(),
+    if (feature) {
+        const auto object = enc::qt::geo::projectAnchor(*feature, center.x(),
                                                        enc::qt::OverlayProjection::WebMercator);
         const auto size = (object - center) * (view.worldPixels / (360. * ratio));
         zoomOut = std::max({1., std::abs(size.x()) / std::max(60., visible.width() - 104.),

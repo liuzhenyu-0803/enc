@@ -84,23 +84,6 @@ void unknown(RiskReport& report, const Strip& strip, const OGRGeometry& shape,
 
 } // namespace
 
-// 区分禁止/限制进入、应避让区和无关的作业限制。未输入净空条件时不穿越桥梁。
-bool isRouteBarrier(const FeatureInfo& info)
-{
-    const auto& type=info.objectClass;
-    if (type=="BRIDGE" || type=="PONTON" || type=="SLCONS" || type=="CAUSWY" ||
-        type=="DAMCON" || type=="GATCON" || type=="FLODOC") return true;
-    auto codes=info.attribute("RESTRN");
-    while (!codes.empty()) {
-        const auto comma=codes.find(',');
-        const auto code=codes.substr(0,comma);
-        if (code=="7" || code=="8" || code=="14") return true;
-        if (comma==std::string_view::npos) break;
-        codes.remove_prefix(comma+1);
-    }
-    return false;
-}
-
 // 解析疏浚区标注的下限。空值、非数和无法完整解析的值都视为缺深。
 std::optional<double> dredgedDepth(const FeatureInfo& info)
 {
@@ -123,6 +106,7 @@ public:
     const CancelCheck& cancelled;
     RiskReport& report;
     double limit;
+    RiskOptions options;
 
     // 保留图幅、图元记录号及识别用深度，多个部件可追溯至同一源记录。
     RiskItem source(int object, RiskKind kind, std::optional<double> depth={}) const
@@ -137,17 +121,37 @@ public:
     }
 
     // 穿陆只高亮中心线实际交叉区。检查带内独立的邻岸或近障区间使用不同的提示。
-    void evaluate(Region& region, const OGRGeometry& shape, const RiskItem& item, bool baseArea)
+    void evaluate(Region& region, const OGRGeometry& shape, const RiskItem& item, bool baseArea,
+                  const Polygon* opening=nullptr)
     {
         if (baseArea && !region.missing->IsEmpty())
             region.missing=checked(region.missing->Difference(&shape));
         if (item.kind==RiskKind::ShallowArea && item.depth && *item.depth>limit) return;
         auto inside=checked(region.mask->Intersection(&shape));
+        // 必须检查整条船宽和横向余量，中心线在桥孔内不足以放行。
+        Geometry gate;
+        if (opening && !inside->IsEmpty())
+            gate=region.strip.polygon(*opening,Bounds(opening->outer));
         parts(*inside,[&](const OGRGeometry& part) {
             const auto& strip=region.strip;
             if (baseArea && item.kind!=RiskKind::Land && !effective(part,strip)) return;
-            auto direct=checked(part.Intersection(&strip.axis));
             auto found=item;
+            if (gate) {
+                // 航点可能位于桥孔内，但后续航段斜穿桥体。只将孔外及接触边缘的部分
+                // 记作阻断，避免把可以保留的指定点误报为必须移动。
+                const auto boundary=checked(gate->Boundary());
+                if (!gate->Contains(&part) || boundary->Intersects(&part)) {
+                    const auto blocked=[&](const OGRGeometry& hit){append(report,strip,hit,found);};
+                    parts(*checked(part.Difference(gate.get())),blocked);
+                    parts(*checked(part.Intersection(boundary.get())),blocked);
+                    return;
+                }
+                found.title="固定桥孔静态核验通过";
+                found.blocksPlanning=false;
+                found.level=RiskLevel::Clear;
+                found.areas.reset(); // 只标绿本次检查的航段，不能把整座桥画成可通行区。
+            }
+            auto direct=checked(part.Intersection(&strip.axis));
             const bool land=found.kind==RiskKind::Land;
             const bool hazard=found.kind==RiskKind::Rock || found.kind==RiskKind::Wreck ||
                               found.kind==RiskKind::Obstruction;
@@ -168,7 +172,7 @@ public:
     }
 
     // 陆地、水深区、疏浚区和未测区共同决定哪些位置已有基础分类。
-    void areas(const std::vector<Polygon>& polygons, RiskItem item, bool baseArea)
+    void areas(const std::vector<Polygon>& polygons, RiskItem item, bool baseArea,const Polygon* opening=nullptr)
     {
         if (item.kind==RiskKind::ShallowArea && !item.depth) {
             item.kind=RiskKind::NoDepth;
@@ -179,8 +183,10 @@ public:
             const Bounds bounds(polygon.outer);
             for (auto& region : regions) {
                 if (!region.strip.near(bounds)) continue;
+                if (!baseArea && !item.title.empty() && !item.areas)
+                    item.areas=std::make_shared<const std::vector<Polygon>>(polygons);
                 auto shape=region.strip.polygon(polygon,bounds);
-                evaluate(region,*shape,item,baseArea);
+                evaluate(region,*shape,item,baseArea,opening);
             }
         }
     }
@@ -201,14 +207,14 @@ public:
     }
 
     // 线状陆地及水下障碍逐边相交，并在输出时恢复同一记录的连续区间。
-    void line(const Ring& path, const RiskItem& item)
+    void line(const Ring& path, const RiskItem& item,const Polygon* opening=nullptr)
     {
         const Bounds bounds(path);
         for (auto& region : regions) {
             if (!region.strip.near(bounds)) continue;
             OGRLineString segment;
             region.strip.projectPath(path,bounds,segment);
-            evaluate(region,segment,item,false);
+            evaluate(region,segment,item,false,opening);
         }
     }
 
@@ -243,12 +249,13 @@ public:
             if (cancelled && cancelled()) return;
             if (other.objectIndex<0) continue;
             const auto& info=chart.objects.at(other.objectIndex);
-            if (isRouteBarrier(info)) {
-                auto item=source(other.objectIndex,RiskKind::Barrier);
-                item.note="构筑物或进入限制需核实 · "+info.objectClass;
+            if (auto rule=passageFor(chart,other,options)) {
+                auto& item=rule->item;
+                item.cellId=cell.id;
+                const auto* opening=rule->opening ? &*rule->opening : nullptr;
                 if (other.primitive==1) point(other.anchor,item);
-                for (const auto& path : other.lines) line(path,item);
-                areas(other.areas,item,false);
+                for (const auto& path : other.lines) line(path,item,opening);
+                areas(other.areas,item,false,opening);
             }
             if (info.objectClass=="LNDARE") {
                 const auto item=source(other.objectIndex,RiskKind::Land);
@@ -289,7 +296,7 @@ void finish(RiskReport& report, const Ring& route, const std::vector<double>& ba
 {
     const auto key=[](const RiskItem& i) {
         const auto point=i.featurePosition.value_or(GeoPoint{});
-        return std::tuple_cat(std::tie(i.leg,i.cellId,i.recordId,i.kind,i.level,i.depth,i.note),
+        return std::tuple_cat(std::tie(i.leg,i.cellId,i.recordId,i.kind,i.level,i.depth,i.title,i.blocksPlanning,i.note),
                               std::make_tuple(i.featurePosition.has_value(),point.lon,point.lat));
     };
     auto& items=report.items;
@@ -342,9 +349,8 @@ RiskReport inspect(const Catalog& catalog, const Ring& route, RiskOptions option
     const CancelCheck cancelled=[&] { return stopped || (stopped=requested && requested()); };
     try {
         if (cancelled && cancelled()) return aborted;
-        if (!(options.draft>=.01 && options.draft<=100 && options.allowance>=0 && options.allowance<=100 &&
-              options.corridor>=0 && options.corridor<=5000))
-            throw std::invalid_argument("检查参数无效，请核对吃水、预留量与单侧距离");
+        if (!validOptions(options))
+            throw std::invalid_argument("检查参数无效，请核对吃水、船宽、水上高度和各项余量");
         if (!OGRGeometryFactory::haveGEOS()) throw std::runtime_error("当前环境缺少 GEOS，无法检查航线");
         simulate(route,1.,0.);
         std::vector<double> bases;
@@ -354,7 +360,7 @@ RiskReport inspect(const Catalog& catalog, const Ring& route, RiskOptions option
             const Ring leg{route[i-1],route[i]};
             const double length=simulate(leg,1.,0.).totalMeters;
             bases.push_back(base);
-            divide(strips,leg,i-1,base,0.,length,leg.front(),leg.back(),options.corridor,cancelled);
+            divide(strips,leg,i-1,base,0.,length,leg.front(),leg.back(),options.halfWidth(),cancelled);
             if (cancelled && cancelled()) return aborted;
             base+=length;
         }
@@ -383,7 +389,7 @@ RiskReport inspect(const Catalog& catalog, const Ring& route, RiskOptions option
                 continue;
             }
             ++report.cellsRead;
-            ChartCheck{*cell,chart,regions,cancelled,report,options.draft+options.allowance}.run();
+            ChartCheck{*cell,chart,regions,cancelled,report,options.draft+options.allowance,options}.run();
         }
         for (auto& strip : strips) {
             if (cancelled && cancelled()) return aborted;

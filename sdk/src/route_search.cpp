@@ -85,29 +85,28 @@ bool buildCosts(const PlanningGrid& g,double radius,const CancelCheck& cancelled
 }
 
 // 记录不可用端点的实际原因，避免把缺图提示为地物阻挡。
-GridPath pointFailure(const PlanningGrid& g,int i,double radius,bool start)
+GridPath pointFailure(const PlanningGrid& g,int i,double radius)
 {
-    const std::string point=start ? "起点" : "终点";
     const int x=i%g.width,y=i/g.width;
     switch (g.cells[i]) {
-    case WaterCell::Unknown: return {PlanStatus::NoData,{},point+"缺少海图覆盖或有效水深"};
-    case WaterCell::Land: return {PlanStatus::BlockedPoint,{},point+"所在网格与陆地相交，请核对位置"};
-    case WaterCell::Shallow: return {PlanStatus::BlockedPoint,{},point+"所在网格的水深不满足设定阈值"};
-    case WaterCell::Hazard: return {PlanStatus::BlockedPoint,{},point+"所在网格有水下障碍物"};
-    case WaterCell::Restricted: return {PlanStatus::BlockedPoint,{},point+"所在网格有构筑物或进入限制"};
+    case WaterCell::Unknown: return {PlanStatus::NoData,{},"缺少海图覆盖或有效水深"};
+    case WaterCell::Land: return {PlanStatus::BlockedPoint,{},"所在网格与陆地相交，请核对位置"};
+    case WaterCell::Shallow: return {PlanStatus::BlockedPoint,{},"所在网格的水深不满足设定阈值"};
+    case WaterCell::Hazard: return {PlanStatus::BlockedPoint,{},"所在网格有水下障碍物"};
+    case WaterCell::Restricted: return {PlanStatus::BlockedPoint,{},"所在网格触及受限范围，需核对附近图元"};
     case WaterCell::Water: break;
     }
     if (std::min({x,y,g.width-1-x,g.height-1-y})<=radius)
-        return {PlanStatus::Limit,{},point+"的检查带超出当前搜索范围"};
+        return {PlanStatus::Limit,{},"的检查带超出当前搜索范围"};
     const int reach=int(radius)+1;
     for (int row=y-reach;row<=y+reach;++row) {
         for (int col=x-reach;col<=x+reach;++col) {
             if (g.cells[row*g.width+col]==WaterCell::Unknown &&
                 std::hypot(std::max(0,std::abs(col-x)-1),std::max(0,std::abs(row-y)-1))<=radius)
-                return {PlanStatus::NoData,{},point+"附近缺少检查带所需的海图或水深资料"};
+                return {PlanStatus::NoData,{},"附近缺少检查带所需的海图或水深资料"};
         }
     }
-    return {PlanStatus::BlockedPoint,{},point+"附近无法留足单侧距离，请核对位置及周边水深"};
+    return {PlanStatus::BlockedPoint,{},"附近无法留足单侧距离，请核对位置及周边水深"};
 }
 
 // 估值相同时优先接近目标，再按格号打破平局，确保两次相同的输入得到同一候选。
@@ -248,13 +247,17 @@ GridPath searchGrid(const PlanningGrid& g,GridPoint start,GridPoint end,double c
     std::vector<float> cost(g.cells.size());
     if (!buildCosts(g,radius,cancelled,cost)) return aborted;
     const int first=indexOf(g,start),last=indexOf(g,end);
-    if (!cost[first]) return pointFailure(g,first,radius,true);
-    if (!cost[last]) return pointFailure(g,last,radius,false);
+    if (!cost[first] || !cost[last]) {
+        const bool atStart=!cost[first];
+        auto failure=pointFailure(g,atStart?first:last,radius);
+        failure.endpoint=atStart?0:1;
+        return failure;
+    }
     std::vector<GridPoint> path,result;
     if (!tracePath(g.width,cost,start,end,first,last,cancelled,path)) return aborted;
     if (cancelled && cancelled()) return aborted;
     if (path.empty())
-        return {PlanStatus::NoPath,{},"当前范围内未找到满足水深、资料覆盖和单侧距离的航线"};
+        return {PlanStatus::NoPath,{},"搜索范围内未找到符合通行条件的航线"};
     if (!simplify(g,cost,path,cancelled,result) || (cancelled && cancelled())) return aborted;
     return {PlanStatus::Ready,std::move(result),{}};
 }

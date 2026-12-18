@@ -98,10 +98,14 @@ void RouteCheckPanel::buildParameters(QVBoxLayout* body)
     parameters_->setChecked(true);
     body->addWidget(parameters_);
     fields_=new QWidget;
-    auto* fields=new QHBoxLayout(fields_);
+    auto* fields=new QVBoxLayout(fields_);
     fields->setContentsMargins(0,0,0,0);
     fields->setSpacing(6);
-    const auto add=[this,fields](const char* id,const QString& title,double minimum,double maximum) {
+    auto* basic=new QHBoxLayout;
+    auto* vessel=new QHBoxLayout;
+    fields->addLayout(basic);
+    fields->addLayout(vessel);
+    const auto add=[this](QHBoxLayout* row,const char* id,const QString& title,double minimum,double maximum) {
         auto* column=new QVBoxLayout;
         column->setSpacing(4);
         column->addWidget(new QLabel(title));
@@ -122,12 +126,16 @@ void RouteCheckPanel::buildParameters(QVBoxLayout* body)
             invalidate(tr("参数已改动，请重新检查。"));
         });
         column->addWidget(input);
-        fields->addLayout(column,1);
+        row->addLayout(column,1);
         return input;
     };
-    draft_=add("routeDraft",tr("吃水 (m)"),.01,100);
-    allowance_=add("routeAllowance",tr("预留 (m)"),0,100);
-    corridor_=add("routeCorridor",tr("单侧距离 (m)"),0,5000);
+    draft_=add(basic,"routeDraft",tr("吃水 (m)"),.01,100);
+    allowance_=add(basic,"routeAllowance",tr("水深预留 (m)"),0,100);
+    corridor_=add(basic,"routeCorridor",tr("单侧距离 (m)"),0,5000);
+    beam_=add(vessel,"routeBeam",tr("船宽 (m)"),.01,200);
+    airDraft_=add(vessel,"routeAirDraft",tr("水上高度 (m)"),.01,300);
+    overheadMargin_=add(vessel,"routeOverheadMargin",tr("净空预留 (m)"),0,100);
+    airDraft_->setToolTip(tr("从水线到船上最高点的高度，包含天线、桅杆等。%1").arg(airDraft_->toolTip()));
     body->addWidget(fields_);
     threshold_=new QLabel;
     threshold_->setObjectName("checkHint");
@@ -137,29 +145,34 @@ void RouteCheckPanel::buildParameters(QVBoxLayout* body)
         fields_->setVisible(expand);
         threshold_->setVisible(expand);
         updateControls();
-        if (planning_ && isVisible()) place(18);
+        if (isVisible()) place(18);
     });
 }
 
 // 比对设置与海图配色参数分开。
 RiskOptions RouteCheckPanel::options() const
 {
-    return {draft_->value(),allowance_->value(),corridor_->value()};
+    return {draft_->value(),allowance_->value(),corridor_->value(),
+            beam_->value(),airDraft_->value(),overheadMargin_->value()};
 }
 
-// 三个参数作为整体还原，避免旧图源的检查结果在新航线上短暂出现。
+// 全部船况作为整体还原，切换航线时清除上一条航线的桥孔参数。
 void RouteCheckPanel::restoreOptions(RiskOptions p)
 {
     const QSignalBlocker a(draft_),b(allowance_),c(corridor_);
+    const QSignalBlocker d(beam_),e(airDraft_),f(overheadMargin_);
     draft_->setValue(p.draft);
     allowance_->setValue(p.allowance);
     corridor_->setValue(p.corridor);
+    beam_->setValue(p.beam);
+    airDraft_->setValue(p.airDraft);
+    overheadMargin_->setValue(p.overheadMargin);
     invalidate({});
     stale_=false;
     status({},tr("未检查"));
 }
 
-// 数值范围分别由控件和 SDK 验证。
+// 缺少过桥参数仍能检查和绕行，是否允许通过具体桥孔由 SDK 判断。
 bool RouteCheckPanel::ready() const
 {
     const auto p=options();
@@ -171,18 +184,25 @@ void RouteCheckPanel::updateControls()
 {
     const auto p=options();
     const auto depth=tr("水深阈值 %1 m").arg(p.draft+p.allowance,0,'f',2);
-    const auto width=p.corridor>0?tr("两侧各 %1 m").arg(p.corridor):tr("仅中心线");
-    overlay_->setCorridor((planning_ || report_ || cancellation_ || !isHidden()) && p.corridor>0?p.corridor:0.);
+    const double halfWidth=p.corridor>=0?p.halfWidth():0.;
+    const auto width=halfWidth>0?tr("两侧各 %1 m").arg(halfWidth,0,'g',8):tr("仅中心线");
+    overlay_->setCorridor((planning_ || report_ || cancellation_ || !isHidden())?halfWidth:0.);
     parameters_->setText(parameters_->isChecked()?(planning_?tr("规划参数    −"):tr("检查参数    −")):
         ready()?tr("%1  ·  %2    +").arg(depth,width):tr("填写检查参数    +"));
-    threshold_->setText(ready()?tr("吃水 + 预留 → %1  ·  %2").arg(depth,width):
-        planning_?tr("水深下限须高于吃水加预留。单侧距离须大于 0 米。"):
-        tr("水深阈值为吃水加预留。两侧各检查指定距离，填 0 仅检查中心线。"));
+    const auto summary=ready()?tr("%1  ·  %2").arg(depth,width):
+        planning_?tr("水深须大于吃水加预留，单侧距离须大于 0 米。"):
+        tr("水深阈值为吃水加预留，单侧距离可填 0。");
+    const auto lateral=p.beam>0?tr("单侧距离从船舷向外算。"):tr("未填船宽，单侧距离从中心线算。");
+    const auto bridge=p.beam<=0 || p.airDraft<=0 || p.overheadMargin<0?
+        tr("第二行未填全，自动规划将避开桥梁。"):
+        p.corridor<0?tr("填写单侧距离后可计算过桥净宽。"):
+        tr("所需净高 %1 m，净宽 %2 m。").arg(p.airDraft+p.overheadMargin,0,'f',2).arg(halfWidth*2,0,'f',2);
+    threshold_->setText(summary+"\n"+lateral+"\n"+bridge);
     updatePlanning();
     run_->setEnabled(cancellation_ || (catalog_ && route_.size()>=2 && ready()));
     run_->setText(cancellation_?tr("取消检查"):report_||stale_?tr("重新检查"):tr("开始检查"));
     if (!report_ && !cancellation_ && !stale_)
-        status_->setText(!catalog_?tr("等待海图加载"):!ready()?tr("请填写上方三项参数"):
+        status_->setText(!catalog_?tr("等待海图加载"):!ready()?tr("请填写首行三项参数"):
                          tr("检查陆地、浅水、障碍、构筑物、进入限制和资料缺口"));
 }
 
@@ -219,11 +239,19 @@ void RouteCheckPanel::setCatalog(std::shared_ptr<const enc::Catalog> catalog)
     invalidate(catalog_?tr("海图已更新，请重新检查。"):tr("海图正在更新，检查已暂停。"));
 }
 
-// 保留用户参数，未形成航段时关闭检查页。
-void RouteCheckPanel::setRoute(const enc::Ring& route,const enc::Ring& required,bool needsReview)
+// 重算仅保留指定点，同时保存它们在图面的下标，避免定位或编辑到旧的自动转向点。
+void RouteCheckPanel::setRoute(const enc::Ring& route,const std::vector<bool>& generated,bool needsReview)
 {
     route_=route;
-    required_=required;
+    required_.clear();
+    requiredIndices_.clear();
+    if (generated.size()==route.size()) {
+        for (std::size_t i=0;i<route.size();++i) {
+            if (generated[i]) continue;
+            required_.push_back(route[i]);
+            requiredIndices_.push_back(i);
+        }
+    }
     if (needsReview) stale_=true;
     invalidate(tr("航线已改动，请重新检查。"));
     if (route_.size()<2) dismiss();
@@ -285,10 +313,15 @@ void RouteCheckPanel::place(int margin)
     const int allowed=overlap && free>=365 ? free : h-2*margin;
     const int rows=report_ ? int(std::min<std::size_t>(6,report_->items.size())) : 0;
     int desired=rows?428+32*rows:cancellation_?278:364;
+    // 有源记录的通行条件常有多行净空或限制说明，优先用足桌面纵向空间。
+    if (rows && std::any_of(report_->items.begin(),report_->items.end(),
+                            [](const RiskItem& item){return !item.title.empty();})) desired+=98;
     if (planning_) {
         desired=candidate_?389:278;
         if (parameters_->isChecked()) desired+=116;
+        if (!planLocate_->isHidden()) desired+=244;
     }
+    if (parameters_->isChecked()) desired+=100;
     if (narrow) desired=allowed;
     const bool enteringCompact=allowed<400 && height()>=400;
     setGeometry(w-right-width,margin,width,std::min(desired,allowed));

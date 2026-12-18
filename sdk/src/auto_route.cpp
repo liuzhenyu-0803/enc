@@ -52,12 +52,21 @@ PlanningGrid window(const Ring& leg,double length,double margin,double requested
     return grid;
 }
 
+// 用整条航线中的身份替代歧义的“本段终点”，不把自动转向点算入指定点。
+std::string waypoint(std::size_t index,std::size_t last)
+{
+    if (!index) return "起点";
+    if (index==last) return "终点";
+    return "指定途经点 "+std::to_string(index);
+}
+
 // 仅在原始直连有问题时搜索。近岸端点优先细化，通道中断再扩大绕行范围。
 RoutePlan detour(const Catalog& catalog,const Ring& leg,RiskOptions options,const CancelCheck& stop,
                  const PlanProgress& notify,const LoadChart& load,std::size_t index,std::size_t count)
 {
     const double length=simulate(leg,1.,0).totalMeters;
-    const double margin=std::max({200.,length*.45,options.corridor*5.});
+    const double radius=options.halfWidth();
+    const double margin=std::max({200.,length*.45,radius*5.});
     const double step=std::max(1.,length/420.);
     RoutePlan last;
     bool refine=false;
@@ -65,7 +74,7 @@ RoutePlan detour(const Catalog& catalog,const Ring& leg,RiskOptions options,cons
         if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
         // 第一次取常规窗口；后两次分别细查窄道、扩大绕行范围，绝不缩小用户的检查带。
         const bool fine=pass==1?refine:pass==2 && !refine;
-        const double pad=pass==0?margin:fine?std::max(3*options.corridor,margin*.55):margin*3;
+        const double pad=pass==0?margin:fine?std::max(3*radius,margin*.55):margin*3;
         auto grid=window(leg,length,pad,fine?std::max(.5,step*.5):step);
         if (notify) notify(PlanStage::Building,index,count);
         try {
@@ -77,11 +86,17 @@ RoutePlan detour(const Catalog& catalog,const Ring& leg,RiskOptions options,cons
         if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
         if (notify) notify(PlanStage::Searching,index,count);
         const auto path=searchGrid(grid,grid.project(leg.front()),grid.project(leg.back()),
-                                   options.corridor,stop);
+                                   radius,stop);
         if (pass==0) refine=path.status==PlanStatus::BlockedPoint || path.status==PlanStatus::NoData;
         if (stop() || path.status==PlanStatus::Cancelled) return failed(PlanStatus::Cancelled,"已取消规划");
         if (path.status!=PlanStatus::Ready) {
-            if (pass==0 || fine || path.status==PlanStatus::NoPath) last=failed(path.status,path.message);
+            if (pass==0 || fine || path.status==PlanStatus::NoPath) {
+                last=failed(path.status,path.message);
+                if (path.endpoint) {
+                    last.blockedWaypoint=index-1+*path.endpoint;
+                    last.message=waypoint(*last.blockedWaypoint,count)+path.message;
+                }
+            }
             if (pass==1 && refine && path.status!=PlanStatus::NoPath) break;
             continue;
         }
@@ -113,25 +128,45 @@ RoutePlan plan(const Catalog& catalog,const Ring& required,RiskOptions options,
     const CancelCheck stop=[&] { return aborted || (aborted=cancelled && cancelled()); };
     try {
         if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
-        if (!(options.draft>=.01 && options.draft<=100 && options.allowance>=0 && options.allowance<=100 &&
-              options.corridor>0 && options.corridor<=5000))
-            return failed(PlanStatus::InvalidInput,"请核对吃水和预留量。自动规划要求单侧距离大于 0 米。");
+        if (!validOptions(options) || options.corridor<=0)
+            return failed(PlanStatus::InvalidInput,"请核对船况参数。自动规划要求单侧距离大于 0 米。");
         if (required.size()>128 || simulate(required,1.,0).totalMeters>maxTrip)
             return failed(PlanStatus::Limit,"本次规划超过 128 个指定点或 500 公里，请拆分航程。");
         if (catalog.cells.empty() || !catalog.errors.empty())
             return failed(PlanStatus::NoData,catalog.errors.empty()?"海图目录为空，请先加载海图。":
                           "海图目录不完整 · "+catalog.errors.front());
         const auto count=required.size()-1;
+        std::vector<double> distances(count+1);
         for (std::size_t i=1;i<=count;++i) {
-            if (simulate({required[i-1],required[i]},1.,0).totalMeters>maxLeg)
+            const auto length=simulate({required[i-1],required[i]},1.,0).totalMeters;
+            if (length>maxLeg)
                 return failed(PlanStatus::Limit,"第 "+std::to_string(i)+" 段超过 100 公里，请增加途经点。");
+            distances[i]=distances[i-1]+length;
         }
         if (progress) progress(PlanStage::Checking,0,count);
         const auto original=inspect(catalog,required,options,stop,load);
         if (auto error=checkFailure(original)) return *error;
-        std::vector<bool> blocked(count);
-        for (const auto& item:original.items) blocked.at(item.leg)=true;
+        std::vector<const RiskItem*> blocked(count);
         RoutePlan result;
+        for (const auto& item:original.items) {
+            if (!item.blocksPlanning) continue;
+            ++result.avoidedItems;
+            auto& first=blocked.at(item.leg);
+            if (!first || (first->title.empty() && !item.title.empty())) first=&item;
+            // 原始检查带已覆盖指定点时，绕行不能改变必须经过的位置。无需等待三轮搜索。
+            if (item.title.empty()) continue;
+            std::size_t point=item.leg;
+            if (item.fromMeters>distances[point]+1.e-6) {
+                ++point;
+                if (item.toMeters<distances[point]-1.e-6) continue;
+            }
+            auto failure=failed(PlanStatus::BlockedPoint,"第 "+std::to_string(item.leg+1)+" 段 · "+
+                                waypoint(point,count)+" · "+item.title);
+            failure.blockedWaypoint=point;
+            failure.conflict=item;
+            failure.conflict->position=required[point];
+            return failure;
+        }
         result.points.push_back(required.front());
         result.requiredIndices.push_back(0);
         for (std::size_t i=1;i<=count;++i) {
@@ -142,8 +177,14 @@ RoutePlan plan(const Catalog& catalog,const Ring& required,RiskOptions options,
                 continue;
             }
             auto path=detour(catalog,{required[i-1],required[i]},options,stop,progress,load,i,count);
-            if (path.status!=PlanStatus::Ready)
-                return failed(path.status,"第 "+std::to_string(i)+" 段 · "+path.message);
+            if (path.status!=PlanStatus::Ready) {
+                path.message="第 "+std::to_string(i)+" 段 · "+path.message;
+                if (path.status==PlanStatus::NoPath) {
+                    path.conflict=*blocked[i-1];
+                    path.message+="。下方为原直连航段的检查记录";
+                }
+                return path;
+            }
             result.points.insert(result.points.end(),path.points.begin()+1,path.points.end());
             result.requiredIndices.push_back(result.points.size()-1);
             if (result.points.size()>maxCandidate)
@@ -157,14 +198,15 @@ RoutePlan plan(const Catalog& catalog,const Ring& required,RiskOptions options,
         auto report=inspect(catalog,result.points,options,stop,load);
         if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
         if (auto failure=checkFailure(report)) return *failure;
-        if (!report.items.empty()) {
-            const auto& hit=report.items.front();
-            return failed(PlanStatus::VerificationFailed,"候选第 "+std::to_string(hit.leg+1)+
-                          " 段复查未通过 · "+hit.note+"。请调整航点后重试。");
+        for (const auto& hit:report.items) {
+            if (!hit.blocksPlanning) continue;
+            auto failure=failed(PlanStatus::VerificationFailed,"候选第 "+std::to_string(hit.leg+1)+
+                                " 段复查未通过，请调整航点后重试。");
+            failure.conflict=hit;
+            return failure;
         }
         result.verification=std::move(report);
         result.addedPoints=result.points.size()-required.size();
-        result.avoidedItems=original.items.size();
         result.status=PlanStatus::Ready;
         result.message=result.addedPoints?"已生成绕行方案":"指定航点间可直连";
         return result;

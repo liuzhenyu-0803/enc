@@ -146,6 +146,7 @@ struct DayChart {
     std::vector<SeabedEdge> seabedEdges;
     int compilationScale = 0; // 编图比例尺，用于空间边显示简化。
     std::vector<SencEdgeUse> sencEdgeUses; // 闭合边、共享边及连接节点对，保留 SENC 画线优先级。
+    int verticalDatum = 0; // DSPM_VDAT 是净空的缺省垂直基准，不能拿测深基准代替。
 };
 
 // 固定版建库参数，显示密度用显示器物理像素宽度除以物理毫米宽度。未提供密度时保留完整源边。

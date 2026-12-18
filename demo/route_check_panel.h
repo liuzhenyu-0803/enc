@@ -3,6 +3,7 @@
 
 #include <enc/auto_route.h>
 #include <QFrame>
+#include <QPointer>
 #include <QThreadPool>
 #include <atomic>
 #include <memory>
@@ -24,7 +25,7 @@ public:
     ~RouteCheckPanel() override;
     // 目录扫描期间传空，更新完成后重新绑定。
     void setCatalog(std::shared_ptr<const enc::Catalog> catalog);
-    void setRoute(const enc::Ring& route,const enc::Ring& required,bool needsReview=false);
+    void setRoute(const enc::Ring& route,const std::vector<bool>& generated,bool needsReview=false);
     // 切换航线时只还原输入参数，不沿用旧报告或候选。
     void restoreOptions(enc::nav::RiskOptions options);
     enc::nav::RiskOptions options() const;
@@ -38,6 +39,8 @@ public:
     void dismiss();
     std::function<void(const QString&,bool)> onSummary;
     std::function<void(std::size_t)> onInsert;
+    enum class PointAction { Move, Remove };
+    std::function<void(std::size_t,PointAction)> onEditBlocked;
     std::function<void()> onPreview;
     std::function<void()> onPlanningChanged;
     std::function<void(const enc::nav::RoutePlan&)> onApply;
@@ -52,7 +55,7 @@ private:
     void status(const QString& text,const QString& summary,bool warning=false);
     // 结果交互。列表筛选不改变图面记录。
     void buildResults(QVBoxLayout* body);
-    void publish(std::shared_ptr<const enc::nav::RiskReport> report);
+    void publish(std::shared_ptr<const enc::nav::RiskReport> report,bool verified=false);
     void populate();
     void select(int index);
     void revealActions();
@@ -66,18 +69,25 @@ private:
     void runPlan();
     void applyPlan();
     void showProgress();
+    void previewCandidate();
     void describeCandidate();
+    QString reviewSummary(const enc::nav::RiskReport& report) const;
+    void showFailure(const enc::nav::RoutePlan& plan);
+    void editBlockedPoint(PointAction action);
     struct PlanningTask;
     std::shared_ptr<PlanningTask> task_;
     std::shared_ptr<const enc::nav::RoutePlan> candidate_;
     enc::Ring required_;
+    std::vector<std::size_t> requiredIndices_; // 与图面对应的草稿下标，跳过旧候选的自动点。
+    std::optional<std::size_t> blockedPoint_;
     bool planning_=false;
     QLabel *title_, *planStatus_, *planDetail_;
     QPushButton *planRun_, *apply_, *discard_, *compare_, *fit_;
+    QPushButton *planLocate_, *planMove_, *planRemove_;
     double knots_=0;
     QTimer* progress_;
 
-    SimulationOverlay* overlay_;
+    QPointer<SimulationOverlay> overlay_; // 同级标绘窗口可能早于本页析构。
     std::shared_ptr<const enc::Catalog> catalog_;
     enc::Ring route_;
     std::shared_ptr<const enc::nav::RiskReport> report_;
@@ -87,6 +97,7 @@ private:
     QPushButton *parameters_, *run_, *locate_, *insert_;
     QWidget *fields_, *results_;
     QDoubleSpinBox *draft_, *allowance_, *corridor_;
+    QDoubleSpinBox *beam_, *airDraft_, *overheadMargin_;
     QLabel *status_, *threshold_, *detail_;
     QComboBox* filter_;
     QListWidget* list_;

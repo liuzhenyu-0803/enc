@@ -45,6 +45,9 @@ public:
     int riskAt(QPointF screen) const;
     // 把问题定位到浮动工具栏以外的可见区域。
     void focusRisk(int index);
+    // 规划失败单独标出受阻位置。传空后恢复原航线的检查报告和选择。
+    void setConflict(const enc::nav::RiskItem* item);
+    void focusConflict();
     // 按当前航线和检查带取景，给右侧规划页与底部仪表留出空间。
     void fitRoute();
 
@@ -71,12 +74,20 @@ private:
 
     // 按当前视口返回连续世界坐标到屏幕的所有可见副本。
     std::vector<QTransform> projections() const;
+    std::vector<QTransform> projections(const QRectF& bounds) const;
     // 仅在航线或单侧距离变动时重建墨卡托世界坐标中的检查带。
     void rebuildCorridor();
     // 复用图面排布，避免船位每帧刷新都做相同的标注避让。
     const std::vector<RiskShape>& riskShapes() const;
     // 从整段航程中截取折线，保留两端之间的球面采样点。
     QPolygonF subPath(double from, double to) const;
+    // 仅选中时投影原始面。规划失败时按实际位置显示，不能沿用旧航线的里程。
+    const enc::nav::RiskItem* activeRisk() const;
+    void rebuildRiskAreas();
+    void drawRiskAreas(QPainter& painter) const;
+    void drawConflict(QPainter& painter) const;
+    QRectF visibleMap() const;
+    void focusPosition(enc::GeoPoint point, std::optional<enc::GeoPoint> feature);
     // 区间先画，标记置于其上，原有航点和船位仍在最上层。
     void drawRisks(QPainter& painter) const;
 
@@ -91,5 +102,7 @@ private:
     QPainterPath corridor_;
     std::shared_ptr<const enc::nav::RiskReport> report_;
     int selectedRisk_ = -1;
+    std::optional<enc::nav::RiskItem> conflict_;
+    std::vector<QPainterPath> riskAreas_;
     mutable std::optional<std::vector<RiskShape>> riskShapes_;
 };
