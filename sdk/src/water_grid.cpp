@@ -147,7 +147,7 @@ struct Blocked {
     }
 };
 
-// 本图没有明确足够深度的区域默认为缺深。深水面仅从缺深集合扣除，不能覆盖其他阻塞物。
+// 水深达标和区间待核实均有图载范围。两者只从缺深余区扣除，不擦除独立障碍。
 struct WaterChart {
     const Window& window;
     Blocked& blocked;
@@ -172,13 +172,14 @@ struct WaterChart {
             if (stop()) return;
             auto shape=window.polygon(polygon);
             if (!shape) continue;
-            if (kind==WaterCell::Water) {
+            if (kind==WaterCell::Water || kind==WaterCell::UncertainDepth) {
                 if (!missing->IsEmpty()) missing=checked(missing->Difference(shape.get()));
-            } else block(*shape,kind,opening);
+            }
+            if (kind!=WaterCell::Water) block(*shape,kind,opening);
         }
     }
 
-    // 只有能确认深度充足的水域可以参与搜索，其余保留受阻原因。
+    // 有效区间单独编码，缺失、异常和明确过浅均不可用于模拟绕行。
     static WaterCell depth(DepthRange range)
     {
         switch (range.state) {

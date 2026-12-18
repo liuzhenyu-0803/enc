@@ -101,6 +101,23 @@ void channel()
     failed(searchGrid(g,a,b,7.99,{}),PlanStatus::NoPath);
 }
 
+// 加权搜索的检查带同样不能越过无图、浅水或受限格。待核实区间旁的硬障碍仍按实际原因报告。
+void weightedClearance()
+{
+    auto g=water(41,41);
+    const GridPoint start{6,20},end{34,20};
+    const auto search=[&] {return searchGrid(g,start,end,2.,{},DepthPolicy::AllowUncertain);};
+    g.cells[20*g.width+6]=WaterCell::UncertainDepth;
+    require(search().status==PlanStatus::Ready,"待核实起点无法参与加权搜索");
+    for (auto cell:{WaterCell::Land,WaterCell::Restricted,WaterCell::Hazard,WaterCell::Shallow,WaterCell::Unknown}) {
+        g.cells[23*g.width+6]=cell;
+        failed(search(),cell==WaterCell::Unknown?PlanStatus::NoData:PlanStatus::BlockedPoint);
+    }
+    g.cells[23*g.width+6]=WaterCell::Water;
+    for (int x=8;x<=29;++x) g.cells[23*g.width+x]=WaterCell::UncertainDepth;
+    require(search().points.size()>2,"只有预留带触及待核实区间时未优先避开");
+}
+
 // 两个阻塞区的角点接触时，不得从剩余的对角格之间挤过去。
 void diagonalTrap()
 {
@@ -176,6 +193,7 @@ int main()
     try {
         openWater();
         channel();
+        weightedClearance();
         diagonalTrap();
         radialClearance();
         detour();

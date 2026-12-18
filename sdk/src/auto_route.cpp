@@ -61,11 +61,16 @@ std::string waypoint(std::size_t index,std::size_t last)
     return "指定途经点 "+std::to_string(index);
 }
 
-// 同处有多条记录时，已知危险优先，其次是具体的障碍或通行限制，最后才用资料缺口。
+// 仅有效的水深区间可进入待核实候选。缺图、未测、损坏记录和其他未知风险不适用。
+bool uncertainDepth(const RiskItem& item)
+{
+    return item.kind==RiskKind::ShallowArea && item.level==RiskLevel::Unknown && item.depth.has_value();
+}
+
+// 资料不足与已知危险分别报告。
 bool depthOrCoverageGap(const RiskItem& item)
 {
-    return item.kind==RiskKind::NoCoverage || item.kind==RiskKind::NoDepth ||
-           (item.kind==RiskKind::ShallowArea && item.level==RiskLevel::Unknown);
+    return item.kind==RiskKind::NoCoverage || item.kind==RiskKind::NoDepth || uncertainDepth(item);
 }
 
 // 只根据结构化分类选取一条主因。其他问题仍保留在原航线的完整报告中。
@@ -91,15 +96,45 @@ RoutePlan blockedPoint(const Ring& required,std::size_t index,const RiskItem& it
     return result;
 }
 
-// 仅在原始直连有问题时搜索。近岸端点优先细化，通道中断再扩大绕行范围。
+// 一个窗口只读一次海图。搜索产生的点列仍需经过全程原图复查。
+RoutePlan searchLeg(const PlanningGrid& grid,const Ring& leg,double radius,const CancelCheck& stop,
+                    DepthPolicy policy)
+{
+    const auto path=searchGrid(grid,grid.project(leg.front()),grid.project(leg.back()),radius,stop,policy);
+    if (stop() || path.status==PlanStatus::Cancelled) return failed(PlanStatus::Cancelled,"已取消规划");
+    if (path.status!=PlanStatus::Ready) {
+        auto failure=failed(path.status,path.message);
+        failure.blockedWaypoint=path.endpoint;
+        return failure;
+    }
+    if (path.points.size()<2 || path.points.size()>maxCandidate)
+        return failed(PlanStatus::Limit,"拐点数量超出预算，请增设途经点分段规划。");
+    RoutePlan result;
+    result.points.push_back(leg.front());
+    for (std::size_t i=1;i+1<path.points.size();++i)
+        result.points.push_back(grid.unproject(path.points[i]));
+    result.points.push_back(leg.back());
+    try {
+        simulate(result.points,1.,0);
+    } catch (const std::invalid_argument&) {
+        return failed(PlanStatus::VerificationFailed,"转向点过近，无法形成有效航段。");
+    }
+    result.status=policy==DepthPolicy::AllowUncertain?PlanStatus::NeedsReview:PlanStatus::Ready;
+    return result;
+}
+
+// 指定点已触及待核实水深时无法完全避开，直接按加权代价搜索。其余航段先用尽严格窗口。
 RoutePlan detour(const Catalog& catalog,const Ring& leg,RiskOptions options,const CancelCheck& stop,
-                 const PlanProgress& notify,const LoadChart& load,std::size_t index,std::size_t count)
+                 const PlanProgress& notify,const LoadChart& load,std::size_t index,std::size_t count,
+                 DepthPolicy policy,bool uncertainEndpoint)
 {
     const double length=simulate(leg,1.,0).totalMeters;
     const double radius=options.halfWidth();
     const double margin=std::max({200.,length*.45,radius*5.});
     const double step=std::max(1.,length/420.);
     RoutePlan last;
+    std::vector<PlanningGrid> retries;
+    const auto firstPolicy=uncertainEndpoint?policy:DepthPolicy::RequireVerified;
     bool refine=false;
     for (int pass=0;pass<3;++pass) {
         if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
@@ -116,36 +151,26 @@ RoutePlan detour(const Catalog& catalog,const Ring& leg,RiskOptions options,cons
         }
         if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
         if (notify) notify(PlanStage::Searching,index,count);
-        const auto path=searchGrid(grid,grid.project(leg.front()),grid.project(leg.back()),
-                                   radius,stop);
+        auto path=searchLeg(grid,leg,radius,stop,firstPolicy);
+        if (path.hasCandidate() || path.status==PlanStatus::Cancelled || path.status==PlanStatus::Limit) return path;
         if (pass==0) refine=path.status==PlanStatus::BlockedPoint || path.status==PlanStatus::NoData;
-        if (stop() || path.status==PlanStatus::Cancelled) return failed(PlanStatus::Cancelled,"已取消规划");
-        if (path.status!=PlanStatus::Ready) {
-            if (pass==0 || fine || path.status==PlanStatus::NoPath) {
-                last=failed(path.status,path.message);
-                if (path.endpoint) {
-                    last.blockedWaypoint=index-1+*path.endpoint;
-                    last.message=waypoint(*last.blockedWaypoint,count)+path.message;
-                }
-            }
-            if (pass==1 && refine && path.status!=PlanStatus::NoPath) break;
-            continue;
-        }
-        if (path.points.size()<2 || path.points.size()>maxCandidate)
-            return failed(PlanStatus::Limit,"拐点数量超出预算，请增设途经点分段规划。");
-        RoutePlan result;
-        result.points.push_back(leg.front());
-        for (std::size_t i=1;i+1<path.points.size();++i)
-            result.points.push_back(grid.unproject(path.points[i]));
-        result.points.push_back(leg.back());
-        try {
-            simulate(result.points,1.,0);
-        } catch (const std::invalid_argument&) {
-            last=failed(PlanStatus::VerificationFailed,"转向点过近，无法形成有效航段。");
-            continue;
-        }
-        result.status=PlanStatus::Ready;
-        return result;
+        if (policy==DepthPolicy::AllowUncertain && !uncertainEndpoint &&
+            (path.status==PlanStatus::NoPath || path.status==PlanStatus::NoData) &&
+            std::find(grid.cells.begin(),grid.cells.end(),WaterCell::UncertainDepth)!=grid.cells.end())
+            retries.push_back(std::move(grid));
+        if (pass==0 || fine || path.status==PlanStatus::NoPath) last=std::move(path);
+        if (pass==1 && refine && last.status!=PlanStatus::NoPath) break;
+    }
+    for (const auto& grid:retries) {
+        auto path=searchLeg(grid,leg,radius,stop,policy);
+        if (path.hasCandidate() || path.status==PlanStatus::Cancelled || path.status==PlanStatus::Limit) return path;
+        if (path.status==PlanStatus::NoPath || last.status==PlanStatus::NoData) last=std::move(path);
+    }
+    if (last.status==PlanStatus::NoPath && (uncertainEndpoint || !retries.empty()))
+        last.message="已将水深待核实区纳入模拟搜索，范围内仍未找到满足其余条件的航线";
+    if (last.blockedWaypoint) {
+        *last.blockedWaypoint+=index-1;
+        last.message=waypoint(*last.blockedWaypoint,count)+last.message;
     }
     return last;
 }
@@ -153,7 +178,7 @@ RoutePlan detour(const Catalog& catalog,const Ring& leg,RiskOptions options,cons
 
 // 一次读取整条输入，按原始段号定位需要重算的航段；人工点逐个原样写回。
 RoutePlan plan(const Catalog& catalog,const Ring& required,RiskOptions options,
-               const CancelCheck& cancelled,const PlanProgress& progress,const LoadChart& load)
+               const CancelCheck& cancelled,const PlanProgress& progress,const LoadChart& load,DepthPolicy policy)
 {
     bool aborted=false;
     const CancelCheck stop=[&] { return aborted || (aborted=cancelled && cancelled()); };
@@ -176,11 +201,16 @@ RoutePlan plan(const Catalog& catalog,const Ring& required,RiskOptions options,
         auto original=inspect(catalog,required,options,stop,load);
         if (auto error=checkFailure(original)) return *error;
         std::vector<const RiskItem*> blocked(count),atPoint(required.size());
+        std::vector<bool> uncertainEndpoint(count),reviewLeg;
         RoutePlan result;
         for (const auto& item:original.items) {
             if (!item.blocksPlanning) continue;
             ++result.avoidedItems;
             prefer(blocked.at(item.leg),item);
+            if (policy==DepthPolicy::AllowUncertain && uncertainDepth(item)) {
+                if (item.touchesStart || item.touchesEnd) uncertainEndpoint[item.leg]=true;
+                continue;
+            }
             if (item.touchesStart) prefer(atPoint[item.leg],item);
             if (item.touchesEnd) prefer(atPoint[item.leg+1],item);
         }
@@ -196,11 +226,13 @@ RoutePlan plan(const Catalog& catalog,const Ring& required,RiskOptions options,
             if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
             if (!blocked[i-1]) {
                 result.points.push_back(required[i]);
+                reviewLeg.push_back(false);
                 result.requiredIndices.push_back(result.points.size()-1);
                 continue;
             }
-            auto path=detour(catalog,{required[i-1],required[i]},options,stop,progress,load,i,count);
-            if (path.status!=PlanStatus::Ready) {
+            auto path=detour(catalog,{required[i-1],required[i]},options,stop,progress,load,i,count,
+                             policy,uncertainEndpoint[i-1]);
+            if (!path.hasCandidate()) {
                 path.message="第 "+std::to_string(i)+" 段 · "+path.message;
                 if (path.status==PlanStatus::NoPath) {
                     path.conflict=*blocked[i-1];
@@ -211,6 +243,7 @@ RoutePlan plan(const Catalog& catalog,const Ring& required,RiskOptions options,
                 return path;
             }
             result.points.insert(result.points.end(),path.points.begin()+1,path.points.end());
+            reviewLeg.insert(reviewLeg.end(),path.points.size()-1,path.status==PlanStatus::NeedsReview);
             result.requiredIndices.push_back(result.points.size()-1);
             if (result.points.size()>maxCandidate)
                 return failed(PlanStatus::Limit,"转向点过多，请拆分航程。");
@@ -224,8 +257,13 @@ RoutePlan plan(const Catalog& catalog,const Ring& required,RiskOptions options,
         if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
         if (auto failure=checkFailure(report)) return *failure;
         const RiskItem* conflict=nullptr;
-        for (const auto& hit:report.items)
-            if (hit.blocksPlanning) prefer(conflict,hit);
+        bool needsReview=false;
+        for (const auto& hit:report.items) {
+            if (!hit.blocksPlanning) continue;
+            // 只在确实使用加权搜索的航段保留待核实记录，严格航段出现新风险仍拒绝发布。
+            if (reviewLeg.at(hit.leg) && uncertainDepth(hit)) needsReview=true;
+            else prefer(conflict,hit);
+        }
         if (conflict) {
             auto failure=failed(PlanStatus::VerificationFailed,"候选第 "+std::to_string(conflict->leg+1)+
                                 " 段复查未通过，请调整航点后重试。");
@@ -234,8 +272,9 @@ RoutePlan plan(const Catalog& catalog,const Ring& required,RiskOptions options,
         }
         result.verification=std::move(report);
         result.addedPoints=result.points.size()-required.size();
-        result.status=PlanStatus::Ready;
-        result.message=result.addedPoints?"已生成绕行方案":"指定航点间可直连";
+        result.status=needsReview?PlanStatus::NeedsReview:PlanStatus::Ready;
+        result.message=needsReview?"已生成模拟候选，部分航段水深待核实":
+                       result.addedPoints?"已生成绕行方案":"指定航点间可直连";
         return result;
     } catch (const std::invalid_argument& error) {
         return failed(PlanStatus::InvalidInput,error.what());
@@ -247,9 +286,10 @@ RoutePlan plan(const Catalog& catalog,const Ring& required,RiskOptions options,
 
 // 每次检查均由 SDK 核对图幅版次和更新链指纹，不复用屏幕缓存或搜索阶段的几何。
 enc::nav::RoutePlan enc::nav::planRoute(const Catalog& catalog,const Ring& required,RiskOptions options,
-                                        const std::function<bool()>& cancelled,const PlanProgress& progress)
+                                        const std::function<bool()>& cancelled,const PlanProgress& progress,
+                                        DepthPolicy policy)
 {
     return detail::plan(catalog,required,options,cancelled,progress,[](const Cell& cell,const detail::CancelCheck& stop) {
         return readDayChart(cell,stop);
-    });
+    },policy);
 }

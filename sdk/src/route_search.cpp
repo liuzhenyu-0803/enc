@@ -53,19 +53,24 @@ void transformColumn(const std::vector<double>& base,std::vector<int>& site,
 // 两个单位方格的最短距离是 hypot(max(|dx|-1,0),max(|dy|-1,0))。
 // 横向双扫扣除两侧半格，纵向取相邻三行最小值再做距离变换。窗口外视为未知。
 // 由此，任意一段只要经过的整格代价都非零，就不会在格心之间切入检查带。
-bool buildCosts(const PlanningGrid& g,double radius,const CancelCheck& cancelled,std::vector<float>& cost)
+bool buildCosts(const PlanningGrid& g,double radius,const CancelCheck& cancelled,std::vector<float>& cost,
+                DepthPolicy policy)
 {
     const int w=g.width,h=g.height;
+    const auto blocked=[policy](WaterCell cell) {
+        return cell!=WaterCell::Water &&
+               !(policy==DepthPolicy::AllowUncertain && cell==WaterCell::UncertainDepth);
+    };
     for (int y=0;y<h;++y) {
         if (cancelled && cancelled()) return false;
         const int row=y*w;
         int left=-1,right=w;
         for (int x=0;x<w;++x) {
-            if (g.cells[row+x]!=WaterCell::Water) left=x;
+            if (blocked(g.cells[row+x])) left=x;
             cost[row+x]=float(std::max(0,x-left-1));
         }
         for (int x=w-1;x>=0;--x) {
-            if (g.cells[row+x]!=WaterCell::Water) right=x;
+            if (blocked(g.cells[row+x])) right=x;
             cost[row+x]=std::min(cost[row+x],float(std::max(0,right-x-1)));
         }
     }
@@ -85,12 +90,15 @@ bool buildCosts(const PlanningGrid& g,double radius,const CancelCheck& cancelled
 }
 
 // 记录不可用端点的实际原因，避免把缺图提示为地物阻挡。
-GridPath pointFailure(const PlanningGrid& g,int i,double radius)
+GridPath pointFailure(const PlanningGrid& g,int i,double radius,DepthPolicy policy)
 {
     const int x=i%g.width,y=i/g.width;
     switch (g.cells[i]) {
     case WaterCell::Unknown: return {PlanStatus::NoData,{},"附近网格缺少海图覆盖或有效水深"};
-    case WaterCell::UncertainDepth: return {PlanStatus::NoData,{},"附近网格含水深待核实的区域"};
+    case WaterCell::UncertainDepth:
+        if (policy!=DepthPolicy::AllowUncertain)
+            return {PlanStatus::NoData,{},"附近网格含水深待核实的区域"};
+        break;
     case WaterCell::Land: return {PlanStatus::BlockedPoint,{},"所在网格与陆地相交，请核对位置"};
     case WaterCell::Shallow: return {PlanStatus::BlockedPoint,{},"附近网格触及浅水区或浅测点"};
     case WaterCell::Hazard: return {PlanStatus::BlockedPoint,{},"所在网格有水下障碍物"};
@@ -103,7 +111,8 @@ GridPath pointFailure(const PlanningGrid& g,int i,double radius)
     for (int row=y-reach;row<=y+reach;++row) {
         for (int col=x-reach;col<=x+reach;++col) {
             const auto cell=g.cells[row*g.width+col];
-            if ((cell==WaterCell::Unknown || cell==WaterCell::UncertainDepth) &&
+            if ((cell==WaterCell::Unknown ||
+                 (policy!=DepthPolicy::AllowUncertain && cell==WaterCell::UncertainDepth)) &&
                 std::hypot(std::max(0,std::abs(col-x)-1),std::max(0,std::abs(row-y)-1))<=radius)
                 return {PlanStatus::NoData,{},"附近网格无法确认整条检查带的覆盖或水深"};
         }
@@ -231,7 +240,7 @@ bool simplify(const PlanningGrid& g,const std::vector<float>& cost,const std::ve
 
 // 搜索上界属于格网预算。取消、无解或端点不可用时严格清空候选。
 GridPath searchGrid(const PlanningGrid& g,GridPoint start,GridPoint end,double clearanceMeters,
-                    const CancelCheck& cancelled)
+                    const CancelCheck& cancelled,DepthPolicy policy)
 {
     const GridPath aborted{PlanStatus::Cancelled,{},"已取消规划"};
     if (cancelled && cancelled()) return aborted;
@@ -247,11 +256,20 @@ GridPath searchGrid(const PlanningGrid& g,GridPoint start,GridPoint end,double c
 
     const double radius=clearanceMeters/g.step;
     std::vector<float> cost(g.cells.size());
-    if (!buildCosts(g,radius,cancelled,cost)) return aborted;
+    if (!buildCosts(g,radius,cancelled,cost,policy)) return aborted;
+    if (policy==DepthPolicy::AllowUncertain) {
+        // 两次净距计算的差集包含船舷和预留带触及待核实水深的格子。
+        // 保留邻岸代价及所有硬障碍。搜索和转向点简化共用加权后的代价。
+        constexpr float reviewWeight=8.f;
+        std::vector<float> strict(cost.size());
+        if (!buildCosts(g,radius,cancelled,strict,DepthPolicy::RequireVerified)) return aborted;
+        for (std::size_t i=0;i<cost.size();++i)
+            if (!strict[i]) cost[i]*=reviewWeight;
+    }
     const int first=indexOf(g,start),last=indexOf(g,end);
     if (!cost[first] || !cost[last]) {
         const bool atStart=!cost[first];
-        auto failure=pointFailure(g,atStart?first:last,radius);
+        auto failure=pointFailure(g,atStart?first:last,radius,policy);
         failure.endpoint=atStart?0:1;
         return failure;
     }

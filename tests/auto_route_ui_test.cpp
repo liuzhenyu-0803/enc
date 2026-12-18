@@ -1,6 +1,7 @@
 // 通过 PC 航线规划入口，在真实 S-57 港图上验证自动规划的候选、采用和回退。
 #include "main_window.h"
 #include "native_demo_window.h"
+#include "simulation_overlay.h"
 #include <QAbstractButton>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -158,7 +159,8 @@ private slots:
         auto* beam=window->findChild<QDoubleSpinBox*>("routeBeam");
         QVERIFY(beam);
         beam->setValue(beam->minimum());
-        draft->setValue(6.);
+        // US5BALBA #381 的图载上限为 9.10 米，9.50 米阈值能够确认过浅。
+        draft->setValue(9.);
         allowance->setValue(.5);
         corridor->setValue(0.);
         QVERIFY(!run->isEnabled());
@@ -166,7 +168,8 @@ private slots:
         QTRY_VERIFY(reachable(run));
         QTest::mouseClick(run,Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(finished(),30000);
-        QVERIFY2(!reachable(apply) && message->text().contains(tr("起点")),qPrintable(message->text()));
+        QVERIFY2(!reachable(apply) && message->text().contains(tr("起点")) &&
+                 message->text().contains(tr("图载水深不足")),qPrintable(message->text()));
         QCOMPARE(metrics->text(),original);
         QVERIFY(marked(crossing));
         QVERIFY(capture("auto-failure"));
@@ -289,7 +292,7 @@ private slots:
         QTRY_VERIFY(!panel->isVisible() && marked(crossing));
     }
 
-    // 复现截图所示的跨阈值区间，失败页和原稿报告要指向同一条具体海图记录。
+    // 保留截图中的近岸起点，终点设在桥前。明确过浅时仍拦截，区间跨阈值时绕陆。
     void depthRange()
     {
         map->setNativeViewPixels({-76.39,38.956},360.*3450*map->devicePixelRatioF(),93000);
@@ -297,17 +300,22 @@ private slots:
         auto* air=window->findChild<QDoubleSpinBox*>("routeAirDraft");
         auto* reserve=window->findChild<QDoubleSpinBox*>("routeOverheadMargin");
         auto* evidence=window->findChild<QLabel*>("routePlanDetail");
+        auto* choices=window->findChild<QComboBox*>("routePlanDepth");
+        auto* locate=window->findChild<QAbstractButton*>("routePlanLocate");
+        auto* compare=window->findChild<QAbstractButton*>("routePlanCompare");
+        auto* review=window->findChild<QAbstractButton*>("simulationCheck");
         auto* check=window->findChild<QAbstractButton*>("routePlanCheckOriginal");
         auto* move=window->findChild<QAbstractButton*>("routePlanMove");
         auto* list=window->findChild<QListWidget*>("routeCheckResults");
         auto* detail=window->findChild<QLabel*>("routeCheckDetail");
         QVERIFY(beam && air && reserve && evidence && check && move && list && detail);
+        QVERIFY(choices && locate && compare && review);
         pick({-76.48684,38.91588});
-        pick({-76.28871,39.00106});
+        pick({-76.395,38.96});
         const auto original=metrics->text();
         QTRY_VERIFY(reachable(open));
         QTest::mouseClick(open,Qt::LeftButton);
-        draft->setValue(1.);
+        draft->setValue(5.3);
         allowance->setValue(.2);
         corridor->setValue(2.);
         beam->setValue(5.);
@@ -316,60 +324,103 @@ private slots:
         QTRY_VERIFY(reachable(run));
         QTest::mouseClick(run,Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(finished(),30000);
-        QVERIFY2(message->text().contains(tr("起点")) && message->text().contains(tr("水深范围待核实")),
+        QVERIFY2(message->text().contains(tr("起点")) && message->text().contains(tr("图载水深不足")),
                  qPrintable(message->text()));
-        const auto showsDepth=[](const QString& text) {
-            return text.contains("US3MD1AA") && text.contains("#1317") && text.contains("DEPARE") &&
-                   text.contains("0.00") && text.contains("5.40") && text.contains("1.20");
-        };
-        QVERIFY2(showsDepth(evidence->text()),qPrintable(evidence->text()));
-        QVERIFY2(evidence->text().contains(tr("穿陆")) && note->text().contains(tr("危险")),
-                 qPrintable(evidence->text()));
-        QTRY_VERIFY(!reachable(apply) && reachable(check) && reachable(move));
-        QCOMPARE(metrics->text(),original);
-        QVERIFY(capture("depth-range"));
+        QTRY_VERIFY(!reachable(apply) && !choices->isVisible() && reachable(check) && reachable(move));
         QTest::mouseClick(check,Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(list->isVisible() && list->currentItem(),30000);
-        QVERIFY2(showsDepth(detail->text()),qPrintable(detail->text()));
-        QVERIFY(list->currentItem()->text().contains(tr("待核实")));
-        QCOMPARE(metrics->text(),original);
-        QVERIFY(capture("depth-report"));
-        // 再次失败时复用同一原稿已有的报告。切换参数后旧结论和定位必须同步失效。
+        QVERIFY2(detail->text().contains("#1317") && detail->text().contains("5.50"),qPrintable(detail->text()));
+        draft->setValue(1.);
+        QTRY_VERIFY(!list->isVisible() && !reachable(check) && !reachable(move));
         QTest::keyClick(window.get(),Qt::Key_Escape);
         QTRY_VERIFY(!panel->isVisible() && reachable(open));
         QTest::mouseClick(open,Qt::LeftButton);
         QTRY_VERIFY(reachable(run));
         QTest::mouseClick(run,Qt::LeftButton);
-        QTRY_VERIFY_WITH_TIMEOUT(reachable(check),30000);
-        QTest::mouseClick(check,Qt::LeftButton);
-        QTRY_VERIFY(list->isVisible() && showsDepth(detail->text()));
-        draft->setValue(1.1);
-        QTRY_VERIFY(!list->isVisible() && !reachable(check) && !reachable(move));
+        QTRY_VERIFY_WITH_TIMEOUT(finished(),30000);
+        QVERIFY2(reachable(apply) && message->text().contains(tr("水深待核实")),qPrintable(message->text()));
+        QVERIFY(apply->text().contains(tr("待核实")) && !reachable(check) && !reachable(move));
+        QTRY_VERIFY(reachable(choices) && reachable(locate) && reachable(compare));
+        QVERIFY(choices->currentText().contains(tr("第 1 段")));
+        const auto showsDepth=[](const QString& text) {
+            return text.contains("US3MD1AA") && text.contains("#1317") && text.contains("DEPARE") &&
+                   text.contains("0.00") && text.contains("5.40") && text.contains("1.20");
+        };
+        QVERIFY2(showsDepth(evidence->text()),qPrintable(evidence->text()));
+        QVERIFY(!evidence->text().contains(tr("避开")) && evidence->text().contains(tr("橙色点线")));
         QCOMPARE(metrics->text(),original);
+        QVERIFY(capture("depth-range"));
+        QTest::mousePress(compare,Qt::LeftButton);
+        QVERIFY(message->text().contains(tr("正在对比")));
+        QTest::mouseRelease(compare,Qt::LeftButton);
+        QTRY_VERIFY(message->text().contains(tr("水深待核实")) && showsDepth(evidence->text()));
+        QTest::mouseClick(locate,Qt::LeftButton);
+        QTRY_VERIFY(reachable(apply));
+        QTest::mouseClick(apply,Qt::LeftButton);
+        QTRY_VERIFY(!panel->isVisible() && reachable(review) && metrics->text()!=original);
+        QVERIFY2(note->text().contains(tr("水深待核实")) && !note->text().contains(tr("已复查")),qPrintable(note->text()));
+        QTest::mouseClick(review,Qt::LeftButton);
+        QTRY_VERIFY(list->isVisible() && list->currentItem());
+        QVERIFY2(showsDepth(detail->text()),qPrintable(detail->text()));
+        QVERIFY(list->currentItem()->text().contains(tr("待核实")));
+        QVERIFY(list->findItems(tr("穿陆"),Qt::MatchContains).isEmpty());
+        QVERIFY(capture("depth-report"));
+        // 采用后进入核对页和模拟回放，风险仍可见。
+        auto* confirm=window->findChild<QAbstractButton*>("routeFinish");
+        auto* play=window->findChild<QAbstractButton*>("simulationPlay");
+        auto* stop=window->findChild<QAbstractButton*>("simulationStop");
+        QVERIFY(confirm && play && stop);
+        QTest::keyClick(window.get(),Qt::Key_Escape);
+        QTRY_VERIFY(!panel->isVisible() && reachable(confirm));
+        QTest::mouseClick(confirm,Qt::LeftButton);
+        QTRY_VERIFY(reachable(play) && note->text().contains(tr("待核实")));
+        QTest::mouseClick(play,Qt::LeftButton);
+        QTRY_VERIFY(reachable(stop) && note->isVisible() && note->text().contains(tr("待核实")));
+        QTest::mouseClick(stop,Qt::LeftButton);
     }
 
-    // 只走同一水深区内的短段。资料不足时仍可回放人工草稿，不能给出已复查通过的结论。
+    // 同一水深区内的两段应分别可选。放弃待核实候选后仍可回放已检查的人工草稿。
     void uncertainDraftReplay()
     {
         map->setNativeViewPixels({-76.4854,38.9165},360.*110000*map->devicePixelRatioF(),5000);
-        pick({-76.48684,38.91588});
+        const enc::GeoPoint start{-76.48684,38.91588};
+        pick(start);
         pick({-76.48384,38.91718});
+        auto* via=window->findChild<QAbstractButton*>("simulationVia");
+        auto* choices=window->findChild<QComboBox*>("routePlanDepth");
+        auto* drawing=dynamic_cast<SimulationOverlay*>(overlay);
+        QVERIFY(via && choices && drawing);
+        QTRY_VERIFY(reachable(via));
+        QTest::mouseClick(via,Qt::LeftButton);
+        pick({-76.48534,38.91653});
         const auto original=metrics->text();
+        auto* check=window->findChild<QAbstractButton*>("simulationCheck");
+        auto* inspect=window->findChild<QAbstractButton*>("routeCheckRun");
+        QVERIFY(check && inspect && reachable(check));
+        QTest::mouseClick(check,Qt::LeftButton);
+        QTRY_VERIFY(reachable(inspect));
+        QTest::mouseClick(inspect,Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(note->text().contains(tr("待核实")),30000);
+        QTest::keyClick(window.get(),Qt::Key_Escape);
         QTRY_VERIFY(reachable(open));
         QTest::mouseClick(open,Qt::LeftButton);
-        draft->setValue(1.);
-        allowance->setValue(.2);
-        corridor->setValue(2.);
         QTRY_VERIFY(reachable(run));
         QTest::mouseClick(run,Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(finished(),30000);
-        QVERIFY2(message->text().contains(tr("待核实")) && !reachable(apply),qPrintable(message->text()));
+        QVERIFY2(message->text().contains(tr("待核实")) && reachable(apply),qPrintable(message->text()));
+        QTRY_VERIFY(reachable(choices) && choices->count()>=2);
+        QCOMPARE(drawing->riskAt(demoPoint(*map,start)),choices->currentData().toInt());
+        choices->setCurrentIndex(choices->count()-1);
+        QVERIFY(!choices->currentText().contains(tr("第 1 段")));
+        pick(start);
+        QTRY_COMPARE(choices->currentIndex(),0);
+        QVERIFY(reachable(apply));
         QVERIFY2(note->text().contains(tr("待核实")) && !note->text().contains(tr("危险")),qPrintable(note->text()));
         auto* confirm=window->findChild<QAbstractButton*>("routeFinish");
         auto* play=window->findChild<QAbstractButton*>("simulationPlay");
         auto* stop=window->findChild<QAbstractButton*>("simulationStop");
-        QVERIFY(confirm && play && stop && run->text().contains(tr("返回编辑")));
-        QTest::mouseClick(run,Qt::LeftButton);
+        QVERIFY(confirm && play && stop && reachable(discard));
+        QTest::mouseClick(discard,Qt::LeftButton);
         QTRY_VERIFY(reachable(confirm));
         QCOMPARE(metrics->text(),original);
         QTest::mouseClick(confirm,Qt::LeftButton);

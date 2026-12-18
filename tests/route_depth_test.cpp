@@ -1,5 +1,6 @@
 // 水深区间贯穿原图检查、搜索格网、指定点诊断和候选复核，最后用真实图幅还原截图。
 #include "../sdk/src/planning_grid.h"
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -29,6 +30,27 @@ GeoPoint at(double x,double y=0)
 Polygon box(double west=-500,double east=500,double south=-500,double north=500)
 {
     return {{at(west,south),at(east,south),at(east,north),at(west,north)},{}};
+}
+
+// 待核实候选必须保留指定坐标和完整风险，只有无法确定的水深区间可以随候选发布。
+void expectReview(const RoutePlan& result,const Ring& required)
+{
+    require(result.status==PlanStatus::NeedsReview && result.requiredIndices.size()==required.size() &&
+            result.points.size()==required.size()+result.addedPoints && !result.blockedWaypoint &&
+            !result.verification.cancelled && result.verification.error.empty() && result.verification.cellsRead,
+            "未生成完整待核实候选 "+result.message);
+    for (std::size_t i=0;i<required.size();++i) {
+        const auto p=result.points.at(result.requiredIndices[i]);
+        require(p.lon==required[i].lon && p.lat==required[i].lat,"生成待核实候选时移动了指定点");
+    }
+    bool found=false;
+    for (const auto& item:result.verification.items) {
+        if (item.kind==RiskKind::ShallowArea && item.level==RiskLevel::Unknown) {
+            require(item.blocksPlanning && item.depth && item.leg+1<result.points.size(),"待核实项被清除或降级");
+            found=true;
+        } else require(!item.blocksPlanning,"待核实候选仍带有其他阻断项");
+    }
+    require(found,"候选缺少待核实航段");
 }
 
 // 仅替换图幅来源，三个入口共用同一套原始记录。
@@ -102,6 +124,12 @@ struct Scene {
         return detail::plan(catalog,route,options,{},progress,loader());
     }
 
+    // 仅模拟场景显式允许带水深待核实项的候选。
+    RoutePlan preview(const PlanProgress& progress={}) const
+    {
+        return detail::plan(catalog,route,options,{},progress,loader(),DepthPolicy::AllowUncertain);
+    }
+
     // 一条面记录完整覆盖两端。缺少下限时不能把上限当作可用的水深。
     void expect(WaterCell expected,const std::string& label,
                 std::optional<double> lo={},std::optional<double> hi={}) const
@@ -126,6 +154,14 @@ struct Scene {
             if (kind==RiskKind::ShallowArea)
                 require(item->depth==lo && item->depthMax==hi,label+" 区间上下限丢失或被替换");
         }
+        const auto simulated=preview();
+        if (expected==WaterCell::UncertainDepth) {
+            expectReview(simulated,route);
+            const auto& first=simulated.verification.items.front();
+            require(first.cellId=="FINE" && first.recordId==1 && first.depth==lo && first.depthMax==hi &&
+                    first.touchesStart && simulated.verification.items.back().touchesEnd,
+                    label+" 候选遗漏首尾水深范围或来源");
+        } else require(simulated.status==status && simulated.points.empty(),label+" 误放行明确浅水或无效资料");
     }
 };
 
@@ -235,11 +271,16 @@ void detour()
     const auto around=s.plan();
     require(around.status==PlanStatus::Ready && around.addedPoints && around.verification.items.empty() &&
             s.check(around.points).items.empty(),"绕行缩窄检查带或放宽吃水预留");
+    const auto preferred=s.preview();
+    require(preferred.status==PlanStatus::Ready && preferred.addedPoints && s.check(preferred.points).items.empty(),
+            "能完全绕开时仍留下待核实航段");
     s.route.insert(s.route.begin()+1,at(0));
     const auto blocked=s.plan();
     require(blocked.status==PlanStatus::NoData && blocked.blockedWaypoint==1 && blocked.conflict &&
             blocked.conflict->recordId==2 && blocked.points.empty(),"侧带受阻时遗漏指定途经点");
+    expectReview(s.preview(),s.route);
     s.route.pop_back();
+    expectReview(s.preview(),s.route);
     s.chart.features.back().depthMax=1.2;
     const auto end=s.plan();
     require(end.status==PlanStatus::BlockedPoint && end.blockedWaypoint==1 && end.conflict &&
@@ -253,6 +294,79 @@ void detour()
     });
     require(changed.status==PlanStatus::VerificationFailed && changed.conflict &&
             changed.conflict->level==RiskLevel::Unknown && changed.points.empty(),"复查忽略最新水深下限");
+}
+
+// 指定点位于区间内时尽早离开。中间存在贯穿整幅图的待核实带时，保留实际相交范围。
+void preferKnownDepth()
+{
+    Scene s;
+    s.depth(6);
+    s.depth(0,5.4,box(-200,20,-10,10));
+    const auto exit=s.preview();
+    expectReview(exit,s.route);
+    double exposure=0;
+    for (const auto& hit:s.check(exit.points).items) exposure+=hit.toMeters-hit.fromMeters;
+    require(exposure>0 && exposure<70,"明明能就近进入已知深水，仍在待核实区直行约 140 米");
+
+    s.chart.features.back().areas={box(-20,20)};
+    const auto cross=s.preview();
+    expectReview(cross,s.route);
+    const auto& items=cross.verification.items;
+    require(items.front().fromMeters>0 && items.back().toMeters<cross.lengthMeters,
+            "中间待核实区间被误标成指定起终点风险");
+}
+
+// 首段不可避免的待核实水深不应使下一段直接放弃绕行，复查也只允许首段保留该类记录。
+void mixedLegs()
+{
+    Scene s;
+    s.depth(6);
+    s.route={at(-180),at(0),at(180)};
+    s.depth(0,3,box(-200,-150));
+    s.depth(0,3,box(50,100,-40,40));
+    const auto preview=s.preview();
+    expectReview(preview,s.route);
+    const auto via=preview.requiredIndices[1];
+    require(via+2<preview.points.size() &&
+            std::all_of(preview.verification.items.begin(),preview.verification.items.end(),
+                        [via](const auto& item){return item.leg<via;}),
+            "已有待核实航段导致下一段没有绕开区间");
+    const auto late=s.preview([&](PlanStage stage,auto,auto) {
+        if (stage==PlanStage::Verifying) s.depth(0,3,box(130,150));
+    });
+    require(late.status==PlanStatus::VerificationFailed && late.points.empty() && late.conflict &&
+            late.conflict->level==RiskLevel::Unknown && late.conflict->leg>=via,
+            "其他航段复查中新发现的风险被首段豁免");
+}
+
+// 水深范围与其他风险重叠时，指定点、搜索格网和发布前的独立复核都不能放过硬性阻断。
+void hardConflicts()
+{
+    Scene s;
+    s.depth(0,5.4);
+    s.chart.soundings.emplace_back().points={{s.route.back(),.5}};
+    const auto shallow=s.preview();
+    require(shallow.status==PlanStatus::BlockedPoint && shallow.blockedWaypoint==1 && shallow.conflict &&
+            shallow.conflict->kind==RiskKind::Sounding && shallow.points.empty(),"起点待核实掩盖了终点浅测点");
+    s.chart.soundings.clear();
+    s.catalog.cells.front().exclusions={box(-200,-90)};
+    const auto gap=s.preview();
+    require(gap.status==PlanStatus::NoData && gap.points.empty(),"允许了缺图的起点");
+    s.catalog.cells.front().exclusions.clear();
+    s.area("RESARE");
+    const auto restricted=s.preview();
+    require(restricted.status==PlanStatus::BlockedPoint && restricted.points.empty() && restricted.conflict &&
+            restricted.conflict->kind==RiskKind::Restriction,"把未注明限制条件的区域当作待核实水深放行");
+    s.chart.objects.back().objectClass="UNSARE";
+    s.chart.lookupFeatures.back().areas={box(-20,20,-40,40)};
+    const auto around=s.preview();
+    expectReview(around,s.route);
+    require(around.addedPoints,"待核实区内的未测区未被避开");
+    const auto late=s.preview([&](PlanStage stage,auto,auto) {
+        if (stage==PlanStage::Verifying) s.depth(0,1);
+    });
+    require(late.status==PlanStatus::VerificationFailed && late.points.empty() && late.conflict &&
+            late.conflict->level==RiskLevel::Danger,"复查新发现明确浅水仍发布候选");
 }
 
 // 从截图近似还原 10.57 海里、方位 61 度的原稿，按来源记录检查真实范围。
@@ -273,6 +387,39 @@ void chesapeake()
                 return item.kind==RiskKind::Land && item.level==RiskLevel::Danger &&
                        item.fromMeters>700 && item.fromMeters<850;
             }),"起点待核实不应掩盖后续直线穿陆");
+    // 远端在跨湾桥另一侧。允许待核实水深后应进入搜索，不能同时豁免桥梁和陆地。
+    const auto far=planRoute(catalog,route,vessel,{},{},DepthPolicy::AllowUncertain);
+    require(far.status==PlanStatus::NoPath && far.points.empty() && !far.blockedWaypoint &&
+            far.message.find("已将水深待核实区纳入模拟搜索")!=std::string::npos &&
+            far.directCheck && far.conflict && far.conflict->kind==RiskKind::Land,
+            "跨湾原稿仍在起点被拒绝或越过其他障碍");
+    const auto crossing=checkRoute(catalog,{{-76.395,38.96},{-76.395,39.02}},vessel);
+    for (int id:{790,787}) {
+        require(crossing.error.empty() && std::any_of(crossing.items.begin(),crossing.items.end(),[id](const auto& item){
+            return item.kind==RiskKind::Bridge && item.blocksPlanning && item.recordId==id &&
+                   item.level==(id==790?RiskLevel::Danger:RiskLevel::Unknown);
+        }),"跨湾水道检查缺失净高或桥孔位置阻断");
+    }
+    // 保留同一起点，在桥前结束，原直线仍穿陆。候选必须同时绕陆并保留待核实风险。
+    const Ring nearRoute{route.front(),{-76.395,38.96}};
+    const auto preview=planRoute(catalog,nearRoute,vessel,{},{},DepthPolicy::AllowUncertain);
+    expectReview(preview,nearRoute);
+    const auto original=checkRoute(catalog,nearRoute,vessel);
+    require(std::any_of(original.items.begin(),original.items.end(),[](const auto& item){
+        return item.kind==RiskKind::Land && item.level==RiskLevel::Danger;
+    }),"桥前原稿没有复现直线穿陆");
+    const auto checked=checkRoute(catalog,preview.points,vessel);
+    require(preview.addedPoints && checked.error.empty() && checked.items.size()==preview.verification.items.size() &&
+            std::none_of(checked.items.begin(),checked.items.end(),[](const auto& item){return item.kind==RiskKind::Land;}),
+            "截图航线的候选未绕开陆地或复查记录不全");
+    const auto& items=preview.verification.items;
+    require(std::any_of(items.begin(),items.end(),[&](const auto& item){
+        return item.cellId==hit.cellId && item.recordId==hit.recordId && item.depth==hit.depth &&
+               item.depthMax==hit.depthMax && item.leg==0 && item.touchesStart;
+    }),"绕行后遗漏 #1317 起点水深风险");
+    // 使用 PC 新建小艇的默认船况复验同一近岸起点。
+    const RiskOptions smallBoat{.8,.2,2,2.5,1.6,.5};
+    expectReview(planRoute(catalog,nearRoute,smallBoat,{},{},DepthPolicy::AllowUncertain),nearRoute);
 }
 } // namespace
 
@@ -285,6 +432,9 @@ int main()
         evidence();
         searchEndpoints();
         detour();
+        preferKnownDepth();
+        mixedLegs();
+        hardConflicts();
         chesapeake();
     } catch (const std::exception& ex) {
         std::cerr<<ex.what()<<std::endl;

@@ -5,7 +5,8 @@
 #include <cmath>
 
 namespace enc::nav::detail {
-enum class WaterCell : std::uint8_t { Water, Unknown, UncertainDepth, Land, Shallow, Hazard, Restricted };
+// 按重叠时的优先级排列，待核实水深不能覆盖缺图、未测区或具体危险。
+enum class WaterCell : std::uint8_t { Water, UncertainDepth, Unknown, Land, Shallow, Hazard, Restricted };
 
 // 格网内浮点坐标。保留原始端点位置供检查连接线。
 struct GridPoint { double x=0, y=0; };
@@ -40,9 +41,11 @@ struct GridPath {
     std::optional<std::size_t> endpoint; // 0 是本段起点，1 是本段终点。
 };
 GridPath searchGrid(const PlanningGrid& grid, GridPoint start, GridPoint end,
-                    double clearanceMeters, const CancelCheck& cancelled);
+                    double clearanceMeters, const CancelCheck& cancelled,
+                    DepthPolicy depthPolicy = DepthPolicy::RequireVerified);
 
 // 测试仅替换原始图幅来源，沿用产品的搜索和复查流程。
 RoutePlan plan(const Catalog& catalog, const Ring& required, RiskOptions options,
-               const CancelCheck& cancelled, const PlanProgress& progress, const LoadChart& load);
+               const CancelCheck& cancelled, const PlanProgress& progress, const LoadChart& load,
+               DepthPolicy depthPolicy = DepthPolicy::RequireVerified);
 } // namespace enc::nav::detail

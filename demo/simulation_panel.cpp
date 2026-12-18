@@ -200,7 +200,11 @@ void SimulationPanel::undoPoint()
 // 点击航点面板中的重选或插入后，下一次地图点击才修改草稿。
 void SimulationPanel::pick(enc::GeoPoint point,QPointF screen)
 {
-    if (inLibrary_ || !active_ || review_->hasCandidate()) return;
+    if (inLibrary_ || !active_) return;
+    if (review_->hasCandidate()) {
+        review_->selectCandidateDepth(overlay_->riskAt(screen));
+        return;
+    }
     // 收起菜单的这一次点按不能同时生成目的地。
     if (dismissPointMenu()) return;
     if (!via_->isChecked() && route_.size()>=2) {

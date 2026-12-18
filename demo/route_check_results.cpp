@@ -189,7 +189,8 @@ void RouteCheckPanel::publish(std::shared_ptr<const RiskReport> report,bool veri
     }
     auto summary=breakdown.size()>2?breakdown.first()+tr(" 等"):breakdown.join(tr(" · "));
     if (incomplete) summary=counts[int(RiskLevel::Danger)]?breakdown.first()+tr(" · 资料不足"):tr("资料不足 · 待核实");
-    if (verified) summary=tr("已复查 · %1").arg(breakdown.first());
+    if (verified && !incomplete) summary=tr("已复查 · %1").arg(breakdown.first());
+    if (verified && incomplete) summary=tr("水深待核实 %1 项").arg(counts[int(RiskLevel::Unknown)]);
     status(breakdown.join(tr("    ")),summary,counts[int(RiskLevel::Clear)]!=int(report_->items.size()));
     parameters_->setChecked(false);
     results_->setVisible(!planning_);
@@ -311,9 +312,30 @@ void RouteCheckPanel::locate()
     overlay_->focusRisk(i);
 }
 
-// 确认采用前即可看到复查所含的注意事项。候选通过不意味着没有任何提示。
+// 区间按候选航程排列，存下完整报告的下标，避免同一海图记录的多个交段选错位置。
+void RouteCheckPanel::buildDepthChoices()
+{
+    const QSignalBlocker block(planDepth_);
+    const auto& items=candidate_->verification.items;
+    for (int i=0;i<int(items.size());++i) {
+        const auto& item=items[i];
+        if (item.level!=RiskLevel::Unknown || item.kind!=RiskKind::ShallowArea) continue;
+        auto text=tr("第 %1 段 · 距起点 %2").arg(item.leg+1).arg(mileage(item.fromMeters));
+        planDepth_->addItem(text,i);
+    }
+    planDepth_->setVisible(planDepth_->count()>0);
+    planLocate_->setVisible(planDepth_->count()>0);
+}
+
+// 待核实时显示当前区间的证据。常规候选仍报告首项注意事项。
 QString RouteCheckPanel::reviewSummary(const RiskReport& report) const
 {
+    if (planDepth_->currentIndex()>=0) {
+        const auto& item=report.items[planDepth_->currentData().toInt()];
+        auto range=tr("距起点 %1").arg(mileage(item.fromMeters));
+        if (item.toMeters-item.fromMeters>=1.) range+=tr(" – %1").arg(mileage(item.toMeters));
+        return tr("%1   ·   %2\n%3").arg(range,sourceId(item),QString::fromStdString(item.note));
+    }
     if (report.items.empty()) return tr("未发现匹配项");
     const auto first=std::find_if(report.items.begin(),report.items.end(),[](const RiskItem& item) {
         return item.level!=RiskLevel::Clear;

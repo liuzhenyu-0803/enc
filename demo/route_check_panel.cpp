@@ -321,6 +321,10 @@ void RouteCheckPanel::place(int margin)
                             [](const RiskItem& item){return !item.title.empty();})) desired+=98;
     if (planning_) {
         desired=candidate_?389:278;
+        if (candidate_ && candidate_->status==PlanStatus::NeedsReview) {
+            // 待核实候选多一行区间定位以及来源，按实际折行给比较和全程按钮留足空间。
+            desired=320+planStatus_->heightForWidth(width-36)+planDetail_->heightForWidth(width-36);
+        }
         if (parameters_->isChecked()) desired+=116;
         if (failure_) {
             // 用折行后的实际高度排布短诊断和长图注，操作始终在滚动区上方。

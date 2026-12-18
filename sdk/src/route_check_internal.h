@@ -11,7 +11,7 @@ using LoadChart = std::function<DayChart(const Cell&, const CancelCheck&)>;
 std::vector<const Cell*> ordered(const Catalog& catalog);
 bool validOptions(RiskOptions options);
 
-// 仅 Sufficient 可作为搜索水域。缺值与跨阈值的区间在诊断中分别说明。
+// 仅 Sufficient 可确认达标。模拟规划单独处理 Uncertain，不能与缺值或异常混用。
 enum class DepthState { Sufficient, Insufficient, Uncertain, Missing, Invalid };
 struct DepthRange {
     DepthState state;

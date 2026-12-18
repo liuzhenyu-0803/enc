@@ -47,6 +47,18 @@ void RouteCheckPanel::buildPlanning(QVBoxLayout* body,QVBoxLayout* frame)
     // 错误操作紧随标题。海图说明可能很长，不要把三项操作挤到说明之后。
     auto* blockedRow=new QHBoxLayout;
     body->addLayout(blockedRow);
+    planDepth_=new QComboBox;
+    planDepth_->setObjectName("routePlanDepth");
+    planDepth_->setAccessibleName(tr("选择水深待核实区间"));
+    planDepth_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+    blockedRow->addWidget(planDepth_,1);
+    planDepth_->hide();
+    connect(planDepth_,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int row) {
+        if (!candidate_ || row<0) return;
+        overlay_->selectRisk(planDepth_->currentData().toInt());
+        describeCandidate();
+        place(18);
+    });
     planLocate_=new QPushButton(tr("地图定位"));
     planMove_=new QPushButton(tr("重选位置"));
     planRemove_=new QPushButton(tr("删除航点"));
@@ -61,7 +73,8 @@ void RouteCheckPanel::buildPlanning(QVBoxLayout* body,QVBoxLayout* frame)
     }
     connect(planLocate_,&QPushButton::clicked,this,[this] {
         if (parentWidget()->width()<640 || parentWidget()->height()<530) hide();
-        overlay_->focusConflict();
+        if (candidate_ && planDepth_->currentIndex()>=0) overlay_->focusRisk(planDepth_->currentData().toInt());
+        else overlay_->focusConflict();
     });
     connect(planMove_,&QPushButton::clicked,this,[this]{editBlockedPoint(PointAction::Move);});
     connect(planRemove_,&QPushButton::clicked,this,[this]{editBlockedPoint(PointAction::Remove);});
@@ -172,7 +185,7 @@ void RouteCheckPanel::updatePlanning()
             options().corridor<=0?tr("自动规划需要大于 0 米的单侧距离"):
             required_.size()<=2?tr("保留起点和终点"):
             tr("保留起终点和 %1 个指定途经点").arg(required_.size()-2));
-        planDetail_->setText(tr("检查直连航段，遇到陆地、浅水、障碍或资料缺口时搜索绕行。复查后可预览，原稿会保留。"));
+        planDetail_->setText(tr("优先走水深满足要求的水域。无法避开的待核实区间会标为橙色点线，仍会避开陆地、明确浅水和障碍。"));
     }
 }
 
@@ -186,6 +199,8 @@ void RouteCheckPanel::resetPlan()
     blockedPoint_.reset();
     if (overlay_) overlay_->setConflict(nullptr);
     for (auto* b:{planLocate_,planMove_,planRemove_}) b->hide();
+    planDepth_->hide();
+    planDepth_->clear();
     planStatus_->clear();
     planDetail_->clear();
     if (!candidate_) return;
@@ -220,6 +235,21 @@ void RouteCheckPanel::previewCandidate()
 {
     overlay_->setRoute(candidate_->points);
     overlay_->setReport(std::shared_ptr<const RiskReport>(candidate_,&candidate_->verification));
+    if (planDepth_->currentIndex()>=0) overlay_->selectRisk(planDepth_->currentData().toInt());
+}
+
+// 预览时点选橙色区间只更换候选的水深说明，不切到原航线的检查记录。
+void RouteCheckPanel::selectCandidateDepth(int index)
+{
+    if (!candidate_ || index<0 || compare_->isDown()) return;
+    const int row=planDepth_->findData(index);
+    if (row<0) return;
+    planDepth_->setCurrentIndex(row);
+    if (isHidden()) {
+        place(18);
+        show();
+    }
+    scroll_->ensureWidgetVisible(planDepth_);
 }
 
 // 原航程和候选各自取整到米后再做差，保证短航线显示的三个数一致。
@@ -232,13 +262,21 @@ void RouteCheckPanel::describeCandidate()
     const auto seconds=static_cast<qint64>(std::ceil(candidate_->lengthMeters*3600/(1852.*knots_)));
     const auto time=tr("%1:%2:%3").arg(seconds/3600,2,10,QLatin1Char('0'))
         .arg(seconds/60%60,2,10,QLatin1Char('0')).arg(seconds%60,2,10,QLatin1Char('0'));
-    planStatus_->setText(tr("候选 %1  ·  %2").arg(lengthText(candidate_->lengthMeters),delta));
-    planDetail_->setText(tr("原航线 %1   ·   候选预计用时 %2\n"
-                            "自动转向点 %3 个   ·   指定途经点 %4 个\n"
-                            "避开 %5 项，复查 %6 幅图，%7。\n"
-                            "蓝线为候选，采用前保留原航线。")
-        .arg(lengthText(original),time).arg(candidate_->addedPoints).arg(required_.size()-2)
-        .arg(candidate_->avoidedItems).arg(candidate_->verification.cellsRead).arg(reviewSummary(candidate_->verification)));
+    const auto distance=tr("候选 %1  ·  %2").arg(lengthText(candidate_->lengthMeters),delta);
+    const auto metrics=tr("原航线 %1   ·   候选预计用时 %2\n"
+                          "自动转向点 %3 个   ·   指定途经点 %4 个")
+        .arg(lengthText(original),time).arg(candidate_->addedPoints).arg(required_.size()-2);
+    const auto& report=candidate_->verification;
+    if (candidate_->status==PlanStatus::NeedsReview) {
+        planStatus_->setStyleSheet("color:#ffb172;font-size:15px;font-weight:600;");
+        planStatus_->setText(tr("水深待核实 %1 项 · 仅供模拟").arg(planDepth_->count()));
+        planDetail_->setText(tr("%1\n橙色点线标出待核实区间。\n\n%2\n%3\n复查 %4 幅图，共 %5 项记录。")
+            .arg(reviewSummary(report),distance,metrics).arg(report.cellsRead).arg(report.items.size()));
+    } else {
+        planStatus_->setText(distance);
+        planDetail_->setText(tr("%1\n避开 %2 项，复查 %3 幅图，%4。\n蓝线为候选，采用前保留原航线。")
+            .arg(metrics).arg(candidate_->avoidedItems).arg(report.cellsRead).arg(reviewSummary(report)));
+    }
 }
 
 // 工作线程基于启动时的输入快照。只允许当前页尚未失效的任务发布候选。
@@ -271,8 +309,10 @@ void RouteCheckPanel::runPlan()
         progress_->stop();
         task_.reset();
         const auto plan=watcher->result();
-        if (plan->status==PlanStatus::Ready) {
+        if (plan->hasCandidate()) {
             candidate_=plan;
+            apply_->setText(plan->status==PlanStatus::NeedsReview?tr("采用待核实航线"):tr("采用航线"));
+            if (plan->status==PlanStatus::NeedsReview) buildDepthChoices();
             describeCandidate();
             previewCandidate();
             if (onPreview) onPreview();
@@ -296,7 +336,7 @@ void RouteCheckPanel::runPlan()
                 [task](PlanStage stage,std::size_t index,std::size_t) {
                     task->leg.store(index);
                     task->stage.store(stage);
-                });
+                },DepthPolicy::AllowUncertain);
         } catch (...) {
             result->message="规划未完成，请检查海图资料。";
         }

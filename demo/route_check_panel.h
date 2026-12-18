@@ -33,6 +33,7 @@ public:
     void place(int margin);
     void open(int index=-1);
     void openPlan(std::optional<enc::nav::RiskOptions> example={});
+    void selectCandidateDepth(int index);
     void setSpeed(double knots);
     bool planning() const { return planning_; }
     bool hasCandidate() const { return !!candidate_; }
@@ -70,6 +71,7 @@ private:
     void runPlan();
     void applyPlan();
     void showProgress();
+    void buildDepthChoices();
     void previewCandidate();
     void describeCandidate();
     QString reviewSummary(const enc::nav::RiskReport& report) const;
@@ -83,6 +85,7 @@ private:
     std::optional<std::size_t> blockedPoint_;
     bool planning_=false;
     QLabel *title_, *planStatus_, *planDetail_;
+    QComboBox* planDepth_;
     QPushButton *planRun_, *planCheckOriginal_, *apply_, *discard_, *compare_, *fit_;
     QPushButton *planLocate_, *planMove_, *planRemove_;
     double knots_=0;
