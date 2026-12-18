@@ -53,7 +53,7 @@ class AutoRouteUiTest final : public QObject {
         QTest::mouseClick(map,Qt::LeftButton,Qt::NoModifier,demoPoint(*map,point));
     }
 
-    // 失败时可重试，成功时可预览。两条路径都结束后再读取状态文案。
+    // 失败后可返回，成功时可预览。两条路径都结束后再读取状态文案。
     bool finished() const
     {
         return reachable(apply) || (reachable(run) && !run->text().contains(tr("取消")));
@@ -248,6 +248,98 @@ private slots:
         QVERIFY(capture("auto-example"));
         QTest::keyClick(window.get(),Qt::Key_Escape);
         QTRY_VERIFY(!panel->isVisible() && marked(crossing));
+    }
+
+    // 复现截图所示的跨阈值区间，失败页和原稿报告要指向同一条具体海图记录。
+    void depthRange()
+    {
+        map->setNativeViewPixels({-76.39,38.956},360.*3450*map->devicePixelRatioF(),93000);
+        auto* beam=window->findChild<QDoubleSpinBox*>("routeBeam");
+        auto* air=window->findChild<QDoubleSpinBox*>("routeAirDraft");
+        auto* reserve=window->findChild<QDoubleSpinBox*>("routeOverheadMargin");
+        auto* evidence=window->findChild<QLabel*>("routePlanDetail");
+        auto* check=window->findChild<QAbstractButton*>("routePlanCheckOriginal");
+        auto* move=window->findChild<QAbstractButton*>("routePlanMove");
+        auto* list=window->findChild<QListWidget*>("routeCheckResults");
+        auto* detail=window->findChild<QLabel*>("routeCheckDetail");
+        QVERIFY(beam && air && reserve && evidence && check && move && list && detail);
+        pick({-76.48684,38.91588});
+        pick({-76.28871,39.00106});
+        const auto original=metrics->text();
+        QTRY_VERIFY(reachable(open));
+        QTest::mouseClick(open,Qt::LeftButton);
+        draft->setValue(1.);
+        allowance->setValue(.2);
+        corridor->setValue(2.);
+        beam->setValue(5.);
+        air->setValue(10.);
+        reserve->setValue(10.);
+        QTRY_VERIFY(reachable(run));
+        QTest::mouseClick(run,Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(finished(),30000);
+        QVERIFY2(message->text().contains(tr("起点")) && message->text().contains(tr("水深范围待核实")),
+                 qPrintable(message->text()));
+        const auto showsDepth=[](const QString& text) {
+            return text.contains("US3MD1AA") && text.contains("#1317") && text.contains("DEPARE") &&
+                   text.contains("0.00") && text.contains("5.40") && text.contains("1.20");
+        };
+        QVERIFY2(showsDepth(evidence->text()),qPrintable(evidence->text()));
+        QVERIFY2(evidence->text().contains(tr("穿陆")) && note->text().contains(tr("危险")),
+                 qPrintable(evidence->text()));
+        QTRY_VERIFY(!reachable(apply) && reachable(check) && reachable(move));
+        QCOMPARE(metrics->text(),original);
+        QVERIFY(capture("depth-range"));
+        QTest::mouseClick(check,Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(list->isVisible() && list->currentItem(),30000);
+        QVERIFY2(showsDepth(detail->text()),qPrintable(detail->text()));
+        QVERIFY(list->currentItem()->text().contains(tr("待核实")));
+        QCOMPARE(metrics->text(),original);
+        QVERIFY(capture("depth-report"));
+        // 再次失败时复用同一原稿已有的报告。切换参数后旧结论和定位必须同步失效。
+        QTest::keyClick(window.get(),Qt::Key_Escape);
+        QTRY_VERIFY(!panel->isVisible() && reachable(open));
+        QTest::mouseClick(open,Qt::LeftButton);
+        QTRY_VERIFY(reachable(run));
+        QTest::mouseClick(run,Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(reachable(check),30000);
+        QTest::mouseClick(check,Qt::LeftButton);
+        QTRY_VERIFY(list->isVisible() && showsDepth(detail->text()));
+        draft->setValue(1.1);
+        QTRY_VERIFY(!list->isVisible() && !reachable(check) && !reachable(move));
+        QCOMPARE(metrics->text(),original);
+    }
+
+    // 只走同一水深区内的短段。资料不足时仍可回放人工草稿，不能给出已复查通过的结论。
+    void uncertainDraftReplay()
+    {
+        map->setNativeViewPixels({-76.4854,38.9165},360.*110000*map->devicePixelRatioF(),5000);
+        pick({-76.48684,38.91588});
+        pick({-76.48384,38.91718});
+        const auto original=metrics->text();
+        QTRY_VERIFY(reachable(open));
+        QTest::mouseClick(open,Qt::LeftButton);
+        draft->setValue(1.);
+        allowance->setValue(.2);
+        corridor->setValue(2.);
+        QTRY_VERIFY(reachable(run));
+        QTest::mouseClick(run,Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(finished(),30000);
+        QVERIFY2(message->text().contains(tr("待核实")) && !reachable(apply),qPrintable(message->text()));
+        QVERIFY2(note->text().contains(tr("待核实")) && !note->text().contains(tr("危险")),qPrintable(note->text()));
+        auto* confirm=window->findChild<QAbstractButton*>("routeFinish");
+        auto* play=window->findChild<QAbstractButton*>("simulationPlay");
+        auto* stop=window->findChild<QAbstractButton*>("simulationStop");
+        QVERIFY(confirm && play && stop && run->text().contains(tr("返回编辑")));
+        QTest::mouseClick(run,Qt::LeftButton);
+        QTRY_VERIFY(reachable(confirm));
+        QCOMPARE(metrics->text(),original);
+        QTest::mouseClick(confirm,Qt::LeftButton);
+        QTRY_VERIFY(reachable(play) && note->text().contains(tr("待核实")));
+        QTest::mouseClick(play,Qt::LeftButton);
+        QTRY_VERIFY(reachable(stop));
+        QTest::mouseClick(stop,Qt::LeftButton);
+        QTRY_VERIFY(reachable(play) && note->text().contains(tr("待核实")));
+        QCOMPARE(metrics->text(),original);
     }
 
     // 用沿岸图的真实限制区检验失败定位、完整面高亮、重选和删除可撤销。

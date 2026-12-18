@@ -7,6 +7,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
+#include <QtMath>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <array>
@@ -50,7 +51,7 @@ QString kindName(const RiskItem& item)
     if (!item.title.empty()) return QString::fromStdString(item.title);
     switch (item.kind) {
     case RiskKind::Land: return item.level==RiskLevel::Danger?QStringLiteral("航线穿陆"):QStringLiteral("邻近陆地");
-    case RiskKind::ShallowArea: return QStringLiteral("浅水区");
+    case RiskKind::ShallowArea: return item.level==RiskLevel::Unknown?QStringLiteral("水深待核实"):QStringLiteral("水深不足");
     case RiskKind::Sounding: return QStringLiteral("浅测深点");
     case RiskKind::Rock: return QStringLiteral("水下岩礁");
     case RiskKind::Wreck: return QStringLiteral("沉船");
@@ -64,6 +65,33 @@ QString kindName(const RiskItem& item)
     case RiskKind::Pier: return QStringLiteral("桥墩");
     }
     return {};
+}
+
+// 水深区间、测点及缺测的解释来自同一份 SDK 记录。仅对障碍物等另列标深。
+bool depthRecord(const RiskItem& item)
+{
+    return item.kind==RiskKind::ShallowArea || item.kind==RiskKind::Sounding || item.kind==RiskKind::NoDepth;
+}
+
+// 区间跨越阈值和资料空白都不能确认通行，但不能将区间下限当成该点的实际水深。
+bool needsDepthData(const RiskItem& item)
+{
+    return item.level==RiskLevel::Unknown && (depthRecord(item) || item.kind==RiskKind::NoCoverage);
+}
+
+// 两个入口给出相同依据。建议针对可编辑的航点或整段航线，不引导降低船况要求。
+QStringList evidence(const RiskItem& item,bool waypoint)
+{
+    QStringList lines;
+    if (!item.note.empty()) lines<<QString::fromStdString(item.note);
+    if (item.kind==RiskKind::NoCoverage)
+        lines<<QStringLiteral("请加载覆盖此处的海图，或调整航线避开这段水域。");
+    else if (needsDepthData(item))
+        lines<<(waypoint?QStringLiteral("请加载更详细的海图，或将航点移到水深可确认的区域。"):
+                         QStringLiteral("请加载更详细的海图，或调整航线避开这段水域。"));
+    else if (waypoint && depthRecord(item))
+        lines<<QStringLiteral("请重选航点，避开水深不足的区域。");
+    return lines;
 }
 
 // 里程按整条航线累计，短距离保留米，长距离换算海里。
@@ -135,7 +163,7 @@ void RouteCheckPanel::publish(std::shared_ptr<const RiskReport> report,bool veri
 {
     report_=std::move(report);
     stale_=false;
-    overlay_->setReport(report_);
+    if (!planning_) overlay_->setReport(report_);
     const auto cells=tr("读取 %1 幅图").arg(report_->cellsRead);
     if (report_->items.empty()) {
         status(tr("在所选范围内未发现匹配项 · %1").arg(cells),tr("未发现匹配项"));
@@ -145,7 +173,7 @@ void RouteCheckPanel::publish(std::shared_ptr<const RiskReport> report,bool veri
     bool incomplete=false;
     for (const auto& item:report_->items) {
         ++counts[int(item.level)];
-        if (item.kind==RiskKind::DataError || item.kind==RiskKind::NoCoverage || item.kind==RiskKind::NoDepth)
+        if (item.kind==RiskKind::DataError || needsDepthData(item))
             incomplete=true;
     }
     const QSignalBlocker blocker(filter_);
@@ -164,7 +192,7 @@ void RouteCheckPanel::publish(std::shared_ptr<const RiskReport> report,bool veri
     if (verified) summary=tr("已复查 · %1").arg(breakdown.first());
     status(breakdown.join(tr("    ")),summary,counts[int(RiskLevel::Clear)]!=int(report_->items.size()));
     parameters_->setChecked(false);
-    results_->show();
+    results_->setVisible(!planning_);
     populate();
 }
 
@@ -188,7 +216,7 @@ void RouteCheckPanel::populate()
             if (name.endsWith(prefix)) name.chop(prefix.size());
             auto text=tr("%1  %2").arg(prefix,name);
             if (located) text+=tr("   第 %1 段 · %2").arg(r.leg+1).arg(mileage(r.fromMeters));
-            if (r.depth) text+=tr("   %1%2 m").arg(r.kind==RiskKind::ShallowArea?tr("下限 "):tr("标深 ")).arg(*r.depth);
+            if (r.depth && !depthRecord(r)) text+=tr("   标深 %1 m").arg(*r.depth);
             auto* item=new QListWidgetItem(text,list_);
             item->setToolTip(QStringLiteral("<qt>")+text.toHtmlEscaped()+QStringLiteral("</qt>"));
             item->setData(Qt::UserRole,int(r.kind));
@@ -215,6 +243,30 @@ int RouteCheckPanel::selected() const
     return item && report_ ? item->data(Qt::UserRole+1).toInt() : -1;
 }
 
+// 原稿与规划的航段编号可能不同。按海图来源查找，同一测深组还须核对测点实位。
+void RouteCheckPanel::selectSource(const RiskItem& source)
+{
+    if (source.cellId.empty() || !source.recordId) return;
+    const auto scale=std::cos(qDegreesToRadians(source.position.lat));
+    int best=-1;
+    double nearest=0;
+    for (int row=0;row<list_->count();++row) {
+        const auto& item=report_->items[list_->item(row)->data(Qt::UserRole+1).toInt()];
+        if (item.cellId!=source.cellId || item.recordId!=source.recordId || item.kind!=source.kind ||
+            item.blocksPlanning!=source.blocksPlanning) continue;
+        if (source.featurePosition && (!item.featurePosition || item.featurePosition->lon!=source.featurePosition->lon ||
+                                      item.featurePosition->lat!=source.featurePosition->lat)) continue;
+        // 航线可多次穿过同一水深面，用离受阻位置最近的记录，找不到时保留默认选中项。
+        const auto distance=std::hypot(std::remainder(item.position.lon-source.position.lon,360.)*scale,
+                                       item.position.lat-source.position.lat);
+        if (best<0 || distance<nearest) {
+            nearest=distance;
+            best=row;
+        }
+    }
+    if (best>=0) list_->setCurrentRow(best);
+}
+
 // 详情明确标注是下限、标深还是缺测，显示对应的图幅和原始记录。
 void RouteCheckPanel::select(int index)
 {
@@ -225,15 +277,14 @@ void RouteCheckPanel::select(int index)
     const auto& r=report_->items[index];
     auto range=tr("距起点 %1").arg(mileage(r.fromMeters));
     if (r.toMeters-r.fromMeters>=1.) range+=tr(" – %1").arg(mileage(r.toMeters));
-    if (r.depth)
-        range+=tr("   %1 %2 m").arg(r.kind==RiskKind::ShallowArea?tr("下限"):tr("标深")).arg(*r.depth);
+    if (r.depth && !depthRecord(r)) range+=tr("   标深 %1 m").arg(*r.depth);
     const auto source=sourceId(r);
     QStringList lines{range};
     if (!r.title.empty()) lines<<kindName(r);
     if (!source.isEmpty()) lines<<source;
     if (r.level==RiskLevel::Caution)
         lines<<(r.blocksPlanning?tr("自动规划将避让此处。"):tr("此项不阻断航行规划。"));
-    if (!r.note.empty()) lines<<QString::fromStdString(r.note);
+    lines<<evidence(r,false);
     if (r.featurePosition) {
         const auto pos=*r.featurePosition;
         lines<<tr("物标 %1°%2  %3°%4")
@@ -299,12 +350,25 @@ void RouteCheckPanel::showFailure(const RoutePlan& plan)
             lines<<tr("航点检查范围触及限制区。请将航点移到区外，或删除该点后重新规划。");
         const auto source=sourceId(*hit);
         if (!source.isEmpty()) lines<<tr("海图记录  %1").arg(source);
-        if (!hit->note.empty()) lines<<QString::fromStdString(hit->note);
+        lines<<evidence(*hit,blockedPoint_.has_value());
+    } else if (blockedPoint_ && plan.status==PlanStatus::NoData) {
+        lines<<tr("请加载覆盖航点及两侧检查带的详细海图，或重选位置。");
     }
     const bool located=mapped || blockedPoint_.has_value();
     planLocate_->setVisible(located);
-    if (located) lines<<tr("未生成候选，原航线已保留。");
-    else lines<<tr("未生成候选，原航线已保留。可用「检查航线」查看原航段的记录。");
+    // 起点缺深与后面明确的穿陆等危险要同时呈现，避免只看第一条就误判全程。
+    if (plan.directCheck && level!=RiskLevel::Danger) {
+        const auto& items=plan.directCheck->items;
+        const auto danger=[](const RiskItem& item){return item.level==RiskLevel::Danger;};
+        const auto first=std::find_if(items.begin(),items.end(),danger);
+        if (first!=items.end()) {
+            const auto route=required_.size()==route_.size()?tr("原航线"):tr("指定点直连");
+            lines<<tr("%1还有 %2 项危险，首处为%3，距起点 %4。")
+                       .arg(route).arg(std::count_if(first,items.end(),danger))
+                       .arg(kindName(*first),mileage(first->fromMeters));
+        }
+    }
+    lines<<tr("未生成候选。原航线仍可编辑和模拟。");
     planStatus_->setStyleSheet(QStringLiteral("color:%1;font-size:14px;font-weight:600;").arg(levelColor(level).name()));
     planStatus_->setText(title);
     planDetail_->setText(lines.join(QChar::LineFeed));

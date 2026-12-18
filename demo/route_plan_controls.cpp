@@ -1,11 +1,13 @@
 // 自动规划页与手工检查共用参数和目录。只有用户确认时才把候选交给编辑器。
 #include "route_check_panel.h"
 #include "simulation_overlay.h"
+#include <QComboBox>
 #include <QFutureWatcher>
 #include <QLabel>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QStyle>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
@@ -36,6 +38,7 @@ void RouteCheckPanel::buildPlanning(QVBoxLayout* body,QVBoxLayout* frame)
     planStatus_->setObjectName("routePlanStatus");
     planDetail_=new QLabel;
     planDetail_->setObjectName("routePlanDetail");
+    planDetail_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     for (auto* label:{planStatus_,planDetail_}) {
         label->setWordWrap(true);
         label->setTextFormat(Qt::PlainText);
@@ -96,9 +99,24 @@ void RouteCheckPanel::buildPlanning(QVBoxLayout* body,QVBoxLayout* frame)
         return button;
     };
     planRun_=make("routePlanRun",tr("生成候选航线"),true);
+    planCheckOriginal_=make("routePlanCheckOriginal",tr("检查原航线"),true);
     discard_=make("routePlanDiscard",tr("放弃"),false);
     apply_=make("routePlanApply",tr("采用航线"),true);
-    connect(planRun_,&QPushButton::clicked,this,&RouteCheckPanel::runPlan);
+    connect(planRun_,&QPushButton::clicked,this,[this] {
+        if (failure_) dismiss();
+        else runPlan();
+    });
+    // 失败依据可能来自指定点直连或搜索后的复查。原稿含旧自动点，只复用同一原稿的有效报告。
+    connect(planCheckOriginal_,&QPushButton::clicked,this,[this] {
+        if (!failure_) return;
+        const auto failed=failure_;
+        open();
+        scroll_->verticalScrollBar()->setValue(0);
+        if (report_) {
+            filter_->setCurrentIndex(0);
+            if (failed->conflict) selectSource(*failed->conflict);
+        } else run(failed->conflict);
+    });
     connect(discard_,&QPushButton::clicked,this,&RouteCheckPanel::dismiss);
     connect(apply_,&QPushButton::clicked,this,&RouteCheckPanel::applyPlan);
     progress_=new QTimer(this);
@@ -113,6 +131,7 @@ void RouteCheckPanel::openPlan(std::optional<RiskOptions> example)
     if (cancellation_) invalidate(tr("已取消检查。"));
     if (example) restoreOptions(*example);
     planning_=true;
+    if (report_) overlay_->setReport({});
     if (onPlanningChanged) onPlanningChanged();
     parameters_->setChecked(true);
     results_->hide();
@@ -123,7 +142,7 @@ void RouteCheckPanel::openPlan(std::optional<RiskOptions> example)
     scroll_->verticalScrollBar()->setValue(0);
 }
 
-// 参数不完整或仅检查中心线时不能规划；运行、确认和原始表单三种状态互斥。
+// 失败后先检查原稿或返回编辑。只有船况、图源或航点发生变化才恢复本页的生成按钮。
 void RouteCheckPanel::updatePlanning()
 {
     title_->setText(planning_?tr("自动规划"):tr("航线检查"));
@@ -132,6 +151,7 @@ void RouteCheckPanel::updatePlanning()
     planStatus_->setVisible(planning_);
     planDetail_->setVisible(planning_);
     planRun_->setVisible(planning_ && !candidate_);
+    planCheckOriginal_->setVisible(planning_ && failure_);
     apply_->setVisible(planning_ && candidate_);
     discard_->setVisible(planning_ && candidate_);
     compare_->setVisible(planning_ && candidate_);
@@ -139,7 +159,13 @@ void RouteCheckPanel::updatePlanning()
     if (!planning_) return;
     const bool valid=ready() && options().corridor>0 && catalog_ && required_.size()>=2;
     planRun_->setEnabled(task_ || valid);
-    planRun_->setText(task_?tr("取消规划"):tr("生成候选航线"));
+    planRun_->setText(task_?tr("取消规划"):failure_?tr("返回编辑"):tr("生成候选航线"));
+    const bool primary=!failure_;
+    if (planRun_->property("primary").toBool()!=primary) {
+        planRun_->setProperty("primary",primary);
+        planRun_->style()->unpolish(planRun_);
+        planRun_->style()->polish(planRun_);
+    }
     if (!task_ && !candidate_ && planStatus_->text().isEmpty()) {
         planStatus_->setStyleSheet("color:#95ead4;font-size:15px;font-weight:600;");
         planStatus_->setText(!catalog_?tr("等待海图加载"):!ready()?tr("请填写首行三项参数"):
@@ -156,6 +182,7 @@ void RouteCheckPanel::resetPlan()
     progress_->stop();
     if (task_) task_->cancelled.store(true);
     task_.reset();
+    failure_.reset();
     blockedPoint_.reset();
     if (overlay_) overlay_->setConflict(nullptr);
     for (auto* b:{planLocate_,planMove_,planRemove_}) b->hide();
@@ -164,8 +191,7 @@ void RouteCheckPanel::resetPlan()
     if (!candidate_) return;
     candidate_.reset();
     overlay_->setRoute(route_);
-    overlay_->setReport(report_);
-    overlay_->selectRisk(selected());
+    overlay_->setReport({});
     if (onPreview) onPreview();
 }
 
@@ -250,7 +276,15 @@ void RouteCheckPanel::runPlan()
             describeCandidate();
             previewCandidate();
             if (onPreview) onPreview();
-        } else showFailure(*plan);
+        } else {
+            failure_=plan;
+            // required_ 只从原稿中去掉旧自动点。两者等长时才能共享已完成的全线检查。
+            if (plan->directCheck && required_.size()==route_.size()) {
+                publish(plan->directCheck);
+                if (plan->conflict) selectSource(*plan->conflict);
+            }
+            showFailure(*plan);
+        }
         updateControls();
         place(18);
         scroll_->verticalScrollBar()->setValue(0);

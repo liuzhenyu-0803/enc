@@ -171,6 +171,8 @@ void unavailable()
     chart.source.features.front().depthMin.reset();
     expectFailure(chart.run(),PlanStatus::NoData);
     chart.source.features.front().depthMin=2.5;
+    expectFailure(chart.run(),PlanStatus::NoData);
+    chart.source.features.front().depthMax=2.5;
     expectFailure(chart.run(),PlanStatus::BlockedPoint);
     chart.catalog.errors.emplace_back("缺少更新");
     expectFailure(chart.run(),PlanStatus::NoData);

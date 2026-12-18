@@ -178,11 +178,15 @@ struct WaterChart {
         }
     }
 
-    // 深度下限必须严格高于阈值，未知值和未测区不能由重叠深水面覆盖。
-    WaterCell depth(std::optional<double> value) const
+    // 只有能确认深度充足的水域可以参与搜索，其余保留受阻原因。
+    static WaterCell depth(DepthRange range)
     {
-        if (!value || !std::isfinite(*value)) return WaterCell::Unknown;
-        return *value>limit ? WaterCell::Water : WaterCell::Shallow;
+        switch (range.state) {
+        case DepthState::Sufficient: return WaterCell::Water;
+        case DepthState::Insufficient: return WaterCell::Shallow;
+        case DepthState::Uncertain: return WaterCell::UncertainDepth;
+        default: return WaterCell::Unknown;
+        }
     }
 
     // 只按源点位置阻断，不使用显示符号的图面坐标。
@@ -222,7 +226,7 @@ struct WaterChart {
         for (const auto& f : chart.features) {
             if (stop()) return;
             if (f.object==DayObject::LandArea) areas(f.areas,WaterCell::Land);
-            if (f.object==DayObject::DepthArea) areas(f.areas,depth(f.depthMin));
+            if (f.object==DayObject::DepthArea) areas(f.areas,depth(assessDepth(f.depthMin,f.depthMax,limit)));
         }
         for (const auto& f : chart.lookupFeatures) {
             if (stop()) return;
@@ -237,13 +241,14 @@ struct WaterChart {
                 for (const auto& path : f.lines) line(path,kind,opening.get());
                 if (restricted) areas(f.areas,kind,opening.get());
             }
-            if (info.objectClass=="DRGARE") areas(f.areas,depth(dredgedDepth(info)));
+            if (info.objectClass=="DRGARE") areas(f.areas,depth(dredgedDepth(info,limit)));
             if (info.objectClass=="UNSARE") areas(f.areas,WaterCell::Unknown);
         }
         for (const auto& group : chart.soundings) {
             for (const auto& p : group.points) {
                 if (stop()) return;
-                if (!(p.depth>limit)) point(p.position,WaterCell::Shallow);
+                if (!exceedsDepth(p.depth,limit))
+                    point(p.position,std::isfinite(p.depth)?WaterCell::Shallow:WaterCell::Unknown);
             }
         }
         for (const auto& h : chart.wrecks) {if (stop()) return; hazard(h);}

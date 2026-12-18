@@ -73,7 +73,7 @@ RouteCheckPanel::RouteCheckPanel(SimulationOverlay* overlay,QWidget* parent)
     run_=new QPushButton(this);
     run_->setObjectName("routeCheckRun");
     run_->setProperty("primary",true);
-    connect(run_,&QPushButton::clicked,this,&RouteCheckPanel::run);
+    connect(run_,&QPushButton::clicked,this,[this]{run();});
     box->addWidget(run_);
     buildPlanning(body,box);
     hide();
@@ -183,7 +183,7 @@ bool RouteCheckPanel::ready() const
 void RouteCheckPanel::updateControls()
 {
     const auto p=options();
-    const auto depth=tr("水深阈值 %1 m").arg(p.draft+p.allowance,0,'f',2);
+    const auto depth=tr("水深须大于 %1 m").arg(p.draft+p.allowance,0,'f',2);
     const double halfWidth=p.corridor>=0?p.halfWidth():0.;
     const auto width=halfWidth>0?tr("两侧各 %1 m").arg(halfWidth,0,'g',8):tr("仅中心线");
     overlay_->setCorridor((planning_ || report_ || cancellation_ || !isHidden())?halfWidth:0.);
@@ -258,7 +258,7 @@ void RouteCheckPanel::setRoute(const enc::Ring& route,const std::vector<bool>& g
 }
 
 // 每次执行绑定唯一令牌，后台失败与空报告分开处理。
-void RouteCheckPanel::run()
+void RouteCheckPanel::run(std::optional<RiskItem> preferred)
 {
     if (cancellation_) {
         invalidate(tr("检查已取消，结果未发布。"));
@@ -273,7 +273,7 @@ void RouteCheckPanel::run()
     const auto token=cancellation_;
     using Result=std::shared_ptr<RiskReport>;
     auto* watcher=new QFutureWatcher<Result>(this);
-    connect(watcher,&QFutureWatcher<Result>::finished,this,[this,watcher,token] {
+    connect(watcher,&QFutureWatcher<Result>::finished,this,[this,watcher,token,preferred=std::move(preferred)] {
         watcher->deleteLater();
         if (token!=cancellation_) return;
         cancellation_.reset();
@@ -283,7 +283,10 @@ void RouteCheckPanel::run()
             parameters_->setChecked(true);
             status(result->cancelled?tr("检查已取消。"):tr("检查未完成 · %1").arg(QString::fromStdString(result->error)),
                    tr("未完成"),true);
-        } else publish(result);
+        } else {
+            publish(result);
+            if (preferred) selectSource(*preferred);
+        }
         if (!isHidden()) place(18);
     });
     watcher->setFuture(QtConcurrent::run(&worker_,[token,catalog=catalog_,route=route_,p=options()] {
@@ -319,7 +322,12 @@ void RouteCheckPanel::place(int margin)
     if (planning_) {
         desired=candidate_?389:278;
         if (parameters_->isChecked()) desired+=116;
-        if (!planLocate_->isHidden()) desired+=244;
+        if (failure_) {
+            // 用折行后的实际高度排布短诊断和长图注，操作始终在滚动区上方。
+            const int content=width-36;
+            desired=228+planStatus_->heightForWidth(content)+planDetail_->heightForWidth(content);
+            if (!planLocate_->isHidden()) desired+=44;
+        }
     }
     if (parameters_->isChecked()) desired+=100;
     if (narrow) desired=allowed;
@@ -359,6 +367,10 @@ void RouteCheckPanel::dismiss()
     if (planning_) {
         planning_=false;
         resetPlan();
+        if (report_) {
+            overlay_->setReport(report_);
+            overlay_->selectRisk(selected());
+        }
         results_->setVisible(report_ && !report_->items.empty());
         parameters_->setChecked(!report_);
         if (onPlanningChanged) onPlanningChanged();

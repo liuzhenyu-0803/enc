@@ -89,9 +89,10 @@ GridPath pointFailure(const PlanningGrid& g,int i,double radius)
 {
     const int x=i%g.width,y=i/g.width;
     switch (g.cells[i]) {
-    case WaterCell::Unknown: return {PlanStatus::NoData,{},"缺少海图覆盖或有效水深"};
+    case WaterCell::Unknown: return {PlanStatus::NoData,{},"附近网格缺少海图覆盖或有效水深"};
+    case WaterCell::UncertainDepth: return {PlanStatus::NoData,{},"附近网格含水深待核实的区域"};
     case WaterCell::Land: return {PlanStatus::BlockedPoint,{},"所在网格与陆地相交，请核对位置"};
-    case WaterCell::Shallow: return {PlanStatus::BlockedPoint,{},"所在网格的水深不满足设定阈值"};
+    case WaterCell::Shallow: return {PlanStatus::BlockedPoint,{},"附近网格触及浅水区或浅测点"};
     case WaterCell::Hazard: return {PlanStatus::BlockedPoint,{},"所在网格有水下障碍物"};
     case WaterCell::Restricted: return {PlanStatus::BlockedPoint,{},"所在网格触及受限范围，需核对附近图元"};
     case WaterCell::Water: break;
@@ -101,9 +102,10 @@ GridPath pointFailure(const PlanningGrid& g,int i,double radius)
     const int reach=int(radius)+1;
     for (int row=y-reach;row<=y+reach;++row) {
         for (int col=x-reach;col<=x+reach;++col) {
-            if (g.cells[row*g.width+col]==WaterCell::Unknown &&
+            const auto cell=g.cells[row*g.width+col];
+            if ((cell==WaterCell::Unknown || cell==WaterCell::UncertainDepth) &&
                 std::hypot(std::max(0,std::abs(col-x)-1),std::max(0,std::abs(row-y)-1))<=radius)
-                return {PlanStatus::NoData,{},"附近缺少检查带所需的海图或水深资料"};
+                return {PlanStatus::NoData,{},"附近网格无法确认整条检查带的覆盖或水深"};
         }
     }
     return {PlanStatus::BlockedPoint,{},"附近无法留足单侧距离，请核对位置及周边水深"};

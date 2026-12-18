@@ -122,13 +122,13 @@ void depths()
     s.object("DRGARE","DRVAL1","0").areas={s.box(23,24)};
     s.chart.soundings.emplace_back().points={{s.at(13,10),2.6},{s.at(15,10),2.5},{s.at(17,10),-1}};
     s.run();
-    require(s.get(0)==WaterCell::Water && s.get(2)==WaterCell::Shallow && s.get(5)==WaterCell::Unknown,
+    require(s.get(0)==WaterCell::Water && s.get(2)==WaterCell::UncertainDepth && s.get(5)==WaterCell::Unknown,
             "缺深与阈值比较异常");
     require(s.get(8)==WaterCell::Water && s.get(11)==WaterCell::Unknown && s.get(18)==WaterCell::Water,
             "深水共享边或未测区错误");
     require(s.get(13)==WaterCell::Water && s.get(15)==WaterCell::Shallow && s.get(17)==WaterCell::Shallow,
             "漏检同一组低测深点");
-    require(s.get(20)==WaterCell::Unknown && s.get(22)==WaterCell::Water && s.get(23)==WaterCell::Shallow &&
+    require(s.get(20)==WaterCell::Unknown && s.get(22)==WaterCell::Water && s.get(23)==WaterCell::UncertainDepth &&
             s.get(27)==WaterCell::Unknown,"疏浚区或缺深余区错误");
 }
 

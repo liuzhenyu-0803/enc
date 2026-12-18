@@ -13,7 +13,15 @@
 1. 观察原航线穿过 Ferry Point，再点「生成候选航线」。历史样例直接输入坐标，原航程显示 399 米。候选绕经南侧，增加 3 个转向点，共 4 段，显示 507 米。默认模拟航速 12 节，预计 1 分 23 秒。地图手点存在像素取整，同一视野下可能显示 508 米。
 2. 点「查看全程」，按住「按住看原航线」观察原稿穿过陆地 LNDARE #618，松开后恢复候选。改参数、放弃或收起都不会采用未确认的结果。
 3. 点「采用航线」更新草稿，再点「完成规划」可保存或回放。点「结束模拟」回到完成页，点「编辑航线」后再「撤销」可恢复原稿。通过「检查航线」可单独查看原稿的记录。
-4. 在原稿上把样例吃水改到 6 米，其余不变。新的 6.5 米阈值超过起点处水深区下限，界面应说明受阻并保留原稿。使用空白场景在无图水域点选两端，应提示覆盖不足。
+4. 在原稿上把样例吃水改到 6 米，其余不变。6.5 米阈值落在起点水深区 US5BALBA #381 的 5.40 至 9.10 米内，界面应提示待核实并保留原稿。使用空白场景在无图水域点选两端，应提示覆盖不足。
+
+## 水深范围待核实
+
+1. 在历史图幅 US3MD1AA 上，按截图近似还原起点 (-76.48684, 38.91588)、终点 (-76.28871, 39.00106)，经度在前。吃水 1 米、水深预留 0.2 米、单侧距离 2 米、船宽 5 米、水上高度和净空预留各 10 米。
+2. 自动规划应定位到第 1 段起点，显示 DEPARE #1317 的 0.00 至 5.40 米范围。要求水深大于 1.20 米，无法确认起点满足要求。检查带每侧 4.5 米。保持原稿，不发布候选。
+3. 在同一页核对直连航段的危险提示。距起点约 770 米处有穿陆记录，手点会有取整误差。点「检查原航线」，应显示全线问题并选中同一水深区，保留图幅、记录号、图载区间和要求。改船况后旧报告和原标记失效。
+4. 用相同起点和短段终点 (-76.48384, 38.91718) 复验。仅填首行三项，仍提示水深待核实。通过「返回编辑」「完成规划」「开始模拟」可回放原稿，退出模拟仍保留待核实状态。
+5. 合成样本另验上下限等于阈值、仅有下限、倒置、未测、疏浚区、重叠图、浅测点、仅侧带相交及候选复查时水深变更。
 
 ## 限制区和跨湾桥
 
@@ -26,8 +34,8 @@
 ## 自动验证
 
 ```powershell
-cmake --build build/task15 --config Release --parallel 6 --target EncDemo passage_test auto_route_test water_grid_test route_search_test auto_route_ui_test route_check_test route_check_ui_test simulation_ui_test navigation_test
-ctest --test-dir build/task15 -C Release --output-on-failure -R '^(passage|auto_route|water_grid|route_search|auto_route_ui|route_check|route_check_ui|simulation_ui|navigation)$'
+cmake --build build/task15 --config Release --parallel 6 --target EncDemo passage_test route_depth_test auto_route_test water_grid_test route_search_test auto_route_ui_test route_check_test route_check_ui_test simulation_ui_test navigation_test
+ctest --test-dir build/task15 -C Release --output-on-failure -R '^(passage|route_depth|auto_route|water_grid|route_search|auto_route_ui|route_check|route_check_ui|simulation_ui|navigation)$'
 ```
 
 | 用例 | 主要覆盖 |
@@ -36,12 +44,20 @@ ctest --test-dir build/task15 -C Release --output-on-failure -R '^(passage|auto_
 | `route_search` | 精确端点、窗口边界、距离变换、窄道、斜穿格角、折返、抽稀、搜索取消和上限 |
 | `auto_route` | 直连、保留途经点、跨日期线扩窗、绕过覆盖缺口、桥梁和进入限制、无解、发布前图幅失效及复查命中新风险 |
 | `passage` | 限制组合与冲突、待核实和作业提示、静态桥孔与桥墩、精度和局部基准、候选复核、真实记录 |
+| `route_depth` | 水深范围与缺失资料、直检和搜索一致性、指定点与侧带、绕行复查、真实 US3MD1AA #1317 |
 | `auto_route_ui` | 真实窗口点选、历史样例、限制面高亮、受阻点定位与编辑、两条桥梁详情、无图、取消、回退、采用、对比、航线取景、复算、目录重载、回放、撤销和窄窗 |
 | `navigation`、`simulation_ui`、`route_check`、`route_check_ui` | 原手动流程、球面回放和矢量检查回归 |
 
 如需留存真实画面，可在执行 `auto_route_ui` 前将 `ENC_AUTO_ROUTE_SCREENSHOTS` 设为已有截图目录。常规测试不生成这些文件。设计与适用范围见[技术方案](../design/auto-route.md)。
 
 ## 实测记录
+
+2026 年 12 月 18 日，水深区间版 Windows x64 Release、Qt 5.15.2。下列 20 项回归同轮通过。一次整轮测试中，`route_drag_ui` 的单指移动与 `route_point_menu_ui` 的单指点选未通过。两项原样单跑及整组重跑均通过，没有放宽断言，首次失败的成因未确认。另以 `QT_SCALE_FACTOR=1.5` 和 `2` 复测，每档 6 项界面测试均通过。
+
+```powershell
+$env:ENC_TEST_CELL_DIRECTORY = 'C:\ProgramData\opencpn\SENC'
+ctest --test-dir build/pc-depth -C Release --output-on-failure -R '^(passage|auto_route(_ui)?|water_grid|route_.*|simulation_ui|navigation|day_chart|catalog_index|update_chain|depth_reader|nav_reader|coverage)$'
+```
 
 2026 年 12 月 18 日，Windows x64 Release、Qt 5.15.2，启用本机 34 单元目录的集成用例。以下 19 项测试全部通过，含两处桥梁的真实窗口详情、限制区定位及源图形、重选、删除和撤销。限制区和两座桥的判断来自历史数据，仅作软件复现。
 

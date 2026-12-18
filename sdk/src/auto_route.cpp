@@ -29,7 +29,8 @@ std::optional<RoutePlan> checkFailure(const RiskReport& report)
     for (const auto& item:report.items)
         if (item.kind==RiskKind::DataError)
             return failed(PlanStatus::NoData,"图幅读取失败 · "+item.cellId+" "+item.note);
-    if (report.cellsRead==0) return failed(PlanStatus::NoData,"缺少有效海图覆盖，请检查所选海图目录和航点。");
+    if (report.cellsRead==0 && report.items.empty())
+        return failed(PlanStatus::NoData,"缺少有效海图覆盖，请检查所选海图目录和航点。");
     return {};
 }
 
@@ -58,6 +59,36 @@ std::string waypoint(std::size_t index,std::size_t last)
     if (!index) return "起点";
     if (index==last) return "终点";
     return "指定途经点 "+std::to_string(index);
+}
+
+// 同处有多条记录时，已知危险优先，其次是具体的障碍或通行限制，最后才用资料缺口。
+bool depthOrCoverageGap(const RiskItem& item)
+{
+    return item.kind==RiskKind::NoCoverage || item.kind==RiskKind::NoDepth ||
+           (item.kind==RiskKind::ShallowArea && item.level==RiskLevel::Unknown);
+}
+
+// 只根据结构化分类选取一条主因。其他问题仍保留在原航线的完整报告中。
+void prefer(const RiskItem*& current,const RiskItem& item)
+{
+    const auto rank=[](const RiskItem& r) {
+        if (r.level==RiskLevel::Danger) return 0;
+        if (!depthOrCoverageGap(r)) return 1;
+        return r.kind==RiskKind::ShallowArea?2:3;
+    };
+    if (!current || rank(item)<rank(*current)) current=&item;
+}
+
+// 指定点不可自动移动。保留图幅、区间和实际航点位置，供界面核对和重选。
+RoutePlan blockedPoint(const Ring& required,std::size_t index,const RiskItem& item)
+{
+    auto result=failed(depthOrCoverageGap(item)?PlanStatus::NoData:PlanStatus::BlockedPoint,
+                       "第 "+std::to_string(item.leg+1)+" 段 · "+waypoint(index,required.size()-1)+
+                       " · "+(item.title.empty()?item.note:item.title));
+    result.blockedWaypoint=index;
+    result.conflict=item;
+    result.conflict->position=required[index];
+    return result;
 }
 
 // 仅在原始直连有问题时搜索。近岸端点优先细化，通道中断再扩大绕行范围。
@@ -136,35 +167,27 @@ RoutePlan plan(const Catalog& catalog,const Ring& required,RiskOptions options,
             return failed(PlanStatus::NoData,catalog.errors.empty()?"海图目录为空，请先加载海图。":
                           "海图目录不完整 · "+catalog.errors.front());
         const auto count=required.size()-1;
-        std::vector<double> distances(count+1);
         for (std::size_t i=1;i<=count;++i) {
             const auto length=simulate({required[i-1],required[i]},1.,0).totalMeters;
             if (length>maxLeg)
                 return failed(PlanStatus::Limit,"第 "+std::to_string(i)+" 段超过 100 公里，请增加途经点。");
-            distances[i]=distances[i-1]+length;
         }
         if (progress) progress(PlanStage::Checking,0,count);
-        const auto original=inspect(catalog,required,options,stop,load);
+        auto original=inspect(catalog,required,options,stop,load);
         if (auto error=checkFailure(original)) return *error;
-        std::vector<const RiskItem*> blocked(count);
+        std::vector<const RiskItem*> blocked(count),atPoint(required.size());
         RoutePlan result;
         for (const auto& item:original.items) {
             if (!item.blocksPlanning) continue;
             ++result.avoidedItems;
-            auto& first=blocked.at(item.leg);
-            if (!first || (first->title.empty() && !item.title.empty())) first=&item;
-            // 原始检查带已覆盖指定点时，绕行不能改变必须经过的位置。无需等待三轮搜索。
-            if (item.title.empty()) continue;
-            std::size_t point=item.leg;
-            if (item.fromMeters>distances[point]+1.e-6) {
-                ++point;
-                if (item.toMeters<distances[point]-1.e-6) continue;
-            }
-            auto failure=failed(PlanStatus::BlockedPoint,"第 "+std::to_string(item.leg+1)+" 段 · "+
-                                waypoint(point,count)+" · "+item.title);
-            failure.blockedWaypoint=point;
-            failure.conflict=item;
-            failure.conflict->position=required[point];
+            prefer(blocked.at(item.leg),item);
+            if (item.touchesStart) prefer(atPoint[item.leg],item);
+            if (item.touchesEnd) prefer(atPoint[item.leg+1],item);
+        }
+        for (std::size_t i=0;i<atPoint.size();++i) {
+            if (!atPoint[i]) continue;
+            auto failure=blockedPoint(required,i,*atPoint[i]);
+            failure.directCheck=std::make_shared<RiskReport>(std::move(original));
             return failure;
         }
         result.points.push_back(required.front());
@@ -183,6 +206,8 @@ RoutePlan plan(const Catalog& catalog,const Ring& required,RiskOptions options,
                     path.conflict=*blocked[i-1];
                     path.message+="。下方为原直连航段的检查记录";
                 }
+                if (path.status==PlanStatus::NoPath || path.blockedWaypoint)
+                    path.directCheck=std::make_shared<RiskReport>(std::move(original));
                 return path;
             }
             result.points.insert(result.points.end(),path.points.begin()+1,path.points.end());
@@ -198,11 +223,13 @@ RoutePlan plan(const Catalog& catalog,const Ring& required,RiskOptions options,
         auto report=inspect(catalog,result.points,options,stop,load);
         if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
         if (auto failure=checkFailure(report)) return *failure;
-        for (const auto& hit:report.items) {
-            if (!hit.blocksPlanning) continue;
-            auto failure=failed(PlanStatus::VerificationFailed,"候选第 "+std::to_string(hit.leg+1)+
+        const RiskItem* conflict=nullptr;
+        for (const auto& hit:report.items)
+            if (hit.blocksPlanning) prefer(conflict,hit);
+        if (conflict) {
+            auto failure=failed(PlanStatus::VerificationFailed,"候选第 "+std::to_string(conflict->leg+1)+
                                 " 段复查未通过，请调整航点后重试。");
-            failure.conflict=hit;
+            failure.conflict=*conflict;
             return failure;
         }
         result.verification=std::move(report);

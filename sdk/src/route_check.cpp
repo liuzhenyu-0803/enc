@@ -2,7 +2,6 @@
 #include "route_check_internal.h"
 #include "route_geometry.h"
 
-#include <charconv>
 #include <limits>
 #include <tuple>
 
@@ -66,6 +65,15 @@ void append(RiskReport& report, const Strip& strip, const OGRGeometry& part, Ris
     item.leg=strip.leg;
     item.fromMeters=strip.offset+std::clamp(box.MinX,0.,strip.length);
     item.toMeters=strip.offset+std::clamp(box.MaxX,0.,strip.length);
+    // 只在原航点附近求精确距离，避免把投影落在端点附近但仍可绕开的区域归因于航点。
+    const auto touches=[&](double x) {
+        const OGRPoint point(x,0.);
+        const auto d=part.Distance(&point);
+        if (!(d>=0)) throw std::runtime_error("无法核实航点与图元的距离");
+        return d<=strip.radius+1.e-6;
+    };
+    item.touchesStart=strip.first && box.MinX<=strip.radius+1.e-6 && touches(0.);
+    item.touchesEnd=strip.last && box.MaxX>=strip.length-strip.radius-1.e-6 && touches(strip.length);
     report.items.push_back(std::move(item));
 }
 
@@ -76,27 +84,14 @@ void unknown(RiskReport& report, const Strip& strip, const OGRGeometry& shape,
     RiskItem item;
     item.kind=kind;
     item.cellId=cell;
+    if (kind==RiskKind::NoCoverage) item.title="缺少海图覆盖";
+    if (kind==RiskKind::NoDepth) item.title="缺少水深资料";
     item.note=reason;
     parts(shape,[&](const OGRGeometry& part) {
         if (effective(part,strip)) append(report,strip,part,item);
     });
 }
 
-} // namespace
-
-// 解析疏浚区标注的下限。空值、非数和无法完整解析的值都视为缺深。
-std::optional<double> dredgedDepth(const FeatureInfo& info)
-{
-    const auto text=info.attribute("DRVAL1");
-    if (text.empty()) return {};
-    double value=0;
-    const auto end=text.data()+text.size();
-    const auto parsed=std::from_chars(text.data(),end,value);
-    if (parsed.ec!=std::errc{} || parsed.ptr!=end || !std::isfinite(value)) return {};
-    return value;
-}
-
-namespace {
 // 一幅图只读取和遍历一次，先用包围盒初筛，再对候选进行连续的几何相交。
 class ChartCheck {
 public:
@@ -126,7 +121,7 @@ public:
     {
         if (baseArea && !region.missing->IsEmpty())
             region.missing=checked(region.missing->Difference(&shape));
-        if (item.kind==RiskKind::ShallowArea && item.depth && *item.depth>limit) return;
+        if (baseArea && item.level==RiskLevel::Clear) return;
         auto inside=checked(region.mask->Intersection(&shape));
         // 必须检查整条船宽和横向余量，中心线在桥孔内不足以放行。
         Geometry gate;
@@ -134,7 +129,11 @@ public:
             gate=region.strip.polygon(*opening,Bounds(opening->outer));
         parts(*inside,[&](const OGRGeometry& part) {
             const auto& strip=region.strip;
-            if (baseArea && item.kind!=RiskKind::Land && !effective(part,strip)) return;
+            if (baseArea && item.kind!=RiskKind::Land) {
+                // 保留整条船宽和预留带触及水深面的区间，避免中心线在更远处才进入时漏报端点。
+                if (effective(part,strip)) append(report,strip,part,item);
+                return;
+            }
             auto found=item;
             if (gate) {
                 // 航点可能位于桥孔内，但后续航段斜穿桥体。只将孔外及接触边缘的部分
@@ -164,7 +163,7 @@ public:
             if (direct->IsEmpty()) {
                 append(report,strip,part,found);
             } else {
-                if (land || (hazard && (!found.depth || *found.depth<=limit)) || found.kind==RiskKind::Sounding)
+                if (land || (hazard && (!found.depth || !exceedsDepth(*found.depth,limit))) || found.kind==RiskKind::Sounding)
                     found.level=RiskLevel::Danger;
                 parts(*direct,[&](const OGRGeometry& hit){ append(report,strip,hit,found); });
             }
@@ -174,11 +173,6 @@ public:
     // 陆地、水深区、疏浚区和未测区共同决定哪些位置已有基础分类。
     void areas(const std::vector<Polygon>& polygons, RiskItem item, bool baseArea,const Polygon* opening=nullptr)
     {
-        if (item.kind==RiskKind::ShallowArea && !item.depth) {
-            item.kind=RiskKind::NoDepth;
-            item.level=RiskLevel::Unknown;
-            if (item.note.empty()) item.note="水域缺少水深下限";
-        }
         for (const auto& polygon : polygons) {
             const Bounds bounds(polygon.outer);
             for (auto& region : regions) {
@@ -240,8 +234,8 @@ public:
             if (area.object==DayObject::LandArea)
                 areas(area.areas,source(area.objectIndex,RiskKind::Land),true);
             if (area.object==DayObject::DepthArea) {
-                auto item=source(area.objectIndex,RiskKind::ShallowArea,area.depthMin);
-                if (item.depth) item.note="水深区下限不高于检查阈值";
+                auto item=source(area.objectIndex,RiskKind::ShallowArea);
+                describeDepth(item,assessDepth(area.depthMin,area.depthMax,limit),limit);
                 areas(area.areas,item,true);
             }
         }
@@ -263,18 +257,23 @@ public:
                 for (const auto& path : other.lines) line(path,item);
             }
             if (info.objectClass=="DRGARE" || info.objectClass=="UNSARE") {
-                const bool dredged=info.objectClass=="DRGARE";
-                auto item=source(other.objectIndex,RiskKind::ShallowArea,dredged?dredgedDepth(info):std::nullopt);
-                item.note=dredged ? (item.depth?"疏浚区下限不高于检查阈值":"疏浚区缺少水深下限") : "未测水域";
+                auto item=source(other.objectIndex,RiskKind::ShallowArea);
+                if (info.objectClass=="DRGARE") describeDepth(item,dredgedDepth(info,limit),limit,true);
+                else {
+                    item.kind=RiskKind::NoDepth;
+                    item.level=RiskLevel::Unknown;
+                    item.title="未测水域";
+                    item.note="UNSARE · 此区域缺少可供检查的测深资料。";
+                }
                 areas(other.areas,item,true);
             }
         }
         for (const auto& group : chart.soundings) {
             for (const auto& p : group.points) {
                 if (cancelled && cancelled()) return;
-                if (p.depth>limit) continue;
-                auto item=source(group.objectIndex,RiskKind::Sounding,p.depth);
-                item.note="测深值不高于检查阈值";
+                if (exceedsDepth(p.depth,limit)) continue;
+                auto item=source(group.objectIndex,RiskKind::Sounding);
+                describeSounding(item,p.depth,limit);
                 point(p.position,item);
             }
         }
@@ -296,7 +295,7 @@ void finish(RiskReport& report, const Ring& route, const std::vector<double>& ba
 {
     const auto key=[](const RiskItem& i) {
         const auto point=i.featurePosition.value_or(GeoPoint{});
-        return std::tuple_cat(std::tie(i.leg,i.cellId,i.recordId,i.kind,i.level,i.depth,i.title,i.blocksPlanning,i.note),
+        return std::tuple_cat(std::tie(i.leg,i.cellId,i.recordId,i.kind,i.level,i.depth,i.depthMax,i.title,i.blocksPlanning,i.note),
                               std::make_tuple(i.featurePosition.has_value(),point.lon,point.lat));
     };
     auto& items=report.items;
@@ -308,6 +307,8 @@ void finish(RiskReport& report, const Ring& route, const std::vector<double>& ba
     for (std::size_t i=0;i<items.size();++i) {
         if (count && key(items[count-1])==key(items[i]) && items[i].fromMeters<=items[count-1].toMeters+.001) {
             items[count-1].toMeters=std::max(items[count-1].toMeters,items[i].toMeters);
+            items[count-1].touchesStart|=items[i].touchesStart;
+            items[count-1].touchesEnd|=items[i].touchesEnd;
         } else {
             if (i!=count) items[count]=std::move(items[i]);
             ++count;
@@ -360,8 +361,11 @@ RiskReport inspect(const Catalog& catalog, const Ring& route, RiskOptions option
             const Ring leg{route[i-1],route[i]};
             const double length=simulate(leg,1.,0.).totalMeters;
             bases.push_back(base);
+            const auto first=strips.size();
             divide(strips,leg,i-1,base,0.,length,leg.front(),leg.back(),options.halfWidth(),cancelled);
             if (cancelled && cancelled()) return aborted;
+            strips.at(first).first=true;
+            strips.back().last=true;
             base+=length;
         }
         RiskReport report;
@@ -396,6 +400,7 @@ RiskReport inspect(const Catalog& catalog, const Ring& route, RiskOptions option
             if (!strip.remaining) {
                 RiskItem item;
                 item.kind=RiskKind::NoCoverage;
+                item.title="缺少海图覆盖";
                 item.note="检查范围缺少有效海图覆盖";
                 append(report,strip,strip.axis,item);
             } else unknown(report,strip,*strip.remaining,RiskKind::NoCoverage,{},"检查范围缺少有效海图覆盖");

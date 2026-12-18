@@ -51,13 +51,14 @@ private:
     bool ready() const;
     void updateControls();
     void invalidate(const QString& reason);
-    void run();
+    void run(std::optional<enc::nav::RiskItem> preferred={});
     void status(const QString& text,const QString& summary,bool warning=false);
     // 结果交互。列表筛选不改变图面记录。
     void buildResults(QVBoxLayout* body);
     void publish(std::shared_ptr<const enc::nav::RiskReport> report,bool verified=false);
     void populate();
     void select(int index);
+    void selectSource(const enc::nav::RiskItem& source);
     void revealActions();
     int selected() const;
     void locate();
@@ -76,13 +77,13 @@ private:
     void editBlockedPoint(PointAction action);
     struct PlanningTask;
     std::shared_ptr<PlanningTask> task_;
-    std::shared_ptr<const enc::nav::RoutePlan> candidate_;
+    std::shared_ptr<const enc::nav::RoutePlan> candidate_,failure_;
     enc::Ring required_;
     std::vector<std::size_t> requiredIndices_; // 与图面对应的草稿下标，跳过旧候选的自动点。
     std::optional<std::size_t> blockedPoint_;
     bool planning_=false;
     QLabel *title_, *planStatus_, *planDetail_;
-    QPushButton *planRun_, *apply_, *discard_, *compare_, *fit_;
+    QPushButton *planRun_, *planCheckOriginal_, *apply_, *discard_, *compare_, *fit_;
     QPushButton *planLocate_, *planMove_, *planRemove_;
     double knots_=0;
     QTimer* progress_;

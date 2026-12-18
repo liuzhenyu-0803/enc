@@ -5,7 +5,7 @@
 #include <cmath>
 
 namespace enc::nav::detail {
-enum class WaterCell : std::uint8_t { Water, Unknown, Land, Shallow, Hazard, Restricted };
+enum class WaterCell : std::uint8_t { Water, Unknown, UncertainDepth, Land, Shallow, Hazard, Restricted };
 
 // 格网内浮点坐标。保留原始端点位置供检查连接线。
 struct GridPoint { double x=0, y=0; };

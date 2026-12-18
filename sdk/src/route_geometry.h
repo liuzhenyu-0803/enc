@@ -71,6 +71,7 @@ struct Strip {
     OGRLineString axis;
     Geometry remaining;
     std::optional<double> beginSlope, endSlope;
+    bool first=false, last=false; // 标出原航段的两个端点，排除内部细分接缝。
 
     // 使用球面里程定标纵轴。绕端点的圆形检查区同时覆盖转角和终点外缘。
     Strip(std::size_t index, double base, double meters, GeoPoint a, GeoPoint b, double corridor)

@@ -9,8 +9,19 @@ using LoadChart = std::function<DayChart(const Cell&, const CancelCheck&)>;
 
 // 建图和原始几何检查共用选图顺序、疏浚水深和限制物识别规则。
 std::vector<const Cell*> ordered(const Catalog& catalog);
-std::optional<double> dredgedDepth(const FeatureInfo& info);
 bool validOptions(RiskOptions options);
+
+// 仅 Sufficient 可作为搜索水域。缺值与跨阈值的区间在诊断中分别说明。
+enum class DepthState { Sufficient, Insufficient, Uncertain, Missing, Invalid };
+struct DepthRange {
+    DepthState state;
+    std::optional<double> lower, upper;
+};
+bool exceedsDepth(double value,double limit);
+DepthRange assessDepth(std::optional<double> lower,std::optional<double> upper,double limit);
+DepthRange dredgedDepth(const FeatureInfo& info,double limit);
+void describeDepth(RiskItem& item,DepthRange range,double limit,bool dredged=false);
+void describeSounding(RiskItem& item,double value,double limit);
 
 // 普通限制使用整条要素；固定桥只在经核验的局部窗口内单独检查。
 struct Passage {

@@ -20,6 +20,8 @@ struct RoutePlan {
     // 失败时定位原始指定点序列，序号从零起算。仅有网格推断时不虚构海图记录。
     std::optional<std::size_t> blockedWaypoint;
     std::optional<RiskItem> conflict;
+    // 指定点或搜索受阻时可附完整的指定点直连报告。含旧自动点的原稿须另查。
+    std::shared_ptr<const RiskReport> directCheck;
 };
 using PlanProgress = std::function<void(PlanStage,std::size_t,std::size_t)>;
 
