@@ -107,6 +107,41 @@ private slots:
         window.reset();
     }
 
+    // 新建时使用小艇预设，不经手填直接生成候选。改值后跨面板和重开都沿用同一草稿。
+    void smallBoatDefaults()
+    {
+        pick(east);
+        pick(finish);
+        QTRY_VERIFY(reachable(open));
+        QTest::mouseClick(open,Qt::LeftButton);
+        auto* beam=window->findChild<QDoubleSpinBox*>("routeBeam");
+        auto* air=window->findChild<QDoubleSpinBox*>("routeAirDraft");
+        auto* reserve=window->findChild<QDoubleSpinBox*>("routeOverheadMargin");
+        auto* check=window->findChild<QAbstractButton*>("simulationCheck");
+        QVERIFY(beam && air && reserve && check);
+        QTRY_VERIFY(reachable(run));
+        QCOMPARE(draft->value(),.80);
+        QCOMPARE(allowance->value(),.20);
+        QCOMPARE(corridor->value(),2.);
+        QCOMPARE(beam->value(),2.50);
+        QCOMPARE(air->value(),1.60);
+        QCOMPARE(reserve->value(),.50);
+        QTest::mouseClick(run,Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(finished(),30000);
+        QVERIFY2(reachable(apply),qPrintable(message->text()));
+        QTest::mouseClick(discard,Qt::LeftButton);
+        QTRY_VERIFY(reachable(check));
+        QTest::mouseClick(check,Qt::LeftButton);
+        draft->setValue(.65);
+        reserve->setValue(0.);
+        QTest::keyClick(window.get(),Qt::Key_Escape);
+        QTRY_VERIFY(!panel->isVisible() && reachable(open));
+        QTest::mouseClick(open,Qt::LeftButton);
+        QTRY_VERIFY(reachable(run));
+        QCOMPARE(draft->value(),.65);
+        QCOMPARE(reserve->value(),0.);
+    }
+
     // 同一条穿陆直线先因水深阈值过高失败，再用符合起终点条件的参数规划。
     void detourAndReplay()
     {
@@ -118,7 +153,11 @@ private slots:
         QTRY_VERIFY(reachable(open));
         QTest::mouseClick(open,Qt::LeftButton);
         QTRY_VERIFY(panel->isVisible() && draft->isVisible());
+        draft->setValue(draft->minimum());
         QVERIFY(!run->isEnabled());
+        auto* beam=window->findChild<QDoubleSpinBox*>("routeBeam");
+        QVERIFY(beam);
+        beam->setValue(beam->minimum());
         draft->setValue(6.);
         allowance->setValue(.5);
         corridor->setValue(0.);

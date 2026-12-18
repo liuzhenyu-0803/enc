@@ -196,12 +196,12 @@ private slots:
         draft->setValue(2.);
         allowance->setValue(.5);
         // 加上半船宽仍按原样例的 15 米单侧检查带规划。
-        corridor->setValue(13.75);
+        corridor->setValue(13.50);
         QTRY_VERIFY(reachable(beam) && reachable(airDraft) && reachable(overheadMargin));
-        QCOMPARE(beam->value(),0.);
-        QCOMPARE(airDraft->value(),0.);
-        QCOMPARE(overheadMargin->value(),-.01);
-        beam->setValue(2.50);
+        QCOMPARE(beam->value(),2.50);
+        QCOMPARE(airDraft->value(),1.60);
+        QCOMPARE(overheadMargin->value(),.50);
+        beam->setValue(3.);
         airDraft->setValue(4.25);
         overheadMargin->setValue(.4);
         QVERIFY(click("routePlanRun"));
@@ -254,8 +254,8 @@ private slots:
         QVERIFY(click("simulationAuto"));
         QCOMPARE(draft->value(),2.);
         QCOMPARE(allowance->value(),.5);
-        QCOMPARE(corridor->value(),13.75);
-        QCOMPARE(beam->value(),2.50);
+        QCOMPARE(corridor->value(),13.50);
+        QCOMPARE(beam->value(),3.);
         QCOMPARE(airDraft->value(),4.25);
         QCOMPARE(overheadMargin->value(),.4);
         auto* planning=window->findChild<QLabel*>("routePlanStatus");

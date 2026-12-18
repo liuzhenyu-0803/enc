@@ -54,7 +54,14 @@ void SimulationPanel::bindLibrary()
     connect(back_,&QPushButton::clicked,this,&SimulationPanel::showLibrary);
     connect(save_,&QPushButton::clicked,this,[this]{ saveRoute(false); });
     connect(copy_,&QPushButton::clicked,this,[this]{ saveRoute(true); });
-    library_->onNew=[this] { if (confirmLeave()) loadRoute({}); };
+    library_->onNew=[this] {
+        if (!confirmLeave()) return;
+        // 新建时预填小型机动艇的模拟值，单位为米。已保存航线和历史样例各自恢复船况。
+        SavedRoute draft;
+        draft.options={.80,.20,2.,    // 吃水、水深预留、单侧距离
+                       2.50,1.60,.50}; // 船宽、水上高度、净空预留
+        loadRoute(draft);
+    };
     library_->onResume=[this] { showRoute(); };
     library_->onOpen=[this](const SavedRoute& chosen) {
         const auto before=saved_.revision;

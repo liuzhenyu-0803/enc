@@ -105,8 +105,17 @@ private slots:
         QVERIFY(panel && draft && allowance && corridor && run && close && locate && insert &&
                 parameters && status && results);
         QTRY_VERIFY(panel->isVisible());
+        QTRY_VERIFY(reachable(run));
+        QCOMPARE(draft->value(),.80);
+        QCOMPARE(allowance->value(),.20);
+        QCOMPARE(corridor->value(),2.);
+        // 手动清空必填参数后仍要阻止检查，不在重开或编辑时覆盖用户输入。
+        corridor->setValue(corridor->minimum());
         QVERIFY(!run->isEnabled());
-        // 按真实键盘路径输入，未填参数不能静默使用默认船况。
+        // 复现历史港图按中心线向两侧各检查 15 米的场景。
+        auto* beam=window.findChild<QDoubleSpinBox*>("routeBeam");
+        QVERIFY(beam);
+        beam->setValue(beam->minimum());
         const auto fill=[](QDoubleSpinBox* input,const QString& text) {
             input->setFocus();
             input->selectAll();

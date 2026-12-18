@@ -89,7 +89,7 @@ RouteCheckPanel::~RouteCheckPanel()
     worker_.waitForDone();
 }
 
-// 未填写的状态与明确输入零分开，不替用户指定船舶参数。
+// 保留未填状态与明确输入零的区别。船况由当前航线统一提供。
 void RouteCheckPanel::buildParameters(QVBoxLayout* body)
 {
     parameters_=new QPushButton;
