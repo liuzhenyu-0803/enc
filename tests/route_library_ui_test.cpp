@@ -46,7 +46,8 @@ class RouteLibraryUiTest final : public QObject {
     QDoubleSpinBox *speed=nullptr,*draft=nullptr,*allowance=nullptr,*corridor=nullptr;
     QDoubleSpinBox *beam=nullptr,*airDraft=nullptr,*overheadMargin=nullptr;
     QComboBox* rate=nullptr;
-    QLabel *metrics=nullptr,*note=nullptr;
+    QLabel* metrics=nullptr;
+    QAbstractButton *check=nullptr,*play=nullptr,*save=nullptr;
 
     // 通过稳定的对象名定位操作，按钮文案可随阶段改变。
     QAbstractButton* button(const char* id) const
@@ -74,12 +75,14 @@ class RouteLibraryUiTest final : public QObject {
         airDraft=window->findChild<QDoubleSpinBox*>("routeAirDraft");
         overheadMargin=window->findChild<QDoubleSpinBox*>("routeOverheadMargin");
         metrics=window->findChild<QLabel*>("simulationMetrics");
-        note=window->findChild<QLabel*>("simulationNote");
+        check=button("simulationCheck");
+        play=button("simulationPlay");
+        save=button("routeSave");
         auto* library=window->findChild<QWidget*>("routeLibrary");
         auto* entry=button("simulationButton");
         if (!map || !list || !search || !name || !rate || !speed || !draft || !allowance ||
-            !corridor || !beam || !airDraft || !overheadMargin || !metrics || !note ||
-            !entry || !library || !button("simulationPlay")) return false;
+            !corridor || !beam || !airDraft || !overheadMargin || !metrics || !check ||
+            !entry || !library || !play || !save) return false;
         if (!window->replayReferenceScene("simulation",true)) return false;
         return QTest::qWaitFor([&] {
             return entry->isChecked() && library->isVisible() && reachable(button("routeNew")) &&
@@ -98,11 +101,14 @@ class RouteLibraryUiTest final : public QObject {
         connect(&timer,&QTimer::timeout,this,[&] {
             auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
             if (!dialog) return;
-            if (!answered && !newName.isEmpty()) {
+            if (!answered && (!newName.isEmpty() || answer==QMessageBox::Cancel)) {
                 if (auto* input=qobject_cast<QInputDialog*>(dialog)) {
                     answered=true;
-                    input->setTextValue(newName);
-                    input->accept();
+                    if (answer==QMessageBox::Cancel) input->reject();
+                    else {
+                        input->setTextValue(newName);
+                        input->accept();
+                    }
                     return;
                 }
             }
@@ -124,7 +130,7 @@ class RouteLibraryUiTest final : public QObject {
         return !unexpected && answered==(answer!=QMessageBox::NoButton || !newName.isEmpty());
     }
 
-    // 所有点可删除，只有非终点可以在后面插点。
+    // 列表管理已有航点，新增途经点由地图编辑器处理。
     bool changePoint(int row,const char* action)
     {
         bool clicked=false;
@@ -135,11 +141,12 @@ class RouteLibraryUiTest final : public QObject {
             auto* points=dialog->findChild<QListWidget*>("routePointList");
             auto* control=dialog->findChild<QAbstractButton*>(action);
             auto* remove=dialog->findChild<QAbstractButton*>("routePointRemove");
-            auto* insert=dialog->findChild<QAbstractButton*>("routePointInsert");
-            if (points && control && remove && insert && row<points->count()) {
+            auto* move=dialog->findChild<QAbstractButton*>("routePointMove");
+            auto* close=dialog->findChild<QAbstractButton*>("routePointClose");
+            if (points && control && remove && move && close && row<points->count() &&
+                !dialog->findChild<QAbstractButton*>("routePointInsert")) {
                 points->setCurrentRow(row);
-                const bool last=row+1==points->count();
-                if (remove->isEnabled() && insert->isEnabled()==!last && reachable(control)) {
+                if (reachable(move) && reachable(remove) && reachable(close) && reachable(control)) {
                     clicked=true;
                     QTest::mouseClick(control,Qt::LeftButton);
                     return;
@@ -151,7 +158,8 @@ class RouteLibraryUiTest final : public QObject {
         if (!QTest::qWaitFor([&]{return reachable(open);})) return false;
         timer.start(20);
         QTest::mouseClick(open,Qt::LeftButton);
-        return clicked;
+        // 模态窗口退出后，要等系统把快捷键焦点还给主窗口。
+        return clicked && QTest::qWaitForWindowActive(window.get());
     }
 
     // 只在显式指定目录时采集整窗图片。
@@ -180,8 +188,7 @@ private slots:
         QVERIFY(capture("home"));
         QVERIFY(click("routeNew"));
         QTRY_VERIFY(reachable(name) && reachable(speed));
-        QVERIFY(!reachable(button("routeFinish")));
-        QVERIFY(!button("simulationPlay")->isVisible() && !rate->isVisible());
+        QVERIFY(!save->isEnabled() && !play->isEnabled() && !rate->isVisible());
         const auto title=tr("费里角 · 港内试航");
         replaceText(name,title);
         speed->setValue(15.5);
@@ -189,10 +196,14 @@ private slots:
         const auto crossing=enc::reference::demoPoint(*map,{-76.578977,39.216081});
         QTRY_VERIFY_WITH_TIMEOUT(enc::reference::demoHitNear(*map,crossing,"LNDARE",618,1),30000);
         QTest::mouseClick(map,Qt::LeftButton,Qt::NoModifier,enc::reference::demoPoint(*map,{-76.58055,39.21520}));
-        QVERIFY(!reachable(button("routeFinish")));
+        QVERIFY(!save->isEnabled() && !play->isEnabled());
         QTest::mouseClick(map,Qt::LeftButton,Qt::NoModifier,enc::reference::demoPoint(*map,{-76.57680,39.21730}));
         const auto direct=metrics->text();
+        QTRY_VERIFY(reachable(save) && reachable(play));
         QVERIFY(click("simulationAuto"));
+        QVERIFY(!save->isEnabled() && !play->isEnabled());
+        QVERIFY(!draft->isVisible() && click("routeCheckParameters"));
+        QTRY_VERIFY(reachable(draft));
         draft->setValue(2.);
         allowance->setValue(.5);
         // 加上半船宽仍按原样例的 15 米单侧检查带规划。
@@ -206,12 +217,12 @@ private slots:
         overheadMargin->setValue(.4);
         QVERIFY(click("routePlanRun"));
         QTRY_VERIFY_WITH_TIMEOUT(reachable(button("routePlanApply")),30000);
-        QVERIFY(!reachable(button("routeFinish")));
+        QVERIFY(!save->isEnabled() && !play->isEnabled());
         QVERIFY(click("routePlanApply"));
-        QTRY_VERIFY(metrics->text()!=direct && reachable(button("routeFinish")));
-        QVERIFY(!button("simulationPlay")->isVisible() && !rate->isVisible());
+        QTRY_VERIFY(metrics->text()!=direct && reachable(save) && reachable(play) && reachable(check));
+        QVERIFY(!rate->isVisible());
         const auto planned=metrics->text();
-        const auto report=note->text();
+        const auto report=check->toolTip();
         QVERIFY(report.contains(tr("未发现匹配项")) || report.contains(tr("已复查")));
         QVERIFY(capture("edit"));
 
@@ -223,19 +234,50 @@ private slots:
         QVERIFY(click("routeResume"));
         QTRY_COMPARE(name->text(),title);
         QCOMPARE(metrics->text(),planned);
-        QVERIFY(click("routeFinish"));
-        QTRY_VERIFY(reachable(button("simulationPlay")) && reachable(button("routeSave")));
+        QTRY_VERIFY(reachable(play) && reachable(save));
         QVERIFY(!rate->isVisible() && !button("simulationStop")->isVisible());
-        QVERIFY(capture("finish"));
+        // 草稿试播不写入航线库，结束后恢复名称、航程、风险摘要及编辑入口。
+        QVERIFY(click("simulationPlay"));
+        QTRY_VERIFY(reachable(button("simulationStop")) && !save->isVisible());
+        QVERIFY(click("simulationStop"));
+        QTRY_VERIFY(reachable(name) && reachable(save) && reachable(check));
+        QCOMPARE(name->text(),title);
+        QCOMPARE(metrics->text(),planned);
+        QCOMPARE(check->toolTip(),report);
+        QString error;
+        QVERIFY(RouteStore().list(error).empty() && error.isEmpty());
         QVERIFY(click("routeSave"));
-        QTRY_VERIFY(!button("routeSave")->isEnabled() && reachable(button("routeSaveAs")));
+        QTRY_VERIFY(!save->isVisible() && reachable(button("routeSaveAs")) && reachable(button("routeEdit")));
+        QVERIFY(!name->isVisible() && speed->isReadOnly() && reachable(button("routeFit")));
+        QCOMPARE(check->text(),tr("航线检查"));
+        QCOMPARE(check->toolTip(),report);
         QVERIFY(capture("ready"));
+        // 窄窗内仍能打开检查面板和已保存航线的各个操作。
+        const auto wide=window->size();
+        window->resize(460,380);
+        for (const auto* action:{"routeEdit","routeFit","routeSaveAs","simulationPlay","simulationCheck"})
+            QTRY_VERIFY2(reachable(button(action)),action);
+        // 查看全程时按底栏上方的实际可见区域取景，起点和终点不能落在浮层下。
+        QVERIFY(click("routeFit"));
+        const auto* controls=window->findChild<QWidget*>("simulationPanel");
+        QVERIFY(controls);
+        const auto onMap=[&](enc::GeoPoint point) {
+            const auto pos=enc::reference::demoPoint(*map,point);
+            return map->rect().contains(pos) && pos.y()<controls->y();
+        };
+        QTRY_VERIFY(onMap({-76.58055,39.21520}) && onMap({-76.57680,39.21730}));
+        QVERIFY(capture("compact-ready"));
+        window->resize(wide);
+        QVERIFY(click("routeFit"));
         QVERIFY(click("simulationPlay"));
         QTRY_VERIFY(reachable(rate) && reachable(button("simulationStop")));
         QVERIFY(!reachable(button("routeEdit")));
         QVERIFY(capture("play"));
         QVERIFY(click("simulationStop"));
         QTRY_VERIFY(reachable(button("routeEdit")) && !rate->isVisible());
+        QVERIFY(!name->isVisible() && !save->isVisible() && reachable(check));
+        QCOMPARE(metrics->text(),planned);
+        QCOMPARE(check->toolTip(),report);
 
         // 新窗口只应从文件恢复输入参数与航线，不得复用上一次图幅的复查结论。
         QVERIFY(openWindow());
@@ -244,14 +286,33 @@ private slots:
         const auto id=list->item(0)->data(Qt::UserRole).toString();
         QVERIFY(!id.isEmpty());
         QVERIFY(click("routeOpen"));
-        QTRY_VERIFY(reachable(button("simulationPlay")));
+        QTRY_VERIFY(reachable(play) && reachable(check));
+        QCOMPARE(check->text(),tr("航线检查"));
+        QCOMPARE(check->toolTip(),tr("未检查"));
+        // 在查看状态调整检查参数会进入编辑，恢复参数后无需重写文件。
+        QVERIFY(click("simulationCheck"));
+        QVERIFY(!draft->isVisible() && click("routeCheckParameters"));
+        QTRY_VERIFY(reachable(draft));
+        const auto savedDraft=draft->value();
+        draft->setValue(savedDraft+.1);
+        QTRY_VERIFY(reachable(name) && reachable(save) && save->text()==tr("保存修改"));
+        draft->setValue(savedDraft);
+        QVERIFY(click("routeCheckClose"));
+        QVERIFY(save->text()==tr("结束编辑") && click("routeSave"));
+        // 没有改动时可以直接返回查看，不产生新的保存操作。
+        QVERIFY(click("routeEdit"));
+        QTRY_VERIFY(reachable(save) && save->text()==tr("结束编辑") && !button("routeSaveAs")->isVisible());
+        QVERIFY(click("routeSave"));
+        QTRY_VERIFY(reachable(button("routeEdit")) && !save->isVisible());
         QVERIFY(click("routeEdit"));
         QTRY_VERIFY(reachable(name));
         QCOMPARE(name->text(),title);
         QCOMPARE(metrics->text(),planned);
         QCOMPARE(speed->value(),15.5);
-        QVERIFY(note->text()!=report);
+        QVERIFY(check->toolTip()!=report);
         QVERIFY(click("simulationAuto"));
+        QVERIFY(!draft->isVisible() && click("routeCheckParameters"));
+        QTRY_VERIFY(reachable(draft));
         QCOMPARE(draft->value(),2.);
         QCOMPARE(allowance->value(),.5);
         QCOMPARE(corridor->value(),13.50);
@@ -259,7 +320,7 @@ private slots:
         QCOMPARE(airDraft->value(),4.25);
         QCOMPARE(overheadMargin->value(),.4);
         auto* planning=window->findChild<QLabel*>("routePlanStatus");
-        QVERIFY(planning && planning->text().contains(tr("保留起点和终点")));
+        QVERIFY(planning && !planning->isVisible());
         // 净空和船宽参数各自影响脏状态，恢复原值后无需重复保存。
         auto* state=window->findChild<QLabel*>("routeSaveState");
         QVERIFY(state && state->text()==tr("已保存"));
@@ -272,7 +333,12 @@ private slots:
         }
         QVERIFY(click("routeCheckClose"));
         speed->setValue(11.5);
-        QVERIFY(click("routeFinish"));
+        QTRY_VERIFY(reachable(save) && save->text()==tr("保存修改") && reachable(button("routeSaveAs")));
+        window->resize(460,380);
+        for (const auto* action:{"routePoints","simulationVia","simulationAuto","routeSaveAs","simulationPlay","routeSave"})
+            QTRY_VERIFY2(reachable(button(action)),action);
+        QVERIFY(capture("compact-edit"));
+        window->resize(wide);
         QVERIFY(click("routeSave"));
         QVERIFY(click("routeLibraryBack"));
         QTRY_VERIFY(reachable(list));
@@ -322,7 +388,7 @@ private slots:
         QCOMPARE(speed->value(),11.5);
     }
 
-    // 在地图和列表间往返，确认取消、撤销、选择指定航段和关闭保护都能保留原稿。
+    // 在地图和列表间往返，确认加点、重选、删除、撤销和关闭保护都能保留原稿。
     void editWaypoints()
     {
         QVERIFY(openWindow());
@@ -341,12 +407,14 @@ private slots:
         pick(170,8);
         const auto direct=metrics->text();
         QVERIFY(changePoint(1,"routePointMove"));
-        QVERIFY(!reachable(button("routeFinish")));
+        QVERIFY(!save->isEnabled() && !play->isEnabled() && !check->isEnabled());
         pick(120,-60);
         QVERIFY(metrics->text()!=direct);
-        QVERIFY(click("simulationUndo"));
+        QTest::keyClick(window.get(),Qt::Key_Z,Qt::ControlModifier);
         QCOMPARE(metrics->text(),direct);
-        QVERIFY(changePoint(0,"routePointInsert"));
+        QVERIFY(changePoint(0,"routePointClose"));
+        QCOMPARE(metrics->text(),direct);
+        QVERIFY(click("simulationVia"));
         pick(0,-144);
         const auto turn=metrics->text();
         QVERIFY(turn!=direct);
@@ -354,12 +422,34 @@ private slots:
         QCOMPARE(metrics->text(),direct);
         QVERIFY(click("simulationUndo"));
         QCOMPARE(metrics->text(),turn);
-        QVERIFY(click("simulationClear"));
-        QVERIFY(!reachable(button("routeFinish")));
+        // 窄窗中的清空入口只在航点列表内。关闭列表后可一键恢复整条草稿。
+        const auto normalSize=window->size();
+        window->resize(460,380);
+        QTRY_VERIFY(reachable(button("routePoints")));
+        QVERIFY(!button("simulationClear"));
+        QVERIFY(changePoint(1,"simulationClear"));
+        QVERIFY(!QApplication::activeModalWidget());
+        auto* message=window->findChild<QLabel*>("routeUndoMessage");
+        QVERIFY(message && message->isVisible() && message->text()==tr("已清空航点"));
+        QVERIFY(!save->isEnabled() && !play->isEnabled());
         QVERIFY(click("simulationUndo"));
         QCOMPARE(metrics->text(),turn);
+        QVERIFY(!message->isVisible());
+        window->resize(normalSize);
+        QTRY_COMPARE(map->rect().center(),center);
 
-        // 点击关闭后选择取消，窗口、编辑内容和模拟门槛必须全部保持原样。
+        // 新的选点不能继续显示针对旧草稿的清空提示。两次键盘撤销依次恢复两份快照。
+        QVERIFY(changePoint(0,"simulationClear"));
+        QVERIFY(reachable(button("simulationUndo")));
+        pick(-165,-75);
+        QVERIFY(!message->isVisible() && !button("simulationUndo")->isVisible());
+        QVERIFY(reachable(button("routePoints")));
+        QTest::keyClick(window.get(),Qt::Key_Z,Qt::ControlModifier);
+        QVERIFY(!reachable(button("routePoints")));
+        QTest::keyClick(window.get(),Qt::Key_Z,Qt::ControlModifier);
+        QCOMPARE(metrics->text(),turn);
+
+        // 点击关闭后选择取消，窗口、编辑内容和试播、保存入口必须全部保持原样。
         bool cancelled=false;
         QTimer timer;
         connect(&timer,&QTimer::timeout,this,[&] {
@@ -372,9 +462,12 @@ private slots:
         timer.start(25);
         QVERIFY(!window->close() && cancelled);
         timer.stop();
-        QVERIFY(reachable(button("routeFinish")) && !button("simulationPlay")->isVisible());
+        QVERIFY(reachable(save) && reachable(play));
         QCOMPARE(metrics->text(),turn);
-        QVERIFY(click("routeFinish"));
+        // 取消命名保留未命名草稿，重试保存后才进入查看页。
+        QVERIFY(click("routeSave",QMessageBox::Cancel));
+        QTRY_VERIFY(reachable(name) && name->text().isEmpty() && reachable(save) && reachable(play));
+        QCOMPARE(metrics->text(),turn);
         QVERIFY(click("routeSave",QMessageBox::NoButton,tr("航点调整")));
         QVERIFY(click("routeSaveAs",QMessageBox::NoButton,tr("航点调整备选")));
         QCOMPARE(name->text(),tr("航点调整备选"));
@@ -382,6 +475,7 @@ private slots:
         // 模拟另一窗口写入后，回库重命名不能让旧草稿覆盖新版本。
         QVERIFY(click("routeEdit"));
         speed->setValue(14.);
+        const auto modified=metrics->text();
         RouteStore store;
         QString error;
         auto records=store.list(error);
@@ -394,10 +488,12 @@ private slots:
         QCOMPARE(list->count(),1);
         QVERIFY(click("routeRename",QMessageBox::NoButton,tr("新命名")));
         QVERIFY(click("routeResume"));
-        QVERIFY(click("routeFinish"));
         QVERIFY(click("routeSave",QMessageBox::Ok));
-        QVERIFY(reachable(button("routeSaveAs")));
+        QTRY_VERIFY(reachable(name) && reachable(save) && reachable(button("routeSaveAs")));
+        QCOMPARE(speed->value(),14.);
+        QCOMPARE(metrics->text(),modified);
         QVERIFY(click("routeSaveAs",QMessageBox::NoButton,tr("保留旧稿")));
+        QTRY_VERIFY(!save->isVisible() && reachable(button("routeEdit")));
         QVERIFY(click("routeLibraryBack"));
         replaceText(search,tr("新命名"));
         QCOMPARE(list->count(),1);
@@ -411,7 +507,7 @@ private slots:
         QCOMPARE(list->count(),1);
         QVERIFY(click("routeOpen",QMessageBox::Save));
         QCOMPARE(speed->value(),8.);
-        QVERIFY(reachable(button("simulationPlay")) && !button("routeSave")->isVisible());
+        QVERIFY(reachable(play) && !save->isVisible());
         QVERIFY(click("routeEdit"));
         speed->setValue(10.);
         QVERIFY(click("routeLibraryBack"));

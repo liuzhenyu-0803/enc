@@ -56,12 +56,14 @@ void SimulationPanel::removePoint(std::size_t index)
         generated_.back()=false;
     }
     syncRoute(true);
+    showUndoNotice(tr("已删除航点"));
 }
 
 // 列表同时显示手工和自动点。选择操作后关闭对话框，再由海图接收下一次点击。
 void SimulationPanel::editPoints()
 {
     if (route_.empty() || mode_!=Mode::Edit) return;
+    undoNotice_->hide();
     dismissPointMenu();
     dismissCheck();
     QDialog dialog(window());
@@ -77,6 +79,20 @@ void SimulationPanel::editPoints()
         "QPushButton:hover {background:#285262;} QPushButton:disabled {color:#789399;}"
         "QLabel {color:#c2dbe2;}"));
     auto* body=new QVBoxLayout(&dialog);
+    // 整条草稿的操作放在列表顶部，与下方选中航点的操作分开。
+    auto* header=new QHBoxLayout;
+    auto summary=tr("%1 个航点").arg(route_.size());
+    if (route_.size()>=2) {
+        const auto first=enc::nav::simulate({route_[0],route_[1]},1.,0);
+        summary+=tr("  ·  %1 段  ·  首段 %2°").arg(route_.size()-1).arg(qRound(first.bearingDegrees)%360);
+    }
+    header->addWidget(new QLabel(summary),1);
+    auto* clear=new QPushButton(tr("清空航点"));
+    clear->setObjectName("simulationClear");
+    clear->setAutoDefault(false);
+    clear->setStyleSheet("color:#ffb5a2;padding:0 12px;");
+    header->addWidget(clear);
+    body->addLayout(header);
     auto* list=new QListWidget;
     list->setObjectName("routePointList");
     list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -88,35 +104,38 @@ void SimulationPanel::editPoints()
         list->addItem(tr("%1    ·    累计 %2 米\n%3").arg(pointName(i)).arg(length,0,'f',0)
             .arg(coordinates(i)));
     }
-    body->addWidget(new QLabel(tr("重选位置后，该点将作为规划时的指定点。")));
     auto* actions=new QHBoxLayout;
     body->addLayout(actions);
-    const auto add=[actions,&dialog](const char* id,const QString& text,int action) {
+    const auto add=[this,actions,&dialog](const char* id,const QString& text,int action) {
         auto* b=new QPushButton(text);
         b->setObjectName(id);
         actions->addWidget(b);
-        QObject::connect(b,&QPushButton::clicked,&dialog,[&dialog,action]{dialog.done(action);});
+        connect(b,&QPushButton::clicked,&dialog,[&dialog,action]{dialog.done(action);});
         return b;
     };
-    enum {Move=2,Insert,Remove};
-    add("routePointMove",tr("重选位置"),Move);
-    auto* insert=add("routePointInsert",tr("在后插入"),Insert);
+    enum {Move=2,Remove,Clear};
+    connect(clear,&QPushButton::clicked,&dialog,[&dialog] { dialog.done(Clear); });
+    auto* move=add("routePointMove",tr("重选位置"),Move);
+    move->setToolTip(tr("重选后作为规划指定点"));
     auto* remove=add("routePointRemove",tr("删除航点"),Remove);
     remove->setStyleSheet("color:#ffb5a2;");
     add("routePointClose",tr("返回"),QDialog::Rejected);
-    connect(list,&QListWidget::currentRowChanged,&dialog,[=](int row) {
-        insert->setEnabled(row>=0 && row+1<list->count());
+    connect(list,&QListWidget::currentRowChanged,&dialog,[move,remove](int row) {
+        move->setEnabled(row>=0);
         remove->setEnabled(row>=0);
     });
     list->setCurrentRow(0);
     const int action=dialog.exec();
+    if (action==Clear) {
+        remember();
+        route_.clear();
+        generated_.clear();
+        syncRoute();
+        showUndoNotice(tr("已清空航点"));
+        return;
+    }
     const auto index=std::size_t(list->currentRow());
     if (index>=route_.size()) return;
     if (action==Remove) removePoint(index);
     else if (action==Move) movePoint(index);
-    else if (action==Insert && index+1<route_.size()) {
-        insertAt_=index+1;
-        via_->setChecked(true);
-        preview();
-    }
 }

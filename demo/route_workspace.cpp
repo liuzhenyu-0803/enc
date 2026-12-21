@@ -27,21 +27,24 @@ bool SimulationPanel::dirty() const
                        [](const auto& a,const auto& b){return a.lon==b.lon && a.lat==b.lat;});
 }
 
-// 显示保存状态，与检查结果和是否已经完成规划相互独立。
+// 未修改的已有航线可直接退出编辑。仅在可写入草稿时显示保存动作。
 void SimulationPanel::updateSavedState()
 {
     const bool pending=dirty(),exists=!saved_.id.isEmpty();
+    const bool edit=mode_==Mode::Edit,view=mode_==Mode::View;
     const auto label=name_->text().trimmed();
     title_->setText(label.isEmpty()?tr("未命名航线"):label);
     title_->setToolTip(title_->text().toHtmlEscaped());
     state_->setText(!exists?tr("未保存"):pending?tr("已修改"):tr("已保存"));
+    state_->setVisible(edit && pending);
     state_->setStyleSheet(pending?"color:#ffcf9d;":"color:#9bdecc;");
-    copy_->setVisible(exists && mode_==Mode::Ready);
-    save_->setVisible(mode_==Mode::Ready && pending);
-    save_->setEnabled(mode_==Mode::Ready && pending);
-    save_->setText(exists?tr("保存修改"):tr("保存航线"));
-    // 完成时突出保存，保存之后由开始模拟接替主操作。
-    const QString highlight=mode_==Mode::Ready && !pending ?
+    copy_->setVisible(exists && (view || (edit && pending && canUseRoute())));
+    copy_->setEnabled(canUseRoute());
+    save_->setVisible(edit && canUseRoute());
+    save_->setEnabled(edit && canUseRoute());
+    save_->setText(!exists?tr("保存"):pending?tr("保存修改"):tr("结束编辑"));
+    // 查看时强调开始模拟，编辑时优先展示保存入口。
+    const QString highlight=view ?
         QStringLiteral("QPushButton {background:#88e8ca;border-color:#88e8ca;color:#102b35;}"
                        "QPushButton:hover {background:#a3f6df;}"):QString();
     if (play_->styleSheet()!=highlight) play_->setStyleSheet(highlight);
@@ -50,10 +53,20 @@ void SimulationPanel::updateSavedState()
 // 取消新建和切换时保留当前航线。重命名或删除库中原件时，未保存的修改继续留在草稿中。
 void SimulationPanel::bindLibrary()
 {
-    connect(name_,&QLineEdit::textChanged,this,[this] { updateSavedState(); });
+    connect(name_,&QLineEdit::textChanged,this,[this] {
+        updateSavedState();
+        if (isVisible()) place(18);
+    });
     connect(back_,&QPushButton::clicked,this,&SimulationPanel::showLibrary);
-    connect(save_,&QPushButton::clicked,this,[this]{ saveRoute(false); });
-    connect(copy_,&QPushButton::clicked,this,[this]{ saveRoute(true); });
+    // 对话框取消或写入失败时留在原页面，便于更名、修改或另存。
+    const auto commit=[this](bool copy) {
+        if (!canUseRoute() || ((copy || dirty()) && !saveRoute(copy))) return;
+        dismissCheck();
+        mode_=Mode::View;
+        preview();
+    };
+    connect(save_,&QPushButton::clicked,this,[commit]{ commit(false); });
+    connect(copy_,&QPushButton::clicked,this,[commit]{ commit(true); });
     library_->onNew=[this] {
         if (!confirmLeave()) return;
         // 新建时预填小型机动艇的模拟值，单位为米。已保存航线和历史样例各自恢复船况。
@@ -90,6 +103,7 @@ void SimulationPanel::bindLibrary()
 // 返回库只切换页面，不清空未保存内容，也不让原航线的图标继续接受点击。
 void SimulationPanel::showLibrary()
 {
+    undoNotice_->hide();
     cancelDrag();
     dismissPointMenu();
     dismissCheck();
@@ -102,7 +116,7 @@ void SimulationPanel::showLibrary()
     place(18);
 }
 
-// 所有编辑和完成操作都在地图上执行，打开库时独立隐藏。
+// 编辑和查看都复用地图，打开库时独立隐藏。
 void SimulationPanel::showRoute()
 {
     inLibrary_=false;
@@ -120,6 +134,7 @@ void SimulationPanel::activate(bool active)
     if (!active) map_->setCursor(Qt::OpenHandCursor);
     active_=active;
     if (!active) {
+        undoNotice_->hide();
         if (mode_==Mode::Playing) togglePlayback();
         dismissCheck();
         hide();
@@ -147,12 +162,12 @@ void SimulationPanel::resetWorkspace()
     if (active_) showLibrary();
 }
 
-// 打开已保存版本直接进入完成页。恢复图面后再按航线范围取景。
+// 打开已保存版本时只读查看，恢复图面后再按航线范围取景。
 void SimulationPanel::loadRoute(const SavedRoute& record)
 {
     dismissCheck();
     saved_=record;
-    mode_=record.id.isEmpty()?Mode::Edit:Mode::Ready;
+    mode_=record.id.isEmpty()?Mode::Edit:Mode::View;
     route_=record.points;
     generated_=record.generated;
     history_.clear();

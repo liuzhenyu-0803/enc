@@ -178,7 +178,7 @@ void RouteCheckPanel::publish(std::shared_ptr<const RiskReport> report,bool veri
     }
     const QSignalBlocker blocker(filter_);
     filter_->clear();
-    filter_->addItem(tr("全部 %1 项   ·   %2").arg(report_->items.size()).arg(cells),-1);
+    filter_->addItem(tr("全部 %1 项").arg(report_->items.size()),-1);
     QStringList breakdown;
     for (auto level:priority) {
         const int i=int(level);
@@ -191,7 +191,11 @@ void RouteCheckPanel::publish(std::shared_ptr<const RiskReport> report,bool veri
     if (incomplete) summary=counts[int(RiskLevel::Danger)]?breakdown.first()+tr(" · 资料不足"):tr("资料不足 · 待核实");
     if (verified && !incomplete) summary=tr("已复查 · %1").arg(breakdown.first());
     if (verified && incomplete) summary=tr("水深待核实 %1 项").arg(counts[int(RiskLevel::Unknown)]);
-    status(breakdown.join(tr("    ")),summary,counts[int(RiskLevel::Clear)]!=int(report_->items.size()));
+    // 默认筛选项兼作统计行，选中等级后不再重复显示整份报告的统计。
+    const auto totals=breakdown.join(tr("   "));
+    filter_->setItemText(0,tr("全部 %1  ·  %2").arg(report_->items.size()).arg(totals));
+    filter_->setToolTip(tr("%1   ·   %2").arg(totals,cells));
+    status({},summary,counts[int(RiskLevel::Clear)]!=int(report_->items.size()));
     parameters_->setChecked(false);
     results_->setVisible(!planning_);
     populate();
@@ -216,8 +220,8 @@ void RouteCheckPanel::populate()
             auto name=kindName(r);
             if (name.endsWith(prefix)) name.chop(prefix.size());
             auto text=tr("%1  %2").arg(prefix,name);
-            if (located) text+=tr("   第 %1 段 · %2").arg(r.leg+1).arg(mileage(r.fromMeters));
-            if (r.depth && !depthRecord(r)) text+=tr("   标深 %1 m").arg(*r.depth);
+            // 列表只负责辨认问题和航段，里程范围与标深在选中后的详情中分开标注。
+            if (located) text+=tr("   第 %1 段").arg(r.leg+1);
             auto* item=new QListWidgetItem(text,list_);
             item->setToolTip(QStringLiteral("<qt>")+text.toHtmlEscaped()+QStringLiteral("</qt>"));
             item->setData(Qt::UserRole,int(r.kind));
@@ -390,11 +394,10 @@ void RouteCheckPanel::showFailure(const RoutePlan& plan)
                        .arg(kindName(*first),mileage(first->fromMeters));
         }
     }
-    lines<<tr("未生成候选。原航线仍可编辑和模拟。");
     planStatus_->setStyleSheet(QStringLiteral("color:%1;font-size:14px;font-weight:600;").arg(levelColor(level).name()));
     planStatus_->setText(title);
     planDetail_->setText(lines.join(QChar::LineFeed));
-    parameters_->setChecked(!located);
+    parameters_->setChecked(!ready() || options().corridor<=0);
 }
 
 // 收起面板时会清空失败信息，先记下经过映射的原稿下标，再由编辑器执行显式请求。

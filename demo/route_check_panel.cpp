@@ -30,7 +30,9 @@ RouteCheckPanel::RouteCheckPanel(SimulationOverlay* overlay,QWidget* parent)
         "QLabel#routeCheckStatus {font-size:14px;font-weight:600;}"
         "QWidget#checkBody {background:#102934;}"
         "QPushButton {font-size:13px;min-height:34px;padding:0 8px;border-radius:8px;}"
-        "QPushButton#routeCheckParameters {text-align:left;background:#173844;color:#acecde;border:0;}"
+        "QPushButton#routeCheckParameters {text-align:left;background:#173844;color:#acecde;border:0;min-height:40px;}"
+        "QPushButton#routeCheckClose {font-size:22px;background:transparent;border:0;min-width:22px;}"
+        "QPushButton#routeCheckClose:hover {background:#255461;}"
         "QDoubleSpinBox,QComboBox {min-height:33px;padding-left:4px;}"
         "QListWidget::item {padding:5px 4px;border-bottom:1px solid #31535e;}"
         "QListWidget::item:selected {background:#275863;border-left:3px solid #89e7d4;}"
@@ -43,10 +45,17 @@ RouteCheckPanel::RouteCheckPanel(SimulationOverlay* overlay,QWidget* parent)
     auto* header=new QHBoxLayout;
     title_=new QLabel(tr("航线检查"),this);
     title_->setObjectName("checkTitle");
-    auto* close=new QPushButton(tr("收起"),this);
+    auto* scope=new QLabel(tr("仅供模拟，不可实航"),this);
+    scope->setObjectName("checkHint");
+    scope->setToolTip(tr("未计潮汐、船舶操纵、实时交通及完整通航规则。"));
+    auto* close=new QPushButton(QStringLiteral("×"),this);
     close->setObjectName("routeCheckClose");
+    close->setAccessibleName(tr("收起"));
+    close->setToolTip(tr("收起"));
+    close->setCursor(Qt::PointingHandCursor);
     connect(close,&QPushButton::clicked,this,&RouteCheckPanel::dismiss);
     header->addWidget(title_,1);
+    header->addWidget(scope);
     header->addWidget(close);
     box->addLayout(header);
     scroll_=new QScrollArea(this);
@@ -66,10 +75,6 @@ RouteCheckPanel::RouteCheckPanel(SimulationOverlay* overlay,QWidget* parent)
     buildResults(body);
     scroll_->setWidget(page);
     box->addWidget(scroll_,1);
-    auto* scope=new QLabel(tr("仅供模拟，不能用于实航。未计潮汐、船舶操纵、实时交通及完整通航规则。"),this);
-    scope->setObjectName("checkHint");
-    scope->setWordWrap(true);
-    box->addWidget(scope);
     run_=new QPushButton(this);
     run_->setObjectName("routeCheckRun");
     run_->setProperty("primary",true);
@@ -95,7 +100,14 @@ void RouteCheckPanel::buildParameters(QVBoxLayout* body)
     parameters_=new QPushButton;
     parameters_->setObjectName("routeCheckParameters");
     parameters_->setCheckable(true);
-    parameters_->setChecked(true);
+    parameters_->setCursor(Qt::PointingHandCursor);
+    // 折叠标记靠右固定，整个摘要都是可点区域。
+    auto* rowHeader=new QHBoxLayout(parameters_);
+    rowHeader->setContentsMargins(0,0,10,0);
+    auto* toggle=new QLabel(QStringLiteral("＋"),parameters_);
+    toggle->setAttribute(Qt::WA_TransparentForMouseEvents);
+    toggle->setStyleSheet("font-size:16px;color:#acecde;");
+    rowHeader->addWidget(toggle,0,Qt::AlignRight);
     body->addWidget(parameters_);
     fields_=new QWidget;
     auto* fields=new QVBoxLayout(fields_);
@@ -111,11 +123,11 @@ void RouteCheckPanel::buildParameters(QVBoxLayout* body)
         column->addWidget(new QLabel(title));
         auto* input=new QDoubleSpinBox;
         input->setObjectName(id);
-        input->setAccessibleName(title);
+        input->setAccessibleName(tr("%1（米）").arg(title));
         input->setDecimals(2);
         input->setRange(minimum-.01,maximum);
         input->setValue(input->minimum());
-        input->setSpecialValueText(tr("未填写"));
+        input->setSpecialValueText(QStringLiteral("—"));
         input->setSingleStep(.1);
         input->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
         input->setMinimumWidth(70);
@@ -123,27 +135,58 @@ void RouteCheckPanel::buildParameters(QVBoxLayout* body)
         input->setAlignment(Qt::AlignCenter);
         input->setToolTip(tr("范围 %1 至 %2 米").arg(minimum).arg(maximum));
         connect(input,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this] {
-            invalidate(tr("参数已改动，请重新检查。"));
+            invalidate(tr("参数已更新"));
+            if (planning_) {
+                const auto p=options();
+                overlay_->setCorridor(p.corridor>=0?p.halfWidth():0.);
+            }
         });
         column->addWidget(input);
         row->addLayout(column,1);
         return input;
     };
-    draft_=add(basic,"routeDraft",tr("吃水 (m)"),.01,100);
-    allowance_=add(basic,"routeAllowance",tr("水深预留 (m)"),0,100);
-    corridor_=add(basic,"routeCorridor",tr("单侧距离 (m)"),0,5000);
-    beam_=add(vessel,"routeBeam",tr("船宽 (m)"),.01,200);
-    airDraft_=add(vessel,"routeAirDraft",tr("水上高度 (m)"),.01,300);
-    overheadMargin_=add(vessel,"routeOverheadMargin",tr("净空预留 (m)"),0,100);
+    draft_=add(basic,"routeDraft",tr("吃水"),.01,100);
+    allowance_=add(basic,"routeAllowance",tr("水深预留"),0,100);
+    corridor_=add(basic,"routeCorridor",tr("单侧距离"),0,5000);
+    beam_=add(vessel,"routeBeam",tr("船宽"),.01,200);
+    airDraft_=add(vessel,"routeAirDraft",tr("水上高度"),.01,300);
+    overheadMargin_=add(vessel,"routeOverheadMargin",tr("净空预留"),0,100);
+    corridor_->setToolTip(tr("有船宽时从船舷算起，未填船宽时从中心线算起。%1").arg(corridor_->toolTip()));
+    // 合并偏好只影响下一次规划，不改变船况和原稿的手工检查报告。
+    shortLegRow_=new QWidget;
+    auto* row=new QHBoxLayout(shortLegRow_);
+    row->setContentsMargins(0,0,0,0);
+    auto* title=new QLabel(tr("短航段合并阈值"));
+    shortLegMeters_=new QDoubleSpinBox;
+    shortLegMeters_->setObjectName("routeShortLegMeters");
+    shortLegMeters_->setAccessibleName(tr("短航段合并阈值（米）"));
+    shortLegMeters_->setDecimals(0);
+    shortLegMeters_->setRange(0,100000);
+    shortLegMeters_->setSingleStep(10);
+    shortLegMeters_->setSpecialValueText(tr("关闭"));
+    shortLegMeters_->setValue(ShortLegOptions{}.preferredMeters);
+    shortLegMeters_->setToolTip(tr("优先合并短于此长度的航段，保留指定点和必要的绕行点。填 0 关闭。"));
+    shortLegMeters_->setAlignment(Qt::AlignCenter);
+    shortLegMeters_->setKeyboardTracking(false);
+    row->addWidget(title);
+    row->addWidget(shortLegMeters_,1);
+    fields->addWidget(shortLegRow_);
+    connect(shortLegMeters_,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this] {
+        if (!planning_) return;
+        resetPlan();
+        updateControls();
+    });
     airDraft_->setToolTip(tr("从水线到船上最高点的高度，包含天线、桅杆等。%1").arg(airDraft_->toolTip()));
     body->addWidget(fields_);
     threshold_=new QLabel;
     threshold_->setObjectName("checkHint");
     threshold_->setWordWrap(true);
     body->addWidget(threshold_);
-    connect(parameters_,&QPushButton::toggled,this,[this](bool expand) {
+    fields_->hide();
+    threshold_->hide();
+    connect(parameters_,&QPushButton::toggled,this,[this,toggle](bool expand) {
+        toggle->setText(expand?QStringLiteral("−"):QStringLiteral("＋"));
         fields_->setVisible(expand);
-        threshold_->setVisible(expand);
         updateControls();
         if (isVisible()) place(18);
     });
@@ -183,27 +226,32 @@ bool RouteCheckPanel::ready() const
 void RouteCheckPanel::updateControls()
 {
     const auto p=options();
-    const auto depth=tr("水深须大于 %1 m").arg(p.draft+p.allowance,0,'f',2);
+    const auto depth=tr("水深 > %1 m").arg(p.draft+p.allowance,0,'f',2);
     const double halfWidth=p.corridor>=0?p.halfWidth():0.;
     const auto width=halfWidth>0?tr("两侧各 %1 m").arg(halfWidth,0,'g',8):tr("仅中心线");
-    overlay_->setCorridor((planning_ || report_ || cancellation_ || !isHidden())?halfWidth:0.);
-    parameters_->setText(parameters_->isChecked()?(planning_?tr("规划参数    −"):tr("检查参数    −")):
-        ready()?tr("%1  ·  %2    +").arg(depth,width):tr("填写检查参数    +"));
-    const auto summary=ready()?tr("%1  ·  %2").arg(depth,width):
-        planning_?tr("水深须大于吃水加预留，单侧距离须大于 0 米。"):
-        tr("水深阈值为吃水加预留，单侧距离可填 0。");
-    const auto lateral=p.beam>0?tr("单侧距离从船舷向外算。"):tr("未填船宽，单侧距离从中心线算。");
-    const auto bridge=p.beam<=0 || p.airDraft<=0 || p.overheadMargin<0?
-        tr("第二行未填全，自动规划将避开桥梁。"):
-        p.corridor<0?tr("填写单侧距离后可计算过桥净宽。"):
-        tr("所需净高 %1 m，净宽 %2 m。").arg(p.airDraft+p.overheadMargin,0,'f',2).arg(halfWidth*2,0,'f',2);
-    threshold_->setText(summary+"\n"+lateral+"\n"+bridge);
+    // 打开规划页时沿用原图的检查带。实际修改参数或生成航线才更新宽度。
+    if (!planning_ || task_ || candidate_ || failure_)
+        overlay_->setCorridor((planning_ || report_ || cancellation_ || !isHidden())?halfWidth:0.);
+    const auto summary=ready()?tr("%1  ·  %2").arg(depth,width):tr("请补全参数");
+    const bool expand=parameters_->isChecked();
+    parameters_->setText(expand?tr("参数（米）"):tr("参数   %1").arg(summary));
+    parameters_->setAccessibleName(expand?tr("收起参数，单位米"):tr("展开参数，%1").arg(summary));
+    threshold_->setVisible(expand && ready());
+    threshold_->setText(summary);
+    const bool bridge=p.beam>0 && p.airDraft>0 && p.overheadMargin>=0;
+    if (bridge && ready()) threshold_->setText(summary+tr("\n净高 %1 m  ·  净宽 %2 m")
+        .arg(p.airDraft+p.overheadMargin,0,'f',2).arg(halfWidth*2,0,'f',2));
+    if (!report_ && !cancellation_ && (!stale_ || !catalog_ || !ready()))
+        status_->setText(!catalog_?tr("等待海图加载"):!ready()?tr("请填写吃水、水深预留和单侧距离"):QString());
     updatePlanning();
     run_->setEnabled(cancellation_ || (catalog_ && route_.size()>=2 && ready()));
     run_->setText(cancellation_?tr("取消检查"):report_||stale_?tr("重新检查"):tr("开始检查"));
-    if (!report_ && !cancellation_ && !stale_)
-        status_->setText(!catalog_?tr("等待海图加载"):!ready()?tr("请填写首行三项参数"):
-                         tr("检查陆地、浅水、障碍、构筑物、进入限制和资料缺口"));
+}
+
+// 提示和模拟回放共用当前航线的检查状态。
+QString RouteCheckPanel::summary() const
+{
+    return summary_.isEmpty()?tr("未检查"):summary_;
 }
 
 // 收起详情后仍在航行栏保留状态。
@@ -211,7 +259,8 @@ void RouteCheckPanel::status(const QString& text,const QString& summary,bool war
 {
     status_->setText(text);
     status_->setStyleSheet(warning?"color:#ffcc9f;":"color:#b5eee2;");
-    if (onSummary) onSummary(summary,warning);
+    summary_=summary;
+    if (onSummary) onSummary(warning);
     updateControls();
 }
 
@@ -226,7 +275,8 @@ void RouteCheckPanel::invalidate(const QString& reason)
     overlay_->setReport({});
     list_->clear();
     results_->hide();
-    parameters_->setChecked(true);
+    // 输入途中不折叠表单，也不因航点或图幅变动强制打开已填好的参数。
+    if (!ready()) parameters_->setChecked(true);
     status(stale_?reason:QString(),stale_?tr("待复查"):tr("未检查"),stale_);
     if (!isHidden()) place(18);
 }
@@ -280,7 +330,6 @@ void RouteCheckPanel::run(std::optional<RiskItem> preferred)
         const auto result=watcher->result();
         if (result->cancelled || !result->error.empty()) {
             stale_=true;
-            parameters_->setChecked(true);
             status(result->cancelled?tr("检查已取消。"):tr("检查未完成 · %1").arg(QString::fromStdString(result->error)),
                    tr("未完成"),true);
         } else {
@@ -314,29 +363,19 @@ void RouteCheckPanel::place(int margin)
     const int free=panel ? panel->y()-2*margin : h-2*margin;
     const bool overlap=panel && w-right-width<panel->geometry().right()+margin;
     const int allowed=overlap && free>=365 ? free : h-2*margin;
-    const int rows=report_ ? int(std::min<std::size_t>(6,report_->items.size())) : 0;
-    int desired=rows?428+32*rows:cancellation_?278:364;
-    // 有源记录的通行条件常有多行净空或限制说明，优先用足桌面纵向空间。
-    if (rows && std::any_of(report_->items.begin(),report_->items.end(),
-                            [](const RiskItem& item){return !item.title.empty();})) desired+=98;
-    if (planning_) {
-        desired=candidate_?389:278;
-        if (candidate_ && candidate_->status==PlanStatus::NeedsReview) {
-            // 待核实候选多一行区间定位以及来源，按实际折行给比较和全程按钮留足空间。
-            desired=320+planStatus_->heightForWidth(width-36)+planDetail_->heightForWidth(width-36);
-        }
-        if (parameters_->isChecked()) desired+=116;
-        if (failure_) {
-            // 用折行后的实际高度排布短诊断和长图注，操作始终在滚动区上方。
-            const int content=width-36;
-            desired=228+planStatus_->heightForWidth(content)+planDetail_->heightForWidth(content);
-            if (!planLocate_->isHidden()) desired+=44;
-        }
+    // 让折叠态只占标题、摘要和操作所需的高度，长结果再使用滚动区域。
+    const auto* body=scroll_->widget()->layout();
+    const int content=std::max(body->minimumSize().height(),body->totalHeightForWidth(width-32));
+    const int fixed=layout()->minimumSize().height()-scroll_->minimumSizeHint().height();
+    int desired=fixed+content+6;
+    if (!planning_ && report_ && !report_->items.empty()) {
+        // 为切换记录预留详情空间，避免选择后面板跳动。
+        const int rows=int(std::min<std::size_t>(6,report_->items.size()));
+        desired=std::max(desired,348+32*rows);
     }
-    if (parameters_->isChecked()) desired+=100;
-    if (narrow) desired=allowed;
-    const bool enteringCompact=allowed<400 && height()>=400;
-    setGeometry(w-right-width,margin,width,std::min(desired,allowed));
+    const int nextHeight=std::min(desired,allowed);
+    const bool enteringCompact=nextHeight<400 && height()>=400;
+    setGeometry(w-right-width,margin,width,nextHeight);
     raise();
     if (enteringCompact && !planning_) revealActions();
 }
@@ -354,9 +393,10 @@ void RouteCheckPanel::revealActions()
 void RouteCheckPanel::open(int index)
 {
     if (planning_) dismiss();
-    place(18);
+    if (isHidden()) parameters_->setChecked(!ready());
     show();
     updateControls();
+    place(18);
     if (index>=0 && report_ && index<int(report_->items.size())) {
         filter_->setCurrentIndex(0);
         list_->setCurrentRow(index);
@@ -371,12 +411,8 @@ void RouteCheckPanel::dismiss()
     if (planning_) {
         planning_=false;
         resetPlan();
-        if (report_) {
-            overlay_->setReport(report_);
-            overlay_->selectRisk(selected());
-        }
         results_->setVisible(report_ && !report_->items.empty());
-        parameters_->setChecked(!report_);
+        parameters_->setChecked(!ready());
         if (onPlanningChanged) onPlanningChanged();
     }
     updateControls();

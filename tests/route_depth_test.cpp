@@ -316,6 +316,28 @@ void preferKnownDepth()
             "中间待核实区间被误标成指定起终点风险");
 }
 
+// 先在广域寻找可核实的绕行，只有严格搜索无解时才允许保留待核实区间。
+void wideDepthDetour()
+{
+    Scene s;
+    const auto coverage=box(-2000,2000,-2000,2000);
+    s.catalog.cells.front().coverage={coverage};
+    s.route={at(-350),at(350)};
+    s.depth(6,{},coverage);
+    s.depth(0,5.4,box(-45,45,-1400,1400));
+    const auto clear=s.preview();
+    require(clear.status==PlanStatus::Ready && clear.addedPoints && clear.verification.items.empty(),
+            "可以扩大范围绕开待核实水深，却优先穿越");
+
+    // 过浅屏障仅能从局部窗口外绕过，且绕过去仍要穿过待核实带。
+    s.chart.features.back().areas={box(-45,45,-2000,2000)};
+    s.depth(0,1,box(-20,20,-1400,1400));
+    require(s.plan().status==PlanStatus::NoPath,"严格搜索穿过了贯穿整图的待核实水域");
+    const auto review=s.preview();
+    expectReview(review,s.route);
+    require(review.addedPoints && review.lengthMeters>2800,"广域加权搜索未避开已知过浅区");
+}
+
 // 首段不可避免的待核实水深不应使下一段直接放弃绕行，复查也只允许首段保留该类记录。
 void mixedLegs()
 {
@@ -433,6 +455,7 @@ int main()
         searchEndpoints();
         detour();
         preferKnownDepth();
+        wideDepthDetour();
         mixedLegs();
         hardConflicts();
         chesapeake();

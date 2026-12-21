@@ -1,4 +1,4 @@
-// PC 航线工作区。库、编辑、完成与模拟共用一份草稿，回放从完成态进入。
+// PC 航线工作区。草稿和已保存航线均可试播，结束后回到原来的页面。
 #pragma once
 #include "route_store.h"
 #include "simulation_overlay.h"
@@ -35,7 +35,7 @@ public:
     bool cancelPointEdit();
 
 private:
-    enum class Mode { Edit, Ready, Playing, Paused, Finished };
+    enum class Mode { Edit, View, Playing, Paused, Finished };
     // 一个历史项对应一次完整的用户操作，自动规划和清空也可以整体撤销。
     struct Geometry {
         enc::Ring points;
@@ -48,6 +48,7 @@ private:
     void preview();
     void remember();
     void undoPoint();
+    void showUndoNotice(const QString& message);
     void syncRoute(bool needsReview=false);
     void showMetrics(const enc::nav::Sample& info);
     // 仅在图面命中时接管手势，拖动中不写入历史、原航线或航线库。
@@ -77,6 +78,7 @@ private:
     QFrame* pointMenu_;
     QLabel *pointTitle_, *pointCoordinates_;
     void editPoints();
+    bool canUseRoute() const;
     void togglePlayback();
     void refresh();
     double seconds() const;
@@ -97,11 +99,15 @@ private:
     SavedRoute saved_;
     bool active_=false, inLibrary_=true;
     Mode mode_=Mode::Edit;
+    Mode playbackOrigin_=Mode::Edit;
 
     QBoxLayout *actions_, *info_, *heading_;
-    QLabel *status_, *metrics_, *note_, *state_, *speedLabel_, *rateLabel_, *title_, *hint_;
+    QLabel *status_, *metrics_, *state_, *title_, *replayCheck_;
     QLineEdit* name_;
-    QPushButton *back_, *undo_, *clear_, *via_, *points_, *check_, *plan_, *finish_, *fit_;
+    QPushButton *back_, *via_, *points_, *check_, *plan_, *fit_;
+    QFrame* undoNotice_;
+    QLabel* undoMessage_;
+    QTimer undoTimer_;
     QPushButton *edit_, *save_, *copy_, *play_, *stop_;
     QDoubleSpinBox* speed_;
     QComboBox* rate_;

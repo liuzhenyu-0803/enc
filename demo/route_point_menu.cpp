@@ -91,6 +91,7 @@ void SimulationPanel::buildPointMenu()
 void SimulationPanel::openPointMenu(std::size_t index,QPointF anchor)
 {
     if (!canDrag() || index>=route_.size()) return;
+    undoNotice_->hide();
     dismissCheck();
     menuIndex_=index;
     pointTitle_->setText(pointName(index));

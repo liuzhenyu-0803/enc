@@ -57,9 +57,10 @@ struct SampleChart {
     }
 
     // 可在执行中改变图幅内容，确认发布前确实重读。
-    RoutePlan run(const PlanProgress& progress={},const detail::CancelCheck& stop={}) const
+    RoutePlan run(const PlanProgress& progress={},const detail::CancelCheck& stop={},ShortLegOptions shortLegs={}) const
     {
-        return detail::plan(catalog,route,options,stop,progress,[this](const auto&,const auto&){return source;});
+        return detail::plan(catalog,route,options,stop,progress,[this](const auto&,const auto&){return source;},
+                            DepthPolicy::RequireVerified,shortLegs);
     }
 };
 
@@ -106,6 +107,28 @@ void directAndVia()
     expectFailure(chart.run(),PlanStatus::NoPath);
 }
 
+// 两个相距十米的指定点不能被合并。自动点可删，绕岛的必要航段必须留到原图复查。
+void shortLegPreference()
+{
+    SampleChart chart;
+    chart.land(chart.box(-250,-210,-60,60));
+    chart.route.push_back(chart.at(360));
+    const auto first=chart.run({},{},{0.});
+    const auto merged=chart.run();
+    checkReady(chart,first);
+    checkReady(chart,merged);
+    require(merged.addedPoints>0 && merged.addedPoints<first.addedPoints &&
+            merged.requiredIndices[1]+2==merged.points.size(),"短航段简化未生效或改动人工航点");
+    // 障碍居中时两个转向都不可少，强行合并会切入岸线或检查带。
+    chart.source.features.resize(1);
+    chart.land(chart.box(-40,40,-70,70));
+    const auto necessary=chart.run();
+    checkReady(chart,necessary);
+    require(necessary.addedPoints==2,"删掉了必要的绕行点");
+    expectFailure(planRoute(chart.catalog,chart.route,options,{},{},DepthPolicy::RequireVerified,{-1.}),
+                  PlanStatus::InvalidInput);
+}
+
 // 日期线展开、扩大窗口、从无测深孔洞绕行以及进入限制都必须经过全程复查。
 void detours()
 {
@@ -135,6 +158,54 @@ void detours()
     require(transit.status==PlanStatus::Ready && !transit.addedPoints,"枚举列表被错误地按子串匹配");
     info.objectClass="BRIDGE";
     require(limits.run().addedPoints>0,"没有桥下净空条件仍然穿桥");
+}
+
+// 原来最大的局部窗口向两侧各延伸 945 米，必须在更远处找到绕行通道。
+void beyondLocalWindow()
+{
+    SampleChart chart(180.);
+    chart.land(chart.box(-45,45,-1400,1400));
+    chart.route.push_back(chart.at(700));
+    int builds=0;
+    const auto route=chart.run([&](auto stage,auto,auto){if (stage==PlanStage::Building) ++builds;});
+    checkReady(chart,route);
+    require(builds>=6 && route.requiredIndices[1]+2==route.points.size() &&
+            std::any_of(route.points.begin(),route.points.end(),[](GeoPoint p) {
+                return std::abs(p.lat)*111195.08023>1415.;
+            }),"未绕过长障碍或改变了后续直达段");
+    // 三次局部尝试及一次广域引导后，第二个精搜窗口取消，不能交付前半程。
+    builds=0;
+    expectFailure(chart.run([&](auto stage,auto,auto){if (stage==PlanStage::Building) ++builds;},
+                            [&]{return builds>=6;}),PlanStatus::Cancelled);
+    const auto late=chart.run([&](auto stage,auto,auto){
+        if (stage==PlanStage::Verifying) chart.land(chart.box(-5,5,-2000,2000));
+    });
+    expectFailure(late,PlanStatus::VerificationFailed);
+}
+
+// 即使航段长达十公里，常规局部搜索可行时也不扩大范围。
+void localFirst()
+{
+    SampleChart chart;
+    auto& coverage=chart.catalog.cells.front().coverage;
+    coverage={chart.box(-12000,12000,-12000,12000)};
+    chart.source.features.front().areas=coverage;
+    chart.route={chart.at(-5000),chart.at(5000)};
+    chart.land(chart.box(-120,120,-1300,1300));
+    int builds=0;
+    const auto route=chart.run([&](auto stage,auto,auto){if (stage==PlanStage::Building) ++builds;});
+    checkReady(chart,route);
+    require(builds==1 && route.addedPoints,"已有局部绕行路线，仍然启动广域搜索");
+}
+
+// 粗格会封闭仅宽 70 米的通道，必须保留原有的局部细查机会。
+void narrowPassage()
+{
+    SampleChart chart;
+    chart.route={chart.at(-1500),chart.at(1500)};
+    chart.land(chart.box(-50,50,-2000,150));
+    chart.land(chart.box(-50,50,220,2000));
+    checkReady(chart,chart.run());
 }
 
 // 路径搜索与原始几何复查不能共享一次成功判定。
@@ -184,7 +255,11 @@ int main()
 {
     try {
         directAndVia();
+        shortLegPreference();
         detours();
+        beyondLocalWindow();
+        localFirst();
+        narrowPassage();
         verifyAgain();
         unavailable();
     } catch (const std::exception& error) {

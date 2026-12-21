@@ -98,9 +98,9 @@ RoutePlan blockedPoint(const Ring& required,std::size_t index,const RiskItem& it
 
 // 一个窗口只读一次海图。搜索产生的点列仍需经过全程原图复查。
 RoutePlan searchLeg(const PlanningGrid& grid,const Ring& leg,double radius,const CancelCheck& stop,
-                    DepthPolicy policy)
+                    DepthPolicy policy,ShortLegOptions shortLegs)
 {
-    const auto path=searchGrid(grid,grid.project(leg.front()),grid.project(leg.back()),radius,stop,policy);
+    const auto path=searchGrid(grid,grid.project(leg.front()),grid.project(leg.back()),radius,stop,policy,shortLegs);
     if (stop() || path.status==PlanStatus::Cancelled) return failed(PlanStatus::Cancelled,"已取消规划");
     if (path.status!=PlanStatus::Ready) {
         auto failure=failed(path.status,path.message);
@@ -123,15 +123,62 @@ RoutePlan searchLeg(const PlanningGrid& grid,const Ring& leg,double radius,const
     return result;
 }
 
+// 广域格网只提供绕行方向。沿引导折线等程取接点，在各自的细网格上重新寻路。
+// 中间接点只属于本次搜索，不能替代人工航点，也不能把接点受阻报告为用户选点错误。
+template<class Search>
+RoutePlan refineGuide(const Ring& guide,double radius,double coarseStep,DepthPolicy policy,const Search& search)
+{
+    const double total=simulate(guide,1.,0).totalMeters;
+    if (total>maxTrip) return failed(PlanStatus::Limit,"广域绕行超过 500 公里，请拆分航程。");
+    // 每段约三公里，极长绕行限制重读图幅的次数。每次仅保留一个精搜窗口。
+    const int pieces=std::clamp(int(std::ceil(total/3000.)),2,32);
+    const double span=total/pieces;
+    RoutePlan result;
+    result.points.push_back(guide.front());
+    for (int i=1;i<=pieces;++i) {
+        const auto end=i==pieces?guide.back():simulate(guide,1.,span*i*3600./1852.).position;
+        const Ring part{result.points.back(),end};
+        const double chord=simulate(part,1.,0).totalMeters;
+        // 以两端为焦点、引导段长为长轴，按椭圆短半轴给弯道留出横向空间。
+        const double bend=.5*std::sqrt(std::max(0.,span*span-chord*chord));
+        const double pad=bend+std::max({200.,3*radius,4*coarseStep});
+        auto fine=window(part,chord,pad,std::clamp(span/800.,1.,5.));
+        auto path=search(fine,part,policy);
+        if (!path.hasCandidate()) return path;
+        if (result.points.size()+path.points.size()-1>maxCandidate)
+            return failed(PlanStatus::Limit,"转向点过多，请拆分航程。");
+        result.points.insert(result.points.end(),path.points.begin()+1,path.points.end());
+    }
+    result.status=policy==DepthPolicy::AllowUncertain?PlanStatus::NeedsReview:PlanStatus::Ready;
+    return result;
+}
+
 // 指定点已触及待核实水深时无法完全避开，直接按加权代价搜索。其余航段先用尽严格窗口。
 RoutePlan detour(const Catalog& catalog,const Ring& leg,RiskOptions options,const CancelCheck& stop,
                  const PlanProgress& notify,const LoadChart& load,std::size_t index,std::size_t count,
-                 DepthPolicy policy,bool uncertainEndpoint)
+                 DepthPolicy policy,bool uncertainEndpoint,ShortLegOptions shortLegs)
 {
     const double length=simulate(leg,1.,0).totalMeters;
     const double radius=options.halfWidth();
     const double margin=std::max({200.,length*.45,radius*5.});
     const double step=std::max(1.,length/420.);
+    // 各层统一沿用原始图幅、检查带和取消机制。同一窗口改用模拟权重时无需重新建图。
+    const auto search=[&](PlanningGrid& grid,const Ring& section,DepthPolicy mode,bool guide=false) {
+        if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
+        if (grid.cells.empty()) {
+            if (notify) notify(PlanStage::Building,index,count);
+            try {
+                buildWaterGrid(grid,catalog,options,stop,load);
+            } catch (const std::runtime_error& error) {
+                if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
+                return failed(PlanStatus::NoData,std::string("水域建图未完成 · ")+error.what());
+            }
+        }
+        if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
+        if (notify) notify(PlanStage::Searching,index,count);
+        // 粗引导线不直接发布，保留它的形状，仅在本地及分段精搜的结果上消除短航段。
+        return searchLeg(grid,section,radius,stop,mode,guide?ShortLegOptions{0.}:shortLegs);
+    };
     RoutePlan last;
     std::vector<PlanningGrid> retries;
     const auto firstPolicy=uncertainEndpoint?policy:DepthPolicy::RequireVerified;
@@ -142,16 +189,9 @@ RoutePlan detour(const Catalog& catalog,const Ring& leg,RiskOptions options,cons
         const bool fine=pass==1?refine:pass==2 && !refine;
         const double pad=pass==0?margin:fine?std::max(3*radius,margin*.55):margin*3;
         auto grid=window(leg,length,pad,fine?std::max(.5,step*.5):step);
-        if (notify) notify(PlanStage::Building,index,count);
-        try {
-            buildWaterGrid(grid,catalog,options,stop,load);
-        } catch (const std::runtime_error& error) {
-            if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
-            return failed(PlanStatus::NoData,std::string("水域建图未完成 · ")+error.what());
-        }
-        if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
-        if (notify) notify(PlanStage::Searching,index,count);
-        auto path=searchLeg(grid,leg,radius,stop,firstPolicy);
+        auto path=search(grid,leg,firstPolicy);
+        // 只有端点附近的格网缺深可通过细化再判定，图幅读取失败必须立即停止。
+        if (path.status==PlanStatus::NoData && !path.blockedWaypoint) return path;
         if (path.hasCandidate() || path.status==PlanStatus::Cancelled || path.status==PlanStatus::Limit) return path;
         if (pass==0) refine=path.status==PlanStatus::BlockedPoint || path.status==PlanStatus::NoData;
         if (policy==DepthPolicy::AllowUncertain && !uncertainEndpoint &&
@@ -161,10 +201,28 @@ RoutePlan detour(const Catalog& catalog,const Ring& leg,RiskOptions options,cons
         if (pass==0 || fine || path.status==PlanStatus::NoPath) last=std::move(path);
         if (pass==1 && refine && last.status!=PlanStatus::NoPath) break;
     }
-    for (const auto& grid:retries) {
-        auto path=searchLeg(grid,leg,radius,stop,policy);
+    // 只有局部确实无路才扩大范围。粗格可能封闭窄水道，不能用它改判原始点受阻。
+    PlanningGrid broad;
+    const auto expand=[&](DepthPolicy mode)->std::optional<RoutePlan> {
+        if (last.status!=PlanStatus::NoPath) return {};
+        if (broad.cells.empty()) {
+            const double pad=std::max(4000.,3*margin+std::min(3*margin,30000.));
+            broad=window(leg,length,pad,std::clamp(length/100.,10.,50.));
+        }
+        auto path=search(broad,leg,mode,true);
+        if (path.hasCandidate()) path=refineGuide(path.points,radius,broad.step,mode,search);
+        if (path.blockedWaypoint || path.status==PlanStatus::NoPath) return {};
+        return path;
+    };
+    if (auto path=expand(firstPolicy)) return std::move(*path);
+    for (auto& grid:retries) {
+        auto path=search(grid,leg,policy);
         if (path.hasCandidate() || path.status==PlanStatus::Cancelled || path.status==PlanStatus::Limit) return path;
         if (path.status==PlanStatus::NoPath || last.status==PlanStatus::NoData) last=std::move(path);
+    }
+    if (firstPolicy!=policy && (broad.cells.empty() ||
+        std::find(broad.cells.begin(),broad.cells.end(),WaterCell::UncertainDepth)!=broad.cells.end())) {
+        if (auto path=expand(policy)) return std::move(*path);
     }
     if (last.status==PlanStatus::NoPath && (uncertainEndpoint || !retries.empty()))
         last.message="已将水深待核实区纳入模拟搜索，范围内仍未找到满足其余条件的航线";
@@ -178,12 +236,15 @@ RoutePlan detour(const Catalog& catalog,const Ring& leg,RiskOptions options,cons
 
 // 一次读取整条输入，按原始段号定位需要重算的航段；人工点逐个原样写回。
 RoutePlan plan(const Catalog& catalog,const Ring& required,RiskOptions options,
-               const CancelCheck& cancelled,const PlanProgress& progress,const LoadChart& load,DepthPolicy policy)
+               const CancelCheck& cancelled,const PlanProgress& progress,const LoadChart& load,DepthPolicy policy,
+               ShortLegOptions shortLegs)
 {
     bool aborted=false;
     const CancelCheck stop=[&] { return aborted || (aborted=cancelled && cancelled()); };
     try {
         if (stop()) return failed(PlanStatus::Cancelled,"已取消规划");
+        if (!shortLegs.valid())
+            return failed(PlanStatus::InvalidInput,"短航段长度应为非负米数，允许的代价增幅为 0 至 25%。");
         if (!validOptions(options) || options.corridor<=0)
             return failed(PlanStatus::InvalidInput,"请核对船况参数。自动规划要求单侧距离大于 0 米。");
         if (required.size()>128 || simulate(required,1.,0).totalMeters>maxTrip)
@@ -231,7 +292,7 @@ RoutePlan plan(const Catalog& catalog,const Ring& required,RiskOptions options,
                 continue;
             }
             auto path=detour(catalog,{required[i-1],required[i]},options,stop,progress,load,i,count,
-                             policy,uncertainEndpoint[i-1]);
+                             policy,uncertainEndpoint[i-1],shortLegs);
             if (!path.hasCandidate()) {
                 path.message="第 "+std::to_string(i)+" 段 · "+path.message;
                 if (path.status==PlanStatus::NoPath) {
@@ -287,9 +348,9 @@ RoutePlan plan(const Catalog& catalog,const Ring& required,RiskOptions options,
 // 每次检查均由 SDK 核对图幅版次和更新链指纹，不复用屏幕缓存或搜索阶段的几何。
 enc::nav::RoutePlan enc::nav::planRoute(const Catalog& catalog,const Ring& required,RiskOptions options,
                                         const std::function<bool()>& cancelled,const PlanProgress& progress,
-                                        DepthPolicy policy)
+                                        DepthPolicy policy,ShortLegOptions shortLegs)
 {
     return detail::plan(catalog,required,options,cancelled,progress,[](const Cell& cell,const detail::CancelCheck& stop) {
         return readDayChart(cell,stop);
-    },policy);
+    },policy,shortLegs);
 }

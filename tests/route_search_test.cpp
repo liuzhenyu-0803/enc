@@ -159,6 +159,43 @@ void detour()
     verify(g,searchGrid(g,b,a,7.1,{}),b,a,7.1);
 }
 
+// 直线净距足够但略靠岸。首轮保留绕行，第二轮只在长度和代价均允许时删点。
+void shortLegs()
+{
+    auto g=water(41,41,10.);
+    const GridPoint a{10,20},b{30,20};
+    g.cells[22*g.width+20]=WaterCell::Land;
+    const auto run=[&](ShortLegOptions settings) {
+        return searchGrid(g,a,b,1.,{},DepthPolicy::RequireVerified,settings);
+    };
+    const auto original=run({0.}),merged=run({}),strict=run({460.,.03});
+    verify(g,original,a,b,1.);
+    verify(g,merged,a,b,1.);
+    verify(g,strict,a,b,1.);
+    require(original.points.size()>2 && merged.points.size()==2,"第二轮没有合并靠岸短航段");
+    require(strict.points.size()>2,"忽略了捷径相对原始格网轨迹的代价增幅");
+    double shortest=std::numeric_limits<double>::infinity();
+    for (std::size_t i=1;i<original.points.size();++i) {
+        const auto p=original.points[i-1],q=original.points[i];
+        shortest=std::min(shortest,std::hypot(q.x-p.x,q.y-p.y)*g.step);
+    }
+    const auto boundary=run({shortest});
+    require(std::equal(original.points.begin(),original.points.end(),boundary.points.begin(),boundary.points.end(),same),
+            "米制阈值等于最短航段时不应触发合并");
+    // 关闭第二轮时的最后一次取消检查，在启用后落于第二轮入口。再多一次则是首次取出短航段。
+    int polls=0;
+    searchGrid(g,a,b,1.,[&]{++polls;return false;},DepthPolicy::RequireVerified,{0.});
+    failed(searchGrid(g,a,b,1.,[&]{return --polls<0;}),PlanStatus::Cancelled);
+    g.cells[21*g.width+20]=WaterCell::Restricted;
+    const auto detour=run({10000.});
+    verify(g,detour,a,b,1.);
+    require(detour.points.size()>2,"短航段合并越过了检查带");
+    failed(run({-1.}),PlanStatus::InvalidInput);
+    failed(run({std::numeric_limits<double>::quiet_NaN()}),PlanStatus::InvalidInput);
+    failed(run({460.,.26}),PlanStatus::InvalidInput);
+    failed(run({460.,std::numeric_limits<double>::quiet_NaN()}),PlanStatus::InvalidInput);
+}
+
 // 端点压岸、检查带缺图、窗口外缘、输入和资源限制的诊断必须分开。
 void failures()
 {
@@ -197,6 +234,7 @@ int main()
         diagonalTrap();
         radialClearance();
         detour();
+        shortLegs();
         failures();
         cancellation();
     } catch (const std::exception& e) {

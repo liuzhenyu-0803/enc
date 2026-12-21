@@ -371,3 +371,59 @@
 - 状态：已完成
 - 交付：保留起点检查。可避开时优先绕行，无法完全避开时仅对有效的待核实水深范围做加权搜索。候选明确标出区间、来源与里程，采用和模拟保留提示。缺图、未测、浅水、陆地、障碍和通行限制继续拦截。[方案](../design/auto-route.md#水深待核实的模拟候选)
 - 验收：2026-12-18，Windows x64 Release 20 项回归通过。两项水深界面用例在 100%、150%、200% 缩放下均通过。历史图幅 US3MD1AA #1317 起点至桥前可绕陆，跨湾原稿在搜索范围内未找到通路。[复验](../verification/auto-route.md#水深范围待核实)
+
+## 仅在局部无路时扩大范围并分段精搜
+
+- 类型：任务
+- 状态：已完成
+- 交付：长短航段均先尝试局部规划。仅在局部无路时用广域粗网格引导分段精搜，保留人工航点、严格与模拟水深策略、整条原图复查。[计算和复查](../design/auto-route.md#计算和复查)
+- 验收：2026-12-18，Windows x64 Release。navigation、route_check、route_search、water_grid、auto_route、passage、route_depth 和 auto_route_ui 通过。10 公里局部可行样例只建一次网格。跨日期线样例可绕过超出原窗口的长障碍，精搜取消及原图新增阻断均不发布。
+
+## 在加权直线简化后消除可合并的短航段
+
+- 类型：任务
+- 状态：已完成
+- 交付：PC 自动规划可调整合并阈值，默认 460 米，填 0 关闭。SDK 可收紧相对原始轨迹的 25% 加权代价增幅上限。保留人工点、必要转向点和原图复查。[两轮简化](../design/auto-route.md#计算和复查)
+- 验收：2026-12-18，Windows x64 Release 13 项回归通过。合成绕岛样例的自动转向点由 2 个减到 1 个，另一例保留必需的 2 个转向点，相距 10 米的人工点均保留。另验证阈值边界、代价限制、净距、取消和修改参数后撤回候选。[用例](../verification/auto-route.md)
+
+## 精简航线编辑栏并提供临时撤销
+
+- 类型：任务
+- 状态：已完成
+- 交付：底栏移除常驻的撤销和清空。清空航点移入航点列表，成功删除或清空后提示 5 秒，可点「撤销」恢复。PC 编辑时 Ctrl+Z 可继续撤销草稿操作。
+- 验收：2026-12-18，Windows x64 Release。simulation_ui、route_check_ui、auto_route_ui、route_library_ui、route_drag_ui、route_point_menu_ui 通过。复核 460×380 下的五个常用按钮和临时撤销入口。[航点操作](../verification/route-library.md#点击航点)
+
+## 精简航点列表操作
+
+- 类型：任务
+- 状态：已完成
+- 交付：移除航点列表中的「在后插入」。保留拖动航段插点、「加途经点」及检查结果中的「在本段加点」。
+- 验收：2026-12-18，Windows x64 Release。simulation_ui、route_check_ui、auto_route_ui、route_library_ui、route_drag_ui、route_point_menu_ui 通过。覆盖列表返回、重选、删除、窄窗清空与撤销。[航点操作](../verification/route-library.md#点击航点)
+
+## 简化航线编辑、检查、保存与模拟流程
+
+- 类型：任务
+- 状态：已完成
+- 交付：取消「完成规划」，草稿可直接保存或试播，结束模拟返回进入前的页面。检查入口显示状态和结果，里程及标深放入选中项详情。窄窗查看全程时避开底栏，候选预览可以返回原方案。
+- 验收：2026-12-18，Windows x64 Release。simulation_ui、route_check_ui、auto_route_ui、route_library_ui、route_drag_ui、route_point_menu_ui、route_store 全部通过。复核 460×380 的查看、修改与候选预览，并在新版 Demo 实测检查摘要和详情。[航线库与回放](../verification/route-library.md) · [检查入口](../verification/route-check.md)
+
+## 精简航线参数面板和底栏
+
+- 类型：任务
+- 状态：已完成
+- 交付：检查与自动规划默认显示一行参数摘要，缺少必填项时展开。底栏按可用宽度换行，选点和预览时隐藏无关操作。保留未保存状态、模拟限制和风险详情。
+- 验收：2026-12-18，Windows x64 Release。simulation_ui、route_check_ui、auto_route_ui、route_library_ui、route_drag_ui、route_point_menu_ui、route_store 全部通过。复核桌面和 460×380 窄窗的交互截图。[航线检查](../verification/route-check.md) · [自动规划](../verification/auto-route.md)
+
+## 固定航线检查按钮名称
+
+- 类型：任务
+- 状态：已完成
+- 交付：底栏入口固定为「航线检查」，保留风险色，检查状态进入悬停提示和读屏描述。回放单独显示只读摘要。
+- 验收：2026-12-18，Windows x64 Release。7 项相关测试整组通过，另复测检查、拖动和航点菜单通过。单跑拖动用例偶发失败已单列。对照 US5BALBA #373 和 #369 复核[同色水深区](../verification/route-check.md#识别与呈现)。
+
+## 打开自动规划时保留原航线标绘
+
+- 类型：任务
+- 状态：已完成
+- 交付：仅打开「自动规划」不改变原航线、检查带、风险区间及当前高亮。对比和放弃候选时保留原稿选中项，修改检查参数时仍清除失效结果。
+- 验收：2026-12-18，Windows x64 Release。route_check_ui、auto_route_ui、simulation_ui、route_library_ui 通过。逐像素核对未检查、已有检查带及已选风险的航线图层。在 Ferry Point 示例选中 #1854 后打开「自动规划」，6 项标记及选中圈仍可见。

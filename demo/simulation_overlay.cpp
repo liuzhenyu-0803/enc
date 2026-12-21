@@ -230,11 +230,21 @@ void SimulationOverlay::fitRoute()
     const auto* sheet=parentWidget()->findChild<QWidget*>("routeCheckPanel");
     const auto* panel=parentWidget()->findChild<QWidget*>("simulationPanel");
     if (sheet && sheet->isVisible() && sheet->x()>220) area.setRight(sheet->x());
-    if (panel && panel->isVisible() && panel->y()>210) area.setBottom(panel->y());
-    if (area.width()<150 || area.height()<150) return;
+    if (panel && panel->isVisible()) area.setBottom(panel->y());
+    if (area.width()<150 || area.height()<50) return;
+    // 常规窗口两端各留 61 像素。小窗按标签方向留边，优先保证实际航点和短引线可见。
+    if (area.height()<210) {
+        double top=15.,bottom=15.;
+        for (const auto& point:waypoints_) {
+            top=std::max(top,15.-point.labelOffset.y());
+            bottom=std::max(bottom,15.+point.labelOffset.y());
+        }
+        const double factor=std::min(1.,(area.height()-28.)/(top+bottom));
+        area.adjust(0,top*factor,0,-bottom*factor);
+    } else area.adjust(0,61,0,-61);
     const auto ratio=map_->devicePixelRatioF();
     const auto pixels=360.*ratio*std::min((area.width()-122.)/std::max(.0001,bounds.width()),
-                                        (area.height()-122.)/std::max(.0001,bounds.height()));
+                                        area.height()/std::max(.0001,bounds.height()));
     const auto shift=QPointF(view.width*.5,view.height*.5)-area.center()*ratio;
     const auto center=bounds.center()+shift*(360./pixels);
     const auto lat=std::atan(std::sinh(-center.y()*pi/180.))*180./pi;

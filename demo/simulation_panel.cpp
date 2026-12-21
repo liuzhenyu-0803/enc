@@ -1,4 +1,4 @@
-// PC 航线编辑、完成预览与模拟播放。只有已完成的计划可进入模拟。
+// PC 航线编辑、已保存航线查看与模拟播放。
 #include "simulation_panel.h"
 #include "simulation_overlay.h"
 #include "route_check_panel.h"
@@ -10,6 +10,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QShortcut>
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -48,35 +49,28 @@ SimulationPanel::SimulationPanel(enc::qt::MapView* map,SimulationOverlay* overla
     connect(map_,&enc::qt::MapView::viewportChanged,this,&SimulationPanel::cancelDrag);
 }
 
-// 用户完成或编辑航线时显式切换阶段，航速和倍速的修改互不影响。
+// 编辑与查看共用检查入口，航速和回放倍速的修改互不影响。
 void SimulationPanel::bindActions()
 {
-    connect(clear_,&QPushButton::clicked,this,[this] {
-        if (route_.empty()) return;
-        remember();
-        route_.clear();
-        generated_.clear();
-        syncRoute();
-    });
-    connect(undo_,&QPushButton::clicked,this,&SimulationPanel::undoPoint);
+    // 输入框优先处理自己的撤销，地图编辑保留桌面快捷键。
+    auto* undo=new QShortcut(QKeySequence::Undo,this);
+    connect(undo,&QShortcut::activated,this,&SimulationPanel::undoPoint);
     connect(points_,&QPushButton::clicked,this,&SimulationPanel::editPoints);
     connect(fit_,&QPushButton::clicked,overlay_,&SimulationOverlay::fitRoute);
-    connect(finish_,&QPushButton::clicked,this,[this] {
-        if (mode_!=Mode::Edit || route_.size()<2 || via_->isChecked() || review_->planning()) return;
-        dismissCheck();
-        mode_=Mode::Ready;
-        preview();
-    });
     connect(edit_,&QPushButton::clicked,this,[this] {
         dismissCheck();
         mode_=Mode::Edit;
         preview();
     });
-    review_->onSummary=[this](const QString& summary,bool warning) {
-        note_->setText(tr("仅模拟 · %1").arg(summary));
-        note_->setStyleSheet(warning?"color:#ffbe93;":"color:#bad8de;");
-        updateSavedState();
-        place(18);
+    review_->onSummary=[this](bool warning) {
+        const auto color=warning?QStringLiteral("color:#ffbe93;"):QStringLiteral("color:#acecde;");
+        check_->setStyleSheet(color);
+        replayCheck_->setStyleSheet(color);
+        // 查看时修改船况也会产生草稿，应直接提供保存修改和另存入口。
+        if (mode_==Mode::View && dirty()) {
+            mode_=Mode::Edit;
+            preview();
+        } else updateControls();
     };
     review_->onInsert=[this](std::size_t leg) {
         if (leg+1>=route_.size()) return;
@@ -92,16 +86,19 @@ void SimulationPanel::bindActions()
         else removePoint(index);
     };
     connect(check_,&QPushButton::clicked,this,[this] {
+        undoNotice_->hide();
         dismissPointMenu();
         if (!review_->planning() && dismissCheck()) return;
         review_->open();
     });
     connect(plan_,&QPushButton::clicked,this,[this] {
+        undoNotice_->hide();
         dismissPointMenu();
-        // 小窗口定位时暂时让出地图，点同一入口回到原有失败详情。
+        // 小窗口定位或查看全程时暂时让出地图，返回时保留原有候选或失败详情。
         if (review_->planning() && review_->isHidden()) {
             review_->place(18);
             review_->show();
+            updateControls();
             return;
         }
         if (review_->planning()) { review_->dismiss(); return; }
@@ -124,7 +121,7 @@ void SimulationPanel::bindActions()
     });
     connect(play_,&QPushButton::clicked,this,&SimulationPanel::togglePlayback);
     connect(stop_,&QPushButton::clicked,this,[this] {
-        mode_=Mode::Ready;
+        mode_=playbackOrigin_;
         preview();
     });
     connect(speed_,qOverload<double>(&QDoubleSpinBox::valueChanged),this,&SimulationPanel::preview);
@@ -157,7 +154,7 @@ void SimulationPanel::setCatalog(std::shared_ptr<const enc::Catalog> catalog)
     review_->setCatalog(std::move(catalog));
 }
 
-// 历史样例直接进入编辑阶段，仍须明确完成才能模拟。
+// 历史样例直接进入编辑阶段，并展开自动规划参数。
 void SimulationPanel::loadExample(enc::GeoPoint start,enc::GeoPoint end,enc::nav::RiskOptions options)
 {
     if (!route_.empty() || dirty()) return;
@@ -187,17 +184,26 @@ void SimulationPanel::syncRoute(bool needsReview)
     preview();
 }
 
+// 只有成功删点和清空才显示快捷入口，连续操作重新计时。超时不清除历史。
+void SimulationPanel::showUndoNotice(const QString& message)
+{
+    undoMessage_->setText(message);
+    undoNotice_->show();
+    undoTimer_.start(5000);
+    place(18);
+}
+
 // 撤销只改变草稿。已保存的文件始终由用户明确保存时更新。
 void SimulationPanel::undoPoint()
 {
-    if (history_.empty() || mode_!=Mode::Edit) return;
+    if (!active_ || inLibrary_ || mode_!=Mode::Edit || drag_ || review_->planning() || history_.empty()) return;
     route_=std::move(history_.back().points);
     generated_=std::move(history_.back().generated);
     history_.pop_back();
     syncRoute();
 }
 
-// 点击航点面板中的重选或插入后，下一次地图点击才修改草稿。
+// 重选航点或在检查结果中指定航段加点后，下一次地图点击才修改草稿。
 void SimulationPanel::pick(enc::GeoPoint point,QPointF screen)
 {
     if (inLibrary_ || !active_) return;
@@ -209,7 +215,7 @@ void SimulationPanel::pick(enc::GeoPoint point,QPointF screen)
     if (dismissPointMenu()) return;
     if (!via_->isChecked() && route_.size()>=2) {
         const int index=overlay_->riskAt(screen);
-        if (index>=0 && (mode_==Mode::Edit || mode_==Mode::Ready)) review_->open(index);
+        if (index>=0 && (mode_==Mode::Edit || mode_==Mode::View)) review_->open(index);
         return;
     }
     if (mode_!=Mode::Edit) return;
@@ -239,39 +245,36 @@ void SimulationPanel::setStatus(const QString& text)
 {
     status_->setText(text);
     status_->setToolTip(text);
+    status_->setVisible(!text.isEmpty());
 }
 
-// 拖动预览和正式航线使用同一首段方位、距离和预计时间。
+// 常态只显示总里程和用时，航段和首段方位可在航点列表查看。
 void SimulationPanel::showMetrics(const enc::nav::Sample& info)
 {
-    metrics_->setText(tr("全程 %1   预计 %2   方位 %3°")
-        .arg(distanceText(info.totalMeters), durationText(info.totalMeters,speed_->value()))
-        .arg(qRound(info.bearingDegrees)%360));
+    metrics_->setText(tr("%1  ·  预计 %2")
+        .arg(distanceText(info.totalMeters),durationText(info.totalMeters,speed_->value())));
 }
 
 // 预览使用与回放相同的首帧，初始方向与预计时间不受播放倍速影响。
 void SimulationPanel::preview()
 {
+    undoNotice_->hide();
     dismissPointMenu();
     timer_.stop();
 
     offsetSeconds_ = 0;
     review_->setSpeed(speed_->value());
     overlay_->setSample(std::nullopt);
-    if (route_.size()==1 && replaceAt_) {
-        setStatus(tr("重选起点"));
-        metrics_->setText(tr("点选新位置，或取消选点以保留原起点。"));
-    } else if (route_.size() < 2) {
-        setStatus(route_.empty() ? tr("点选航线起点") : tr("点选目的地"));
-        metrics_->setText(route_.empty() ? tr("依次点选起点、终点，再添加途经点。") : tr("点击起点可重选或删除，拖动可调整位置。"));
+    if (route_.size()<2) {
+        setStatus(route_.empty()?tr("点选起点"):replaceAt_?tr("重选起点"):tr("点选终点"));
+        metrics_->clear();
     } else {
         const auto info = enc::nav::simulate(route_, speed_->value(), 0);
-        setStatus(review_->hasCandidate() ? tr("原航线 · %1 段").arg(route_.size()-1) :
-            mode_==Mode::Ready ? tr("规划完成 · %1 段").arg(route_.size()-1) :
+        setStatus(review_->hasCandidate() ? tr("原航线") :
             replaceAt_ ? (*replaceAt_==0 ? tr("重选起点") : *replaceAt_+1==route_.size() ?
                            tr("重选终点") : tr("重选途经点 %1").arg(*replaceAt_)) :
             insertAt_ ? tr("在第 %1 段加点").arg(*insertAt_) :
-            via_->isChecked() ? tr("点选下一个途经点") : tr("航线预览 · %1 段").arg(route_.size() - 1));
+            via_->isChecked() ? tr("点选途经点") : QString());
         showMetrics(info);
     }
     updateControls();
@@ -283,15 +286,24 @@ double SimulationPanel::seconds() const
     return offsetSeconds_ + (mode_ == Mode::Playing ? clock_.elapsed() * .001 * multiplier_ : 0.);
 }
 
-// 暂停保留已走航迹，抵达后可从起点重新播放。
+// 选点或预览候选时，图上看到的还不是最终草稿，暂时禁止直接保存与试播。
+bool SimulationPanel::canUseRoute() const
+{
+    return route_.size()>=2 && !via_->isChecked() && !review_->planning();
+}
+
+// 只在首次进入时记住来源。暂停、继续和抵达后重新模拟不改变返回页。
 void SimulationPanel::togglePlayback()
 {
-    if (inLibrary_ || mode_==Mode::Edit || route_.size() < 2 || via_->isChecked() || review_->hasCandidate()) return;
+    if (inLibrary_ || !canUseRoute()) return;
     if (mode_ == Mode::Playing) {
         offsetSeconds_ = seconds();
         timer_.stop();
         mode_ = Mode::Paused;
     } else {
+        if (mode_==Mode::Edit || mode_==Mode::View) playbackOrigin_=mode_;
+        undoNotice_->hide();
+        dismissPointMenu();
         dismissCheck();
         if (mode_ != Mode::Paused) offsetSeconds_ = 0;
         clock_.start();

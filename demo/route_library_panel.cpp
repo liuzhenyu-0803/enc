@@ -129,7 +129,7 @@ protected:
         p.setFont(f);
         p.setPen(QColor("#acd0da"));
         p.drawText(QRect(0,y+3,width(),22),Qt::AlignCenter,
-                   filtering?tr("试试其他名称，或清空搜索框。"):tr("新建航线，在图上选点，完成规划后保存。"));
+                   filtering?tr("试试其他名称，或清空搜索框。"):tr("新建航线，选好起点和终点即可保存或模拟。"));
     }
 };
 

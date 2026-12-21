@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <limits>
 #include <queue>
+#include <tuple>
 
 namespace enc::nav::detail {
 namespace {
@@ -211,17 +212,67 @@ double lineCost(const PlanningGrid& g,const std::vector<float>& cost,GridPoint a
     return (total+(1.-previous)*cost[last])*std::hypot(dx,dy);
 }
 
+// 用首轮保留点在原轨迹中的下标计算代价，连续删点也不能逐次放宽预算。
+// 优先处理最短航段，两端都能尝试时先试靠起点的一端。窗口首尾永远不入队。
+bool mergeShortLegs(const PlanningGrid& g,const std::vector<float>& cost,const std::vector<GridPoint>& path,
+                    const std::vector<double>& prefix,std::vector<std::size_t>& keep,
+                    ShortLegOptions options,const CancelCheck& cancelled)
+{
+    if (options.preferredMeters==0 || keep.size()<3) return true;
+    const auto count=keep.size();
+    // 邻接下标只在删除时改变，队列里的旧邻居组合可直接跳过。
+    struct Neighbours { std::size_t prev,next; };
+    std::vector<Neighbours> links(count);
+    using Turn=std::tuple<double,std::size_t,std::size_t,std::size_t>;
+    std::priority_queue<Turn,std::vector<Turn>,std::greater<Turn>> queue;
+    const auto length=[&](std::size_t i,std::size_t j) {
+        const auto a=path[keep[i]],b=path[keep[j]];
+        return std::hypot(a.x-b.x,a.y-b.y)*g.step;
+    };
+    const auto offer=[&](std::size_t i) {
+        if (i==0 || i+1==count) return;
+        const auto [a,b]=links[i];
+        const double shortest=std::min(length(a,i),length(i,b));
+        if (shortest<options.preferredMeters) queue.emplace(shortest,i,a,b);
+    };
+    for (std::size_t i=0;i<count;++i) {
+        if (i%512==0 && cancelled && cancelled()) return false;
+        links[i]={i?i-1:0,i+1};
+        offer(i);
+    }
+    while (!queue.empty()) {
+        if (cancelled && cancelled()) return false;
+        const auto [meters,i,a,b]=queue.top();
+        queue.pop();
+        if (links[i].prev!=a || links[i].next!=b) continue;
+        const auto first=keep[a],last=keep[b];
+        const double direct=lineCost(g,cost,path[first],path[last]);
+        const double original=prefix[last]-prefix[first];
+        if (!std::isfinite(direct) || !std::isfinite(original) || direct>original*(1.+options.maxExtraCost)) continue;
+        links[a].next=b;
+        links[b].prev=a;
+        links[i]={i,i};
+        // 两侧的直连条件改变，之前未能删除的邻点也可以重新判断。
+        offer(a);
+        offer(b);
+    }
+    std::size_t out=0;
+    for (std::size_t i=0;i<count;i=links[i].next) keep[out++]=keep[i];
+    keep.resize(out);
+    return true;
+}
+
 // 在原轨迹上倍增试探，再在最后一次成功与失败之间二分，避免蛇形通路反复全程回扫。
 // 与原轨迹的加权代价相比只容许少量增加，防止用近岸长直线抹掉避让余量。
 bool simplify(const PlanningGrid& g,const std::vector<float>& cost,const std::vector<GridPoint>& path,
-              const CancelCheck& cancelled,std::vector<GridPoint>& result)
+              const CancelCheck& cancelled,ShortLegOptions shortLegs,std::vector<GridPoint>& result)
 {
     std::vector<double> prefix(path.size());
     for (std::size_t i=1;i<path.size();++i) {
         if (i%512==0 && cancelled && cancelled()) return false;
         prefix[i]=prefix[i-1]+lineCost(g,cost,path[i-1],path[i]);
     }
-    result.push_back(path.front());
+    std::vector<std::size_t> keep{0};
     const std::size_t end=path.size()-1;
     for (std::size_t i=0;i<end;) {
         if (cancelled && cancelled()) return false;
@@ -231,19 +282,23 @@ bool simplify(const PlanningGrid& g,const std::vector<float>& cost,const std::ve
             if (lineCost(g,cost,path[i],path[probe])<=1.03*(prefix[probe]-prefix[i])) good=probe;
             else bad=probe;
         }
-        result.push_back(path[good]);
+        keep.push_back(good);
         i=good;
     }
+    if (!mergeShortLegs(g,cost,path,prefix,keep,shortLegs,cancelled)) return false;
+    result.reserve(keep.size());
+    for (const auto index:keep) result.push_back(path[index]);
     return true;
 }
 } // namespace
 
 // 搜索上界属于格网预算。取消、无解或端点不可用时严格清空候选。
 GridPath searchGrid(const PlanningGrid& g,GridPoint start,GridPoint end,double clearanceMeters,
-                    const CancelCheck& cancelled,DepthPolicy policy)
+                    const CancelCheck& cancelled,DepthPolicy policy,ShortLegOptions shortLegs)
 {
     const GridPath aborted{PlanStatus::Cancelled,{},"已取消规划"};
     if (cancelled && cancelled()) return aborted;
+    if (!shortLegs.valid()) return {PlanStatus::InvalidInput,{},"短航段简化参数无效"};
     const auto inside=[&](GridPoint p) {
         return p.x>=-.5 && p.y>=-.5 && p.x<g.width-.5 && p.y<g.height-.5;
     };
@@ -278,7 +333,7 @@ GridPath searchGrid(const PlanningGrid& g,GridPoint start,GridPoint end,double c
     if (cancelled && cancelled()) return aborted;
     if (path.empty())
         return {PlanStatus::NoPath,{},"搜索范围内未找到符合通行条件的航线"};
-    if (!simplify(g,cost,path,cancelled,result) || (cancelled && cancelled())) return aborted;
+    if (!simplify(g,cost,path,cancelled,shortLegs,result) || (cancelled && cancelled())) return aborted;
     return {PlanStatus::Ready,std::move(result),{}};
 }
 } // namespace enc::nav::detail

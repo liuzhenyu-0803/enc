@@ -11,7 +11,7 @@
 #include <cmath>
 #include <stdexcept>
 
-// 待选点、候选预览、完成与回放阶段均不允许拖改草稿。
+// 待选点、候选预览、只读查看与回放阶段均不允许拖改草稿。
 bool SimulationPanel::canDrag() const
 {
     return active_ && !inLibrary_ && mode_==Mode::Edit && !route_.empty() &&
@@ -38,7 +38,7 @@ void SimulationPanel::endDrag()
     map_->setCursor(Qt::OpenHandCursor);
     if (!gesture.moved) return;
     setEnabled(true);
-    note_->show();
+    check_->show();
     if (gesture.reviewVisible) review_->show();
 }
 
@@ -79,7 +79,7 @@ void SimulationPanel::moveDrag(QPointF pos,bool release)
         drag_->moved=true;
         drag_->reviewVisible=!review_->isHidden();
         review_->hide();
-        note_->hide();
+        check_->hide();
         // 避免拖动途中键盘或第二种输入设备触发清空、撤销及换页。
         setEnabled(false);
         place(18);
@@ -135,7 +135,7 @@ void SimulationPanel::moveDrag(QPointF pos,bool release)
         !target.index?tr("移动起点"):target.index+1==route_.size()?tr("移动终点"):
         tr("移动途经点 %1").arg(target.index));
     if (sample) showMetrics(*sample);
-    else metrics_->setText(tr("松开确认位置，按 Esc 取消。"));
+    else metrics_->clear();
 }
 
 // 地图保留未命中手势的完整事件序列。取消后拦下余下的左键事件，避免误选终点。

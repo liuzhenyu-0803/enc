@@ -38,7 +38,8 @@ public:
     bool planning() const { return planning_; }
     bool hasCandidate() const { return !!candidate_; }
     void dismiss();
-    std::function<void(const QString&,bool)> onSummary;
+    QString summary() const;
+    std::function<void(bool)> onSummary;
     std::function<void(std::size_t)> onInsert;
     enum class PointAction { Move, Remove };
     std::function<void(std::size_t,PointAction)> onEditBlocked;
@@ -102,8 +103,11 @@ private:
     QWidget *fields_, *results_;
     QDoubleSpinBox *draft_, *allowance_, *corridor_;
     QDoubleSpinBox *beam_, *airDraft_, *overheadMargin_;
+    QWidget* shortLegRow_;
+    QDoubleSpinBox* shortLegMeters_;
     QLabel *status_, *threshold_, *detail_;
     QComboBox* filter_;
     QListWidget* list_;
+    QString summary_;
     bool stale_=false;
 };

@@ -6,6 +6,7 @@
 #include <QAbstractButton>
 #include <QDoubleSpinBox>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QRegularExpression>
@@ -84,7 +85,7 @@ private slots:
         }
     }
 
-    // 从单起点开始，最后在回放结束页确认操作没有改动锁定的航线。
+    // 从单起点开始，最后确认查看已保存航线和模拟时只能平移地图。
     void editOnChart()
     {
         QTemporaryDir directory;
@@ -96,7 +97,6 @@ private slots:
         auto* map=window.findChild<enc::qt::MapView*>();
         auto* overlay=dynamic_cast<SimulationOverlay*>(window.findChild<QWidget*>("simulationOverlay"));
         auto* metrics=window.findChild<QLabel*>("simulationMetrics");
-        auto* note=window.findChild<QLabel*>("simulationNote");
         auto* results=window.findChild<QListWidget*>("routeCheckResults");
         const auto button=[&](const char* id){return window.findChild<QAbstractButton*>(id);};
         const auto click=[&](const char* id) {
@@ -106,9 +106,11 @@ private slots:
             return true;
         };
         auto* count=button("routePoints");
-        auto* finish=button("routeFinish");
+        auto* check=button("simulationCheck");
+        auto* save=button("routeSave");
+        auto* play=button("simulationPlay");
         auto* entry=button("simulationButton");
-        QVERIFY(map && overlay && metrics && note && results && count && finish && entry);
+        QVERIFY(map && overlay && metrics && check && results && count && save && play && entry);
         QVERIFY(window.replayReferenceScene("simulation",true));
         QTRY_VERIFY_WITH_TIMEOUT(entry->isChecked() && !map->featuresAt(map->rect().center()).empty(),30000);
         QVERIFY(click("routeNew"));
@@ -129,16 +131,18 @@ private slots:
         QTest::mouseRelease(map,Qt::LeftButton,Qt::NoModifier,a+badge);
         QVERIFY(marked(overlay,a) && !marked(overlay,second));
         QCOMPARE(demoPoint(*map,west),a);
-        QVERIFY(!finish->isEnabled());
+        QVERIFY(!save->isEnabled() && !play->isEnabled());
         pick(b);
-        QVERIFY(finish->isEnabled());
+        QVERIFY(save->isEnabled() && play->isEnabled());
         const auto direct=metrics->text();
         const auto two=count->text();
         const auto shifted=b+QPoint(117,62);
         drag(map,b,shifted);
         QVERIFY(metrics->text()!=direct && marked(overlay,shifted));
         QCOMPARE(count->text(),two);
-        QVERIFY(click("simulationUndo"));
+        auto* undo=button("simulationUndo");
+        QVERIFY(undo && !undo->isVisible());
+        QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
         QCOMPARE(metrics->text(),direct);
 
         // 触屏单指沿用编辑路径，第二指落下则恢复原稿并交还地图处理双指缩放。
@@ -148,7 +152,7 @@ private slots:
         touch.move(0,shifted,map).commit();
         touch.release(0,shifted,map).commit();
         QVERIFY(metrics->text()!=direct && marked(overlay,shifted));
-        QVERIFY(click("simulationUndo"));
+        QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
         QCOMPARE(metrics->text(),direct);
         const auto pixels=map->nativeView().worldPixels;
         touch.press(0,b,map).commit();
@@ -164,6 +168,7 @@ private slots:
 
         // 已有报告时，Esc 必须完整回滚，随后的左键释放也不能补交修改或退出规划。
         QVERIFY(click("simulationCheck"));
+        QVERIFY(click("routeCheckParameters"));
         auto* draft=window.findChild<QDoubleSpinBox*>("routeDraft");
         auto* allowance=window.findChild<QDoubleSpinBox*>("routeAllowance");
         auto* corridor=window.findChild<QDoubleSpinBox*>("routeCorridor");
@@ -175,14 +180,15 @@ private slots:
         const auto land=demoPoint(*map,crossing);
         QTRY_VERIFY_WITH_TIMEOUT(results->count()>0 && overlay->riskAt(land)>=0,30000);
         QVERIFY(click("routeCheckClose"));
-        const auto report=note->text();
+        const auto report=check->toolTip();
+        QVERIFY(report.contains(tr("危险")));
         QTest::mousePress(map,Qt::LeftButton,Qt::NoModifier,b);
         moveHeld(map,shifted);
         QTRY_VERIFY(metrics->text()!=direct);
         QTest::keyClick(&window,Qt::Key_Escape);
         QTest::mouseRelease(map,Qt::LeftButton,Qt::NoModifier,shifted);
         QVERIFY(entry->isChecked() && results->count()>0 && overlay->riskAt(land)>=0);
-        QCOMPARE(note->text(),report);
+        QCOMPARE(check->toolTip(),report);
         QCOMPARE(metrics->text(),direct);
         // 两端重叠会产生零长度航段，松手应回到上次有效的位置。
         drag(map,b,a);
@@ -190,7 +196,7 @@ private slots:
         QVERIFY(results->count()>0 && overlay->riskAt(land)>=0);
         drag(map,b,QPoint(-20,70));
         QCOMPARE(metrics->text(),direct);
-        QCOMPARE(note->text(),report);
+        QCOMPARE(check->toolTip(),report);
         QVERIFY(results->count()>0 && overlay->riskAt(land)>=0);
 
         // 拖起航段后，两次移动都应预览新的距离与用时，直到松手才提交一个途经点。
@@ -216,7 +222,9 @@ private slots:
         QVERIFY(marked(overlay,turn) && count->text()!=two);
         QCOMPARE(results->count(),0);
         QCOMPARE(overlay->riskAt(land),-1);
-        QVERIFY(note->text().contains(tr("复查")));
+        QVERIFY(check->isVisible() && check->isEnabled());
+        QCOMPARE(check->text(),tr("航线检查"));
+        QCOMPARE(check->toolTip(),tr("待复查"));
         QVERIFY(capture(window,"after"));
 
         // 拖动已有途经点不新增航点。两次撤销依次恢复插点后的形状和原直线。
@@ -225,27 +233,32 @@ private slots:
         drag(map,turn,moved);
         QVERIFY(metrics->text()!=detour && marked(overlay,moved));
         QCOMPARE(count->text(),three);
-        QVERIFY(click("simulationUndo"));
+        QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
         QCOMPARE(metrics->text(),detour);
-        QVERIFY(click("simulationUndo"));
+        QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
         QCOMPARE(metrics->text(),direct);
         QCOMPARE(count->text(),two);
         QCOMPARE(demoPoint(*map,west),a);
 
-        // 拖空白区域只移动相机。完成和回放后每次按新的投影位置尝试拖动标位。
+        // 拖空白区域只移动相机。保存后和回放时，每次按新的投影位置尝试拖动标位。
         drag(map,QPoint(895,175),QPoint(956,213));
         QTRY_VERIFY(demoPoint(*map,west)!=a);
         QCOMPARE(metrics->text(),direct);
-        QVERIFY(click("routeFinish"));
-        const auto done=metrics->text();
+        auto* name=window.findChild<QLineEdit*>("routeName");
+        QVERIFY(name && name->isVisible());
+        name->setText(tr("港内直线"));
+        QVERIFY(click("routeSave"));
+        QVERIFY(!save->isVisible() && !count->isVisible());
+        QCOMPARE(metrics->text(),direct);
         auto locked=demoPoint(*map,west);
         drag(map,locked,locked+QPoint(65,-70));
-        QCOMPARE(metrics->text(),done);
+        QCOMPARE(metrics->text(),direct);
         QVERIFY(click("simulationPlay"));
         locked=demoPoint(*map,east);
         drag(map,locked,locked+QPoint(72,57));
         QVERIFY(click("simulationStop"));
-        QCOMPARE(metrics->text(),done);
+        QCOMPARE(metrics->text(),direct);
+        QVERIFY(!save->isVisible() && !count->isVisible());
         QVERIFY(click("routeEdit"));
         QCOMPARE(count->text(),two);
         QCOMPARE(metrics->text(),direct);
@@ -285,10 +298,11 @@ private slots:
         QCOMPARE(state->text(),tr("已修改"));
         const auto unchanged=store.list(error);
         QVERIFY(unchanged.size()==1 && unchanged.front().revision==route.revision);
-        QVERIFY(click("simulationUndo"));
+        QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
         QCOMPARE(state->text(),tr("已保存"));
         drag(map,from,to);
-        QVERIFY(click("routeFinish") && click("routeSave"));
+        QVERIFY(click("routeSave"));
+        QCOMPARE(state->text(),tr("已保存"));
         const auto records=store.list(error);
         QVERIFY(records.size()==1 && records.front().id==route.id);
         const auto& saved=records.front();

@@ -5,6 +5,7 @@
 #include <QAbstractButton>
 #include <QFrame>
 #include <QLabel>
+#include <QLineEdit>
 #include <QTemporaryDir>
 #include <QtTest>
 #include <cmath>
@@ -33,7 +34,7 @@ bool capture(MainWindow& window,const QString& stage)
 class RoutePointMenuUiTest final : public QObject {
     Q_OBJECT
 private slots:
-    // 从单一起点开始，经过重选、删除和撤销，最后验证完成页和回放锁定。
+    // 从单一起点开始，经过重选、删除和撤销，验证试播与只读查看期间锁定编辑。
     void editOnChart()
     {
         QTemporaryDir directory;
@@ -46,10 +47,11 @@ private slots:
         auto* metrics=window.findChild<QLabel*>("simulationMetrics");
         const auto button=[&](const char* id){return window.findChild<QAbstractButton*>(id);};
         auto* count=button("routePoints");
-        auto* finish=button("routeFinish");
+        auto* save=button("routeSave");
+        auto* play=button("simulationPlay");
         auto* via=button("simulationVia");
         auto* entry=button("simulationButton");
-        QVERIFY(map && metrics && count && finish && via && entry);
+        QVERIFY(map && metrics && count && save && play && via && entry);
         const auto click=[&](const char* id) {
             auto* b=button(id);
             if (!b || !reachable(b,b->rect().center())) return false;
@@ -64,6 +66,10 @@ private slots:
         const auto visible=[&] {
             auto* menu=window.findChild<QFrame*>("routePointMenu");
             return menu && menu->isVisible();
+        };
+        const auto undoVisible=[&] {
+            auto* undo=button("simulationUndo");
+            return undo && undo->isVisible();
         };
         // 即使点击的是上方文字，也须显示小圆点本身的坐标。
         const auto showsPoint=[&](QPoint anchor) {
@@ -90,12 +96,13 @@ private slots:
         const auto empty=count->text();
         QVERIFY(pick(start));
         const auto one=count->text();
-        QVERIFY(one!=empty && !finish->isEnabled() && !visible());
+        QVERIFY(one!=empty && !save->isEnabled() && !play->isEnabled() && !visible());
+        QVERIFY(!undoVisible() && !button("simulationClear"));
         QVERIFY(pick(start-QPoint(0,34)));
         QTRY_VERIFY(showsPoint(start));
         QVERIFY(capture(window,"start"));
         QVERIFY(pick(QPoint(1010,92)));
-        QVERIFY(!visible() && count->text()==one && !finish->isEnabled());
+        QVERIFY(!visible() && count->text()==one && !save->isEnabled() && !play->isEnabled());
         QVERIFY(pick(start-QPoint(0,17)));
         QTRY_VERIFY(showsPoint(start));
         QTest::keyClick(&window,Qt::Key_Escape);
@@ -108,8 +115,12 @@ private slots:
         touch.release(0,start,map).commit();
         QTRY_VERIFY(showsPoint(start));
         QVERIFY(click("routePointMenuDelete"));
-        QVERIFY(!visible() && count->text()==empty && !count->isEnabled() && !finish->isEnabled());
+        QVERIFY(!visible() && count->text()==empty && !count->isEnabled());
+        QVERIFY(!save->isEnabled() && !play->isEnabled());
+        auto* message=window.findChild<QLabel*>("routeUndoMessage");
+        QVERIFY(message && message->isVisible() && message->text()==tr("已删除航点"));
         QVERIFY(click("simulationUndo"));
+        QVERIFY(!undoVisible() && !message->isVisible());
         QCOMPARE(count->text(),one);
         QVERIFY(pick(start));
         QTRY_VERIFY(showsPoint(start));
@@ -124,19 +135,22 @@ private slots:
         QTest::keyClick(&window,Qt::Key_Escape);
         QVERIFY(!via->isChecked() && entry->isChecked() && pick(start));
         QVERIFY(click("routePointMenuMove") && pick(moved));
-        QVERIFY(count->text()==one && !via->isChecked() && !finish->isEnabled());
+        QVERIFY(count->text()==one && !via->isChecked() && !save->isEnabled() && !play->isEnabled());
         QVERIFY(pick(moved));
         QTRY_VERIFY(showsPoint(moved));
-        QVERIFY(click("routePointMenuClose") && click("simulationUndo"));
+        QVERIFY(click("routePointMenuClose") && !undoVisible());
+        QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
         QVERIFY(pick(start));
         QTRY_VERIFY(showsPoint(start));
         QVERIFY(click("routePointMenuClose") && pick(end));
         const auto two=count->text();
         const auto direct=metrics->text();
-        QVERIFY(two!=one && finish->isEnabled());
+        QVERIFY(two!=one && save->isEnabled() && play->isEnabled());
 
         // 删除中间点恢复直连。删除首尾时，递补的点须保留原坐标和正确的航序。
-        QVERIFY(click("simulationVia") && pick(turn));
+        QVERIFY(click("simulationVia"));
+        QVERIFY(!save->isEnabled() && !play->isEnabled());
+        QVERIFY(pick(turn));
         const auto three=count->text();
         const auto detour=metrics->text();
         QVERIFY(three!=two && detour!=direct);
@@ -146,19 +160,23 @@ private slots:
         QVERIFY(click("routePointMenuDelete"));
         QCOMPARE(metrics->text(),direct);
         QCOMPARE(count->text(),two);
-        auto* review=window.findChild<QLabel*>("simulationNote");
-        QVERIFY(review && review->text().contains(tr("待复查")));
+        auto* review=button("simulationCheck");
+        QVERIFY(review && review->text()==tr("航线检查"));
+        QCOMPARE(review->toolTip(),tr("待复查"));
         QVERIFY(click("simulationUndo"));
         QCOMPARE(metrics->text(),detour);
 
         // 往返路线不能误删唯一转向点，否则首尾重合形成零长度航段。
-        QVERIFY(pick(end) && click("routePointMenuMove") && pick(start));
+        QVERIFY(pick(end) && click("routePointMenuMove"));
+        QVERIFY(!save->isEnabled() && !play->isEnabled());
+        QVERIFY(pick(start));
         const auto roundTrip=metrics->text();
         QVERIFY(roundTrip!=detour);
         QVERIFY(pick(turn) && click("routePointMenuDelete"));
         QCOMPARE(count->text(),three);
         QCOMPARE(metrics->text(),roundTrip);
-        QVERIFY(click("simulationUndo"));
+        QVERIFY(!undoVisible());
+        QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
         QCOMPARE(metrics->text(),detour);
         QVERIFY(pick(start));
         QTRY_VERIFY(showsPoint(start));
@@ -167,22 +185,26 @@ private slots:
         QVERIFY(pick(end));
         QTRY_VERIFY(showsPoint(end));
         QVERIFY(click("routePointMenuDelete"));
-        QVERIFY(count->text()==one && !finish->isEnabled());
+        QVERIFY(count->text()==one && !save->isEnabled() && !play->isEnabled());
         QVERIFY(pick(turn-QPoint(0,34)));
         QTRY_VERIFY(showsPoint(turn));
         QVERIFY(click("routePointMenuClose"));
-        QVERIFY(click("simulationUndo") && click("simulationUndo"));
+        QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
+        QCOMPARE(count->text(),two);
+        QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
         QCOMPARE(count->text(),three);
         QCOMPARE(metrics->text(),detour);
 
-        // 完成和模拟时的点选不能打开编辑菜单。
-        QVERIFY(click("routeFinish") && pick(start));
-        QVERIFY(!visible());
+        // 草稿直接试播时锁定航点菜单，结束后无需切换页面即可继续编辑。
         QVERIFY(click("simulationPlay") && pick(turn));
         QVERIFY(!visible());
-        QVERIFY(click("simulationStop") && click("routeEdit"));
+        QVERIFY(click("simulationStop") && pick(start));
+        QTRY_VERIFY(showsPoint(start));
+        QVERIFY(click("routePointMenuClose"));
         QCOMPARE(metrics->text(),detour);
-        QVERIFY(click("simulationClear"));
+        // 退回到还未选点的草稿，避免依赖编辑栏中已移走的清空操作。
+        for (int i=0;i<3;++i) QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
+        QCOMPARE(count->text(),empty);
 
         // 最小窗口边缘仍要看得到完整菜单，关闭和删除都必须可以点击。
         window.resize(460,380);
@@ -193,7 +215,29 @@ private slots:
         QVERIFY(capture(window,"compact"));
         QVERIFY(click("routePointMenuDelete"));
         QCOMPARE(count->text(),empty);
-        QVERIFY(!visible());
+        QVERIFY(!visible() && undoVisible());
+        QVERIFY(capture(window,"compact-undo"));
+        QVERIFY(click("simulationUndo"));
+        QCOMPARE(count->text(),one);
+        QVERIFY(pick(edge) && click("routePointMenuDelete"));
+        QVERIFY(undoVisible());
+        // 提示到期后隐藏入口，键盘仍能从历史记录取回刚删的点。
+        QTRY_VERIFY_WITH_TIMEOUT(!undoVisible(),7000);
+        QVERIFY(!message->isVisible());
+        QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
+        QCOMPARE(count->text(),one);
+
+        // 已保存的查看页不会弹出编辑菜单。主动进入编辑后，同一航点恢复可操作。
+        window.resize(1240,820);
+        QTRY_VERIFY(map->width()==1240);
+        QVERIFY(pick(end));
+        auto* name=window.findChild<QLineEdit*>("routeName");
+        QVERIFY(name && name->isVisible());
+        name->setText(tr("航点菜单查看"));
+        QVERIFY(click("routeSave") && pick(end));
+        QVERIFY(!visible() && !save->isVisible());
+        QVERIFY(click("routeEdit") && pick(end));
+        QTRY_VERIFY(showsPoint(end));
     }
 };
 

@@ -5,8 +5,10 @@
 
 #include <QAbstractButton>
 #include <QComboBox>
+#include <QDialog>
 #include <QDoubleSpinBox>
 #include <QLabel>
+#include <QTimer>
 #include <QtTest>
 
 namespace {
@@ -92,21 +94,27 @@ private slots:
         auto* overlay=window.findChild<QWidget*>("simulationOverlay");
         auto* via=window.findChild<QAbstractButton*>("simulationVia");
         auto* undo=window.findChild<QAbstractButton*>("simulationUndo");
-        auto* clear=window.findChild<QAbstractButton*>("simulationClear");
+        auto* points=window.findChild<QAbstractButton*>("routePoints");
+        auto* plan=window.findChild<QAbstractButton*>("simulationAuto");
+        auto* check=window.findChild<QAbstractButton*>("simulationCheck");
         auto* play=window.findChild<QAbstractButton*>("simulationPlay");
         auto* stop=window.findChild<QAbstractButton*>("simulationStop");
         auto* speed=window.findChild<QDoubleSpinBox*>("simulationSpeed");
         auto* rate=window.findChild<QComboBox*>("simulationRate");
         auto* metrics=window.findChild<QLabel*>("simulationMetrics");
         auto* status=window.findChild<QLabel*>("simulationStatus");
-        auto* finish=window.findChild<QAbstractButton*>("routeFinish");
+        auto* save=window.findChild<QAbstractButton*>("routeSave");
         auto* edit=window.findChild<QAbstractButton*>("routeEdit");
-        QVERIFY(panel && overlay && via && undo && clear && play && stop && speed && rate && metrics && status && finish && edit);
+        QVERIFY(panel && overlay && via && undo && points && plan && check && play && stop && speed &&
+                rate && metrics && status && save && edit);
+        QVERIFY(!window.findChild<QAbstractButton*>("routeFinish"));
+        QVERIFY(!undo->isVisible() && !panel->findChild<QAbstractButton*>("simulationClear"));
         QVERIFY(panel->isVisible() && overlay->isVisible());
         QVERIFY(orderedHeader());
-        QCOMPARE(status->text(),tr("点选航线起点"));
-        QCOMPARE(play->text(),tr("开始模拟"));
-        QVERIFY(play->isHidden() && rate->isHidden() && !finish->isEnabled());
+        QCOMPARE(status->text(),tr("点选起点"));
+        QCOMPARE(play->text(),tr("模拟"));
+        QVERIFY(!play->isVisible() && !save->isVisible() && !check->isVisible() && rate->isHidden());
+        QVERIFY(!play->isEnabled() && !save->isEnabled() && !check->isEnabled());
         QCOMPARE(overlay->size(),map->size());
         QVERIFY(overlay->testAttribute(Qt::WA_TransparentForMouseEvents));
 
@@ -116,13 +124,17 @@ private slots:
         const auto turn=anchor+QPoint(-65,8);
         pick(start);
         pick(start);
-        QVERIFY(!play->isEnabled() && !inspection->isVisible());
+        QVERIFY(!play->isEnabled() && !save->isEnabled() && !inspection->isVisible());
         auto* menu=window.findChild<QWidget*>("routePointMenu");
         QVERIFY(menu && menu->isVisible());
         QTest::keyClick(&window,Qt::Key_Escape);
         QVERIFY(menu->isHidden() && entry->isChecked());
         pick(anchor+QPoint(25,-125));
-        QVERIFY(!play->isVisible() && finish->isEnabled() && via->isEnabled());
+        QVERIFY(play->isEnabled() && save->isEnabled() && via->isEnabled());
+        QVERIFY(!status->isVisible() && !window.findChild<QLabel*>("routeDragHint"));
+        QVERIFY(metrics->text().contains(tr("预计")) && !metrics->text().contains(tr("方位")));
+        QVERIFY(check->isEnabled());
+        QCOMPARE(check->text(),tr("航线检查"));
         speed->setValue(18.);
         const auto direct=metrics->text();
         QTest::mouseClick(via,Qt::LeftButton);
@@ -132,10 +144,12 @@ private slots:
         // 错误的加点应保留之前的线路，支持继续加点或取消操作。
         QTest::mouseClick(via,Qt::LeftButton);
         pick(turn);
-        QVERIFY(via->isChecked() && !play->isEnabled());
+        QVERIFY(via->isChecked() && !play->isEnabled() && !save->isEnabled() && !check->isEnabled());
+        QVERIFY(via->isVisible() && !play->isVisible() && !save->isVisible() && !plan->isVisible());
         pick(anchor+QPoint(-40,-19));
-        QVERIFY(!via->isChecked() && finish->isEnabled() && !play->isEnabled());
-        QTest::mouseClick(undo,Qt::LeftButton);
+        QVERIFY(!via->isChecked() && save->isEnabled() && play->isEnabled());
+        QVERIFY(!undo->isVisible());
+        QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
         QCOMPARE(metrics->text(),detour);
         // 窗口缩小时保留航线和全部操作区，地图不因面板重新布局。
         const auto shots=qEnvironmentVariable("ENC_SIMULATION_SCREENSHOTS");
@@ -146,8 +160,13 @@ private slots:
         QTRY_VERIFY(panel->parentWidget()->rect().contains(panel->geometry()));
         const auto* scale=window.findChild<QLabel*>("chartScale");
         QVERIFY(scale && !scale->geometry().intersects(panel->geometry()));
-        for (auto* button : {finish,via,undo,clear})
-            QVERIFY(panel->rect().contains(button->geometry()));
+        for (auto* button : {points,via,plan,check,play,save}) {
+            QVERIFY2(button->isVisible() && button->isEnabled() &&
+                     panel->rect().contains(QRect(button->mapTo(panel,QPoint()),button->size())),
+                     qPrintable(button->objectName()));
+            QVERIFY2(window.childAt(button->mapTo(&window,button->rect().center()))==button,
+                     qPrintable(button->objectName()));
+        }
         if (!shots.isEmpty()) {
             QTest::qWait(250);
             QVERIFY(window.grab().save(shots+"/compact.png"));
@@ -159,7 +178,7 @@ private slots:
             QTest::qWait(300);
             QVERIFY(window.grab().save(shots+"/plan.png"));
         }
-        QTest::mouseClick(undo,Qt::LeftButton);
+        QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
         QCOMPARE(metrics->text(),direct);
         QTest::mouseClick(via,Qt::LeftButton);
         pick(turn);
@@ -169,12 +188,10 @@ private slots:
         QVERIFY(markings(*overlay)!=planned);
         QVERIFY(!inspection->isVisible());
 
-        // 暂停时数据和船位必须同时冻结。恢复时等待真实抵达信号，不按帧数猜结束时间。
-        QVERIFY(finish->isEnabled() && !play->isVisible());
-        QTest::mouseClick(finish,Qt::LeftButton);
-        QVERIFY(play->isVisible() && !rate->isVisible() && !via->isVisible());
+        // 草稿直接试播，暂停时数据和船位必须同时冻结。恢复时等待真实抵达信号。
+        QVERIFY(play->isVisible() && save->isVisible() && via->isVisible() && !rate->isVisible());
         QTest::mouseClick(play,Qt::LeftButton);
-        QVERIFY(rate->isVisible());
+        QVERIFY(rate->isVisible() && !save->isVisible() && !via->isVisible() && !check->isEnabled());
         const int index=rate->findData(30);
         QVERIFY(index>=0);
         rate->setCurrentIndex(index);
@@ -203,17 +220,32 @@ private slots:
         QVERIFY(!status->text().contains(tr("已到达")) && stop->isEnabled());
         QTest::mouseClick(stop,Qt::LeftButton);
         QCOMPARE(metrics->text(),detour);
-        QVERIFY(edit->isVisible() && !clear->isVisible() && !rate->isVisible());
-        QTest::mouseClick(edit,Qt::LeftButton);
-        QTest::mouseClick(clear,Qt::LeftButton);
-        QVERIFY(!play->isEnabled());
+        QVERIFY(!edit->isVisible() && points->isVisible() && !rate->isVisible());
+        QVERIFY(save->isVisible() && save->isEnabled() && check->isEnabled());
+        // 停止回到原来的编辑状态，仍可撤销试播前的最后一次加点。
+        QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
+        QCOMPARE(metrics->text(),direct);
+        // 从航点列表清空。切换到查图再回来时，旧撤销提示不应重现。
+        QTimer clearTimer;
+        connect(&clearTimer,&QTimer::timeout,this,[] {
+            auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto* clear=dialog->findChild<QAbstractButton*>("simulationClear");
+            if (clear && clear->isVisible() && clear->isEnabled()) QTest::mouseClick(clear,Qt::LeftButton);
+            else dialog->reject();
+        });
+        clearTimer.start(20);
+        QTest::mouseClick(points,Qt::LeftButton);
+        clearTimer.stop();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QVERIFY(!points->isEnabled() && !play->isEnabled() && !save->isEnabled() && undo->isVisible());
         QTest::mouseClick(entry,Qt::LeftButton);
         QVERIFY(!panel->isVisible() && !overlay->isVisible());
         QTRY_VERIFY_WITH_TIMEOUT(!map->featuresAt(anchor).empty(),30000);
         pick(anchor);
         QTRY_VERIFY(inspection->isVisible());
         QTest::mouseClick(entry,Qt::LeftButton);
-        QVERIFY(!inspection->isVisible() && panel->isVisible());
+        QVERIFY(!inspection->isVisible() && panel->isVisible() && !undo->isVisible());
         QTest::keyClick(&window,Qt::Key_Escape);
         QTRY_VERIFY(!entry->isChecked() && !panel->isVisible());
     }

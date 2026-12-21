@@ -42,10 +42,10 @@ struct GridPath {
 };
 GridPath searchGrid(const PlanningGrid& grid, GridPoint start, GridPoint end,
                     double clearanceMeters, const CancelCheck& cancelled,
-                    DepthPolicy depthPolicy = DepthPolicy::RequireVerified);
+                    DepthPolicy depthPolicy = DepthPolicy::RequireVerified, ShortLegOptions shortLegs = {});
 
 // 测试仅替换原始图幅来源，沿用产品的搜索和复查流程。
 RoutePlan plan(const Catalog& catalog, const Ring& required, RiskOptions options,
                const CancelCheck& cancelled, const PlanProgress& progress, const LoadChart& load,
-               DepthPolicy depthPolicy = DepthPolicy::RequireVerified);
+               DepthPolicy depthPolicy = DepthPolicy::RequireVerified, ShortLegOptions shortLegs = {});
 } // namespace enc::nav::detail
